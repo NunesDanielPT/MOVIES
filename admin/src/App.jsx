@@ -2,7 +2,7 @@ import { createContext, useContext, useEffect, useState } from 'react';
 import { Navigate, NavLink, Route, Routes } from 'react-router-dom';
 import {
   LayoutDashboard, Download, Clapperboard, Inbox, Users as UsersIcon, Settings as SettingsIcon,
-  LogOut, Play, ArrowDown, ArrowUp, ExternalLink, Search, HardDrive,
+  LogOut, Play, ArrowDown, ArrowUp, ExternalLink, Search, HardDrive, DatabaseZap,
 } from 'lucide-react';
 import { api, auth, setUnauthorizedHandler, formatSpeed, SITE_URL } from './api.js';
 import Login from './pages/Login.jsx';
@@ -14,6 +14,7 @@ import Users from './pages/Users.jsx';
 import Settings from './pages/Settings.jsx';
 import Discover from './pages/Discover.jsx';
 import Disks from './pages/Disks.jsx';
+import Migration from './pages/Migration.jsx';
 import { Spinner } from './components/ui.jsx';
 
 const SiteCtx = createContext({ siteName: 'MOVIES' });
@@ -52,6 +53,7 @@ export default function App() {
             <Route path="/torrents" element={<Torrents />} />
             <Route path="/procurar" element={<Discover />} />
             <Route path="/discos" element={<Disks />} />
+            <Route path="/migracao" element={<Migration />} />
             <Route path="/biblioteca" element={<Library />} />
             <Route path="/pedidos" element={<Requests />} />
             <Route path="/utilizadores" element={<Users />} />
@@ -100,6 +102,7 @@ function Sidebar({ me, onLogout }) {
         <NavLink to="/pedidos"><Inbox size={18} />Pedidos{pending > 0 && <span className="nav-badge">{pending}</span>}</NavLink>
         <NavLink to="/utilizadores"><UsersIcon size={18} />Utilizadores</NavLink>
         <NavLink to="/definicoes"><SettingsIcon size={18} />Definições</NavLink>
+        <NavLink to="/migracao"><DatabaseZap size={18} />Migração</NavLink>
       </nav>
 
       <div className="side-bottom">

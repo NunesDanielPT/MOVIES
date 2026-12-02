@@ -558,3 +558,11 @@ input[type='checkbox'], input[type='radio'] { accent-color: var(--accent); width
 .input-error { border-color: rgba(255, 77, 94, 0.6); }
 .tag-warn { background: var(--warn-soft); color: var(--warn); }
 .dest-preview { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 8px 10px; border-radius: 8px; background: var(--bg-2); border: 1px dashed var(--border-2); }
+
+.help-list { margin: 0; padding-left: 18px; display: grid; gap: 8px; }
+.mig-stats { grid-template-columns: repeat(3, 1fr); }
+.mig-missing { align-items: flex-start; }
+.mig-missing ul { margin: 6px 0 0; padding-left: 18px; }
+.mig-job { display: grid; gap: 10px; }
+.mig-counts { display: flex; gap: 16px; flex-wrap: wrap; align-items: center; }
+.mig-errors { margin: 0; padding: 10px 10px 10px 28px; border-radius: 8px; background: var(--bg-2); color: var(--muted); max-height: 200px; overflow: auto; }

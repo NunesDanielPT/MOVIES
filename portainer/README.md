@@ -84,6 +84,11 @@ Depois **Update the stack**. O `API_URL` é lido quando o contentor arranca (ger
 
 No admin: **Definições** → *Testar ligação* ao uTorrent; **Discos** → confirma que os discos aparecem a verde.
 
+## Importar do sistema antigo (MongoDB)
+
+Admin → **Migração** → URI do MongoDB (ex.: `mongodb://IP-DO-MARS:27017`, com utilizador/password se tiver) → **Ligar** → escolhe a base de dados (`movies`) e a coleção (`files`) → **Analisar** → **Importar**.
+O contentor `movies-api` tem de conseguir chegar ao MongoDB (mesma rede Docker ou IP acessível). Só lê do MongoDB; pode repetir-se.
+
 ## Atualizar para uma versão nova
 
 1. Push para o GitHub → espera que o **Actions** fique verde

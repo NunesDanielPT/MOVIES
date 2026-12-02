@@ -14,6 +14,7 @@ import { searchTitles, getTitle } from '../lib/imdb.js';
 import { ytsSearch, torznabSearch } from '../lib/providers.js';
 import { diskReport, listMounts } from '../lib/disks.js';
 import { searchSubtitles, fetchSubtitle, bestSubtitle } from '../lib/opensubs.js';
+import { legacyBrowse, legacyPreview, legacyImport, legacyStatus } from '../lib/legacy.js';
 import { listJobs, startFileJob, startConvertJob } from '../lib/jobs.js';
 import { ut, testUTorrent } from '../lib/client.js';
 import { listUsers, createUser, updateUser, deleteUser, publicUser } from '../lib/users.js';
@@ -707,6 +708,19 @@ r.get('/admin/disks/check', asyncHandler(async (req, res) => {
     res.json({ ok: false, error: e.code === 'ENOENT' ? 'A pasta não existe dentro do contentor' : e.message });
   }
 }));
+
+
+/* ---------------- Migração do sistema antigo (MongoDB) ---------------- */
+
+const legacyBody = (b = {}) => ({ uri: String(b.uri || '').trim(), database: String(b.database || 'movies').trim(), collection: String(b.collection || 'files').trim() });
+
+r.post('/admin/legacy/browse', asyncHandler(async (req, res) => res.json(await legacyBrowse(legacyBody(req.body)))));
+r.post('/admin/legacy/preview', asyncHandler(async (req, res) => res.json(await legacyPreview(legacyBody(req.body)))));
+r.post('/admin/legacy/import', asyncHandler(async (req, res) => {
+  const b = req.body || {};
+  res.status(202).json(legacyImport({ ...legacyBody(b), overwrite: !!b.overwrite, onlyWithFile: !!b.onlyWithFile }));
+}));
+r.get('/admin/legacy/status', (req, res) => res.json(legacyStatus()));
 
 async function locateTorrentFile(t, file) {
   const base = mapTorrentPath(t.path);
