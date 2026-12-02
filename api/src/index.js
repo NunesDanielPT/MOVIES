@@ -24,9 +24,11 @@ console.log(`[api] CORS: ${config.corsOrigins.join(', ')}`);
 app.use(express.json({ limit: '60mb' })); // imagens/legendas em base64
 
 // estado do arranque: a API abre a porta logo e responde com um erro claro enquanto a BD não estiver pronta
-const boot = { ready: false, error: 'A ligar à base de dados…', since: new Date().toISOString() };
+const boot = { ready: false, error: 'A ligar à base de dados…', since: new Date().toISOString(), lastTry: 0, wake: null };
 
 app.get('/api/health', (req, res) => {
+  // abrir /api/health força uma nova tentativa de ligação (não é preciso esperar)
+  if (!boot.ready && boot.wake && Date.now() - boot.lastTry > 3000) boot.wake();
   res.status(boot.ready ? 200 : 503).json({ ok: boot.ready, db: boot.ready ? 'ok' : boot.error, time: new Date().toISOString() });
 });
 app.use('/api', (req, res, next) => {
@@ -52,6 +54,7 @@ app.listen(config.port, () => {
 
 // liga à BD em segundo plano; tenta para sempre (o estado aparece em /api/health)
 for (let attempt = 1; ; attempt++) {
+  boot.lastTry = Date.now();
   try {
     await migrate(1);
     await loadSettings();
@@ -62,7 +65,10 @@ for (let attempt = 1; ; attempt++) {
   } catch (err) {
     boot.error = `${err.code ? `${err.code}: ` : ''}${err.message} (${config.db.user}@${config.db.host}:${config.db.port}/${config.db.database})`;
     console.error(`[db] tentativa ${attempt} falhou — ${boot.error}`);
-    await new Promise((r) => setTimeout(r, Math.min(30000, 3000 * attempt)));
+    await new Promise((r) => {
+      const t = setTimeout(r, Math.min(30000, 3000 * attempt));
+      boot.wake = () => { clearTimeout(t); boot.wake = null; r(); };
+    });
   }
 }
 
