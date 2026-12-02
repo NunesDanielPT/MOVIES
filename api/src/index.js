@@ -23,7 +23,16 @@ app.use(cors({
 console.log(`[api] CORS: ${config.corsOrigins.join(', ')}`);
 app.use(express.json({ limit: '60mb' })); // imagens/legendas em base64
 
-app.get('/api/health', (req, res) => res.json({ ok: true, time: new Date().toISOString() }));
+// estado do arranque: a API abre a porta logo e responde com um erro claro enquanto a BD não estiver pronta
+const boot = { ready: false, error: 'A ligar à base de dados…', since: new Date().toISOString() };
+
+app.get('/api/health', (req, res) => {
+  res.status(boot.ready ? 200 : 503).json({ ok: boot.ready, db: boot.ready ? 'ok' : boot.error, time: new Date().toISOString() });
+});
+app.use('/api', (req, res, next) => {
+  if (boot.ready) return next();
+  res.status(503).json({ error: `Base de dados indisponível: ${boot.error}` });
+});
 app.use('/api', authRoutes);
 app.use('/api', publicRoutes);
 app.use('/api', meRoutes);
@@ -37,9 +46,25 @@ app.use((err, req, res, next) => {
   res.status(status).json({ error: err.message || 'Erro interno' });
 });
 
-await migrate();
-await loadSettings();
-await ensureAdmin();
+app.listen(config.port, () => {
+  console.log(`[api] a ouvir em :${config.port}`);
+});
+
+// liga à BD em segundo plano; tenta para sempre (o estado aparece em /api/health)
+for (let attempt = 1; ; attempt++) {
+  try {
+    await migrate(1);
+    await loadSettings();
+    await ensureAdmin();
+    boot.ready = true;
+    boot.error = null;
+    break;
+  } catch (err) {
+    boot.error = `${err.code ? `${err.code}: ` : ''}${err.message} (${config.db.user}@${config.db.host}:${config.db.port}/${config.db.database})`;
+    console.error(`[db] tentativa ${attempt} falhou — ${boot.error}`);
+    await new Promise((r) => setTimeout(r, Math.min(30000, 3000 * attempt)));
+  }
+}
 
 // cria a pasta de um disco se faltar, mas só quando a pasta-mãe está num volume montado
 // (nunca dentro do sistema de ficheiros do contentor, onde os vídeos se perderiam)
@@ -59,7 +84,5 @@ ensureDisks();
 onSettingsChange(ensureDisks);
 startDiskSampler();
 
-app.listen(config.port, () => {
-  console.log(`[api] a ouvir em :${config.port}`);
-  console.log(`[api] discos: ${JSON.stringify(S.disks)}`);
-});
+console.log('[api] pronta — base de dados ligada');
+console.log(`[api] discos: ${JSON.stringify(S.disks)}`);
