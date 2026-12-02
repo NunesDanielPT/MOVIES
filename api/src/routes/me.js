@@ -4,7 +4,7 @@ import { pool } from '../db.js';
 import { requireUser } from '../middleware/auth.js';
 import { asyncHandler, HttpError, newId } from '../lib/util.js';
 import { LITE_FIELDS, getSeries, listSeries } from '../lib/media.js';
-import { searchTitles } from '../lib/omdb.js';
+import { searchTitles } from '../lib/imdb.js';
 import { movieCard, seriesCard } from './public.js';
 
 const r = Router();

@@ -32,7 +32,14 @@ export default function ImportModal({ torrent, onClose, onDone }) {
         setDetail(d);
         setSys(s);
         setType(d.suggestedType);
-        setMeta((m) => ({ ...m, name: d.parsed.title, year: d.parsed.year || '' }));
+        if (d.meta) {
+          setMeta({
+            name: d.meta.title || d.parsed.title, year: d.meta.year || d.parsed.year || '', imdbid: d.meta.imdbid || '',
+            imdbrating: d.meta.imdbrating || '', plot: d.meta.plot || '', genre: d.meta.genre || '', poster: d.meta.poster || '',
+          });
+        } else {
+          setMeta((m) => ({ ...m, name: d.parsed.title, year: d.parsed.year || '' }));
+        }
         const disks = Object.keys(s.disks || {});
         setDisk(s.default_disk && disks.includes(s.default_disk) ? s.default_disk : disks[0] || '');
         setMode(s.default_import_mode || 'hardlink');
@@ -53,10 +60,10 @@ export default function ImportModal({ torrent, onClose, onDone }) {
   const subs = useMemo(() => (detail?.files || []).filter((f) => f.isSubtitle), [detail]);
   const selectedEps = episodes.filter((e) => e.include);
 
-  const pick = (t) => setMeta({
-    name: t.title, year: t.year || '', imdbid: t.imdbid, imdbrating: t.imdbrating || '',
-    plot: t.plot || '', genre: t.genre || '', poster: t.poster || '',
-  });
+  const pick = (t) => setMeta((m) => ({
+    name: t.title, year: t.year || m.year, imdbid: t.imdbid, imdbrating: t.imdbrating || m.imdbrating,
+    plot: t.plot || m.plot, genre: t.genre || m.genre, poster: t.poster || m.poster,
+  }));
 
   const setEp = (i, patch) => setEpisodes((list) => list.map((e, j) => (j === i ? { ...e, ...patch } : e)));
 
@@ -115,11 +122,8 @@ export default function ImportModal({ torrent, onClose, onDone }) {
             />
 
             <div className="section-label mt">Procurar no IMDb</div>
-            {sys && !sys.omdb_api_key ? (
-              <div className="alert alert-warn small">Sem chave OMDb — preenche os dados à mão ou adiciona a chave em Definições.</div>
-            ) : (
-              <ImdbPicker initialQuery={detail.parsed.title} initialYear={detail.parsed.year} type={type} selectedId={meta.imdbid} onPick={pick} />
-            )}
+            {detail.meta?.imdbid && <div className="alert alert-ok small">Dados do IMDb guardados quando o torrent foi adicionado — já estão preenchidos.</div>}
+            <ImdbPicker initialQuery={detail.meta?.title || detail.parsed.title} initialYear={detail.meta?.year || detail.parsed.year} type={type} selectedId={meta.imdbid} onPick={pick} />
           </section>
 
           <section>

@@ -292,3 +292,21 @@ button, input, select { font: inherit; color: inherit; }
   .card-hover { display: none; }
   .row-arrow { display: none; }
 }
+
+/* ---------- legendas no player ---------- */
+.sub-picker { position: relative; margin-left: auto; }
+.watch-cc { background: none; border: 0; color: #fff; cursor: pointer; padding: 6px; border-radius: 6px; display: grid; place-items: center; opacity: 0.85; transition: 0.15s; }
+.watch-cc:hover { opacity: 1; transform: scale(1.1); }
+.watch-cc.on { color: #fff; opacity: 1; box-shadow: inset 0 -3px 0 var(--red); }
+.sub-menu { position: absolute; right: 0; top: calc(100% + 8px); width: 360px; max-width: calc(100vw - 40px); padding: 10px; border-radius: 8px; background: rgba(20, 20, 20, 0.96); border: 1px solid var(--border); box-shadow: 0 16px 50px rgba(0, 0, 0, 0.7); animation: rise 0.2s ease; }
+.sub-menu-title { font-size: 15px; font-weight: 800; padding: 6px 10px; }
+.sub-menu-title.small { font-size: 11px; text-transform: uppercase; letter-spacing: 0.1em; color: var(--muted); margin-top: 6px; }
+.sub-menu-note { padding: 8px 10px; color: var(--muted); font-size: 13px; }
+.sub-menu-list { max-height: 50vh; overflow-y: auto; }
+.sub-menu button { display: flex; align-items: center; gap: 8px; width: 100%; padding: 8px 10px 8px 33px; border: 0; background: none; color: #ccc; text-align: left; cursor: pointer; border-radius: 4px; font-size: 14px; position: relative; }
+.sub-menu button svg { position: absolute; left: 10px; }
+.sub-menu button:hover { background: rgba(255, 255, 255, 0.08); color: #fff; }
+.sub-menu button.active { color: #fff; font-weight: 700; }
+.sub-lang { flex: none; font-weight: 700; color: #fff; }
+.sub-name { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 12px; color: var(--muted); }
+.sub-dl { flex: none; font-size: 11px; color: var(--muted); }

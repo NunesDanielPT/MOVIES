@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
-import { ArrowLeft, SkipForward, AlertTriangle } from 'lucide-react';
-import { api, streamUrl, subtitleUrl } from '../api.js';
+import { ArrowLeft, SkipForward, AlertTriangle, Captions, Check } from 'lucide-react';
+import { api, streamUrl, subtitleUrl, onlineSubtitleUrl } from '../api.js';
 import { useStore } from '../store.jsx';
 
 export default function Watch() {
@@ -15,6 +15,9 @@ export default function Watch() {
   const [countdown, setCountdown] = useState(10);
   const [error, setError] = useState('');
   const [idle, setIdle] = useState(false);
+  const [subs, setSubs] = useState({ stored: false, online: [], loading: true });
+  const [sub, setSub] = useState('off'); // 'off' | 'stored' | id da legenda online
+  const [subMenu, setSubMenu] = useState(false);
   const counted = useRef(false);
   const dismissed = useRef(false);
   const lastSave = useRef(0);
@@ -25,6 +28,17 @@ export default function Watch() {
       try {
         const m = await api(`/media/${id}?lite=1`);
         setMedia(m);
+        // legendas: guardada na BD + OpenSubtitles
+        setSubs({ stored: m.has_subtitle, online: [], loading: true });
+        const pref = localStorage.getItem('movies.subLang');
+        setSub(pref === 'off' ? 'off' : m.has_subtitle ? 'stored' : 'off');
+        api(`/media/${id}/subtitles`).then((r) => {
+          setSubs({ ...r, loading: false });
+          if (!m.has_subtitle && pref !== 'off') {
+            const first = r.online.find((x) => (pref ? x.lang === pref : true));
+            if (first) setSub(first.id);
+          }
+        }).catch(() => setSubs((x) => ({ ...x, loading: false })));
         if (m.type === 'series') {
           const s = await api(`/series/${encodeURIComponent(m.name)}`);
           const eps = s.seasons.flatMap((x) => x.episodes);
@@ -92,14 +106,52 @@ export default function Watch() {
     api(`/media/${id}/hit`, { method: 'POST' }).catch(() => {});
   };
 
+  function choose(v) {
+    setSub(v);
+    setSubMenu(false);
+    const lang = v === 'off' ? 'off' : v === 'stored' ? null : subs.online.find((x) => x.id === v)?.lang;
+    if (lang) localStorage.setItem('movies.subLang', lang); else if (v === 'stored') localStorage.removeItem('movies.subLang');
+  }
+
+  // garante que a faixa ativa fica visível (alguns browsers ignoram "default" em faixas trocadas)
+  useEffect(() => {
+    const v = video.current;
+    if (!v) return;
+    const t = setTimeout(() => { for (const tr of v.textTracks) tr.mode = sub === 'off' ? 'disabled' : 'showing'; }, 300);
+    return () => clearTimeout(t);
+  }, [sub]);
+
   const title = media ? (media.type === 'series' ? `${media.name} · T${media.season}:E${media.episode}` : media.name) : '';
   const back = () => (window.history.length > 1 ? navigate(-1) : navigate('/'));
 
   return (
-    <div className={`watch ${idle ? 'idle' : ''}`}>
+    <div className={`watch ${idle && !subMenu ? 'idle' : ''}`}>
       <div className="watch-top">
         <button className="watch-back" onClick={back}><ArrowLeft size={28} /></button>
         <div className="watch-title">{title}</div>
+        <div className="sub-picker">
+          <button className={`watch-cc ${sub !== 'off' ? 'on' : ''}`} onClick={() => setSubMenu((v) => !v)} title="Legendas"><Captions size={26} /></button>
+          {subMenu && (
+            <div className="sub-menu">
+              <div className="sub-menu-title">Legendas</div>
+              <button className={sub === 'off' ? 'active' : ''} onClick={() => choose('off')}>{sub === 'off' && <Check size={15} />}Desligadas</button>
+              {subs.stored && <button className={sub === 'stored' ? 'active' : ''} onClick={() => choose('stored')}>{sub === 'stored' && <Check size={15} />}Legenda da biblioteca</button>}
+              {subs.loading && <div className="sub-menu-note">A procurar no OpenSubtitles…</div>}
+              {!subs.loading && subs.online.length === 0 && <div className="sub-menu-note">{subs.error || 'Sem legendas online para este título.'}</div>}
+              {subs.online.length > 0 && <div className="sub-menu-title small">OpenSubtitles</div>}
+              <div className="sub-menu-list">
+                {subs.online.map((x) => (
+                  <button key={x.id} className={sub === x.id ? 'active' : ''} onClick={() => choose(x.id)} title={x.name}>
+                    {sub === x.id && <Check size={15} />}
+                    <span className="sub-lang">{x.language}</span>
+                    <span className="sub-name">{x.release || x.name}</span>
+                    <span className="sub-dl">{x.downloads}↓</span>
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+        </div>
       </div>
       {error ? (
         <div className="watch-error"><AlertTriangle size={36} /><p>{error}</p><button className="btn btn-white" onClick={back}>Voltar</button></div>
@@ -118,7 +170,17 @@ export default function Watch() {
           onEnded={() => { save(true); if (next) navigate(`/ver/${next.id}`, { replace: true }); }}
           onError={() => setError('Não foi possível reproduzir este ficheiro. Se for .mkv/.avi, o browser pode não suportar o formato — converte para .mp4 (H.264/AAC).')}
         >
-          {media?.has_subtitle && <track kind="subtitles" src={subtitleUrl(id)} srcLang="pt" label="Português" default />}
+          {sub !== 'off' && (
+            <track
+              key={sub}
+              kind="subtitles"
+              src={sub === 'stored' ? subtitleUrl(id) : onlineSubtitleUrl(id, sub)}
+              srcLang={sub === 'stored' ? 'pt' : (subs.online.find((x) => x.id === sub)?.iso || 'und')}
+              label={sub === 'stored' ? 'Legenda' : (subs.online.find((x) => x.id === sub)?.language || 'Legenda')}
+              default
+              onLoad={(e) => { if (e.target.track) e.target.track.mode = 'showing'; }}
+            />
+          )}
         </video>
       )}
       {showNext && next && (

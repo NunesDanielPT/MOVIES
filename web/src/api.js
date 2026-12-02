@@ -30,6 +30,7 @@ const tq = () => (auth.token ? `?t=${encodeURIComponent(auth.token)}` : '');
 export const imageUrl = (id) => (id ? `${BASE}/media/${id}/image${tq()}` : null);
 export const streamUrl = (id) => `${BASE}/media/${id}/stream${tq()}`;
 export const subtitleUrl = (id) => `${BASE}/media/${id}/subtitle.vtt${tq()}`;
+export const onlineSubtitleUrl = (id, subId) => `${BASE}/media/${id}/subtitles/${subId}.vtt${tq()}`;
 
 export const pad2 = (n) => String(n ?? 0).padStart(2, '0');
 export const epCode = (s, e) => `T${s}:E${e}`;

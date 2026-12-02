@@ -2,7 +2,7 @@ import { createContext, useContext, useEffect, useState } from 'react';
 import { Navigate, NavLink, Route, Routes } from 'react-router-dom';
 import {
   LayoutDashboard, Download, Clapperboard, Inbox, Users as UsersIcon, Settings as SettingsIcon,
-  LogOut, Play, ArrowDown, ArrowUp, ExternalLink,
+  LogOut, Play, ArrowDown, ArrowUp, ExternalLink, Search, HardDrive,
 } from 'lucide-react';
 import { api, auth, setUnauthorizedHandler, formatSpeed } from './api.js';
 import Login from './pages/Login.jsx';
@@ -12,6 +12,8 @@ import Library from './pages/Library.jsx';
 import Requests from './pages/Requests.jsx';
 import Users from './pages/Users.jsx';
 import Settings from './pages/Settings.jsx';
+import Discover from './pages/Discover.jsx';
+import Disks from './pages/Disks.jsx';
 import { Spinner } from './components/ui.jsx';
 
 const SiteCtx = createContext({ siteName: 'MOVIES' });
@@ -48,6 +50,8 @@ export default function App() {
           <Routes>
             <Route path="/" element={<Dashboard />} />
             <Route path="/torrents" element={<Torrents />} />
+            <Route path="/procurar" element={<Discover />} />
+            <Route path="/discos" element={<Disks />} />
             <Route path="/biblioteca" element={<Library />} />
             <Route path="/pedidos" element={<Requests />} />
             <Route path="/utilizadores" element={<Users />} />
@@ -90,7 +94,9 @@ function Sidebar({ me, onLogout }) {
       <nav className="side-nav">
         <NavLink to="/" end><LayoutDashboard size={18} />Painel</NavLink>
         <NavLink to="/torrents"><Download size={18} />Torrents{active > 0 && <span className="nav-badge info">{active}</span>}</NavLink>
+        <NavLink to="/procurar"><Search size={18} />Procurar</NavLink>
         <NavLink to="/biblioteca"><Clapperboard size={18} />Biblioteca</NavLink>
+        <NavLink to="/discos"><HardDrive size={18} />Discos</NavLink>
         <NavLink to="/pedidos"><Inbox size={18} />Pedidos{pending > 0 && <span className="nav-badge">{pending}</span>}</NavLink>
         <NavLink to="/utilizadores"><UsersIcon size={18} />Utilizadores</NavLink>
         <NavLink to="/definicoes"><SettingsIcon size={18} />Definições</NavLink>

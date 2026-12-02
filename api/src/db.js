@@ -88,6 +88,21 @@ const TABLES = [
     updated_at DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
     KEY idx_status (status)
   ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
+
+  // metadados de torrents adicionados a partir da pesquisa (para pré-preencher a importação)
+  `CREATE TABLE IF NOT EXISTS torrent_meta (
+    hash       CHAR(40)     NOT NULL PRIMARY KEY,
+    type       VARCHAR(20)  NOT NULL DEFAULT 'movies',
+    imdbid     VARCHAR(16)  NULL,
+    title      VARCHAR(255) NULL,
+    year       SMALLINT     NULL,
+    imdbrating VARCHAR(10)  NULL,
+    poster     VARCHAR(600) NULL,
+    genre      VARCHAR(255) NULL,
+    plot       TEXT         NULL,
+    season     SMALLINT     NULL,
+    created_at DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP
+  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
 ];
 
 // colunas acrescentadas depois da 1.ª versão (para bases de dados já existentes)

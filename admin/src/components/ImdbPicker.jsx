@@ -4,7 +4,7 @@ import { api } from '../api.js';
 import { Spinner } from './ui.jsx';
 
 /**
- * Pesquisa no IMDb (via OMDb) e devolve o detalhe do título escolhido:
+ * Pesquisa no IMDb (endpoint de sugestões; OMDb opcional para rating/sinopse) e devolve o detalhe do título escolhido:
  * { imdbid, title, year, type, imdbrating, poster, plot, genre }
  */
 export default function ImdbPicker({ initialQuery = '', initialYear, type, selectedId, onPick }) {
@@ -78,7 +78,7 @@ export default function ImdbPicker({ initialQuery = '', initialYear, type, selec
                 {r.poster ? <img src={r.poster} alt="" loading="lazy" /> : <div className="imdb-noimg">{r.title.slice(0, 1)}</div>}
                 <div className="imdb-result-text">
                   <div className="imdb-title">{r.title}</div>
-                  <div className="small muted">{r.year || '—'} · {r.type === 'series' ? 'Série' : 'Filme'}</div>
+                  <div className="small muted ellipsis">{r.years || r.year || '—'} · {r.type === 'series' ? 'Série' : 'Filme'}{r.stars ? ` · ${r.stars}` : ''}</div>
                 </div>
                 {picking === r.imdbid ? <Spinner size={14} /> : selectedId === r.imdbid ? <Check size={16} className="ok" /> : <Star size={14} className="muted" />}
               </button>

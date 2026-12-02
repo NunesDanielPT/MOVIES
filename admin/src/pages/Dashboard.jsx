@@ -60,8 +60,8 @@ export default function Dashboard() {
         </section>
 
         <section className="card pad">
-          <div className="card-head"><h3><HardDrive size={17} /> Discos</h3></div>
-          {d.disks.length === 0 && <p className="muted small">Nenhum disco configurado. <Link to="/definicoes" className="link">Adicionar</Link></p>}
+          <div className="card-head"><h3><HardDrive size={17} /> Discos</h3><Link to="/discos" className="link small">Detalhes →</Link></div>
+          {d.disks.length === 0 && <p className="muted small">Nenhum disco configurado. <Link to="/discos" className="link">Adicionar</Link></p>}
           <div className="disks">
             {d.disks.map((k) => (
               <div key={k.name} className="disk">

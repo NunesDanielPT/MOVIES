@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
-import { Save, Plug, Plus, Trash2, Globe, Download, Database, HardDrive, FolderSync, CheckCircle2, AlertTriangle, ListChecks, ExternalLink } from 'lucide-react';
-import { api, formatBytes, timeAgo } from '../api.js';
+import { Link } from 'react-router-dom';
+import { Save, Plug, Globe, Download, Database, HardDrive, FolderSync, CheckCircle2, AlertTriangle, ListChecks, ExternalLink, Magnet, Captions } from 'lucide-react';
+import { api, timeAgo } from '../api.js';
 import { Field, Spinner, useToast, Progress } from '../components/ui.jsx';
 import { useSite } from '../App.jsx';
 
@@ -8,19 +9,26 @@ export default function Settings() {
   const toast = useToast();
   const { refreshSite } = useSite();
   const [s, setS] = useState(null);
-  const [disks, setDisks] = useState([]);
-  const [diskInfo, setDiskInfo] = useState({});
   const [saving, setSaving] = useState(false);
   const [testing, setTesting] = useState(false);
   const [test, setTest] = useState(null);
   const [jobs, setJobs] = useState([]);
   const [dirty, setDirty] = useState(false);
+  const [autoSubs, setAutoSubs] = useState(false);
+  const [autoResult, setAutoResult] = useState('');
+
+  async function runAutoSubs() {
+    setAutoSubs(true);
+    setAutoResult('');
+    try {
+      const r = await api('/admin/subtitles/auto', { method: 'POST' });
+      setAutoResult(`${r.added} legenda(s) adicionada(s) em ${r.checked} título(s) verificados${r.errors.length ? ` · ${r.errors[0]}` : ''}`);
+    } catch (e) { toast(e.message, 'error'); } finally { setAutoSubs(false); }
+  }
 
   const load = async () => {
     const d = await api('/admin/settings');
     setS(d);
-    setDisks(Object.entries(d.disks || {}).map(([name, path]) => ({ name, path })));
-    api('/admin/dashboard').then((x) => setDiskInfo(Object.fromEntries(x.disks.map((k) => [k.name, k])))).catch(() => {});
     setDirty(false);
   };
 
@@ -35,12 +43,11 @@ export default function Settings() {
 
   const set = (k, v) => { setS((x) => ({ ...x, [k]: v })); setDirty(true); };
   const bind = (k) => ({ value: s?.[k] ?? '', onChange: (e) => set(k, e.target.value) });
-  const setDisk = (i, patch) => { setDisks((l) => l.map((d, j) => (j === i ? { ...d, ...patch } : d))); setDirty(true); };
 
   async function save() {
     setSaving(true);
     try {
-      const body = { ...s, disks: Object.fromEntries(disks.filter((d) => d.name && d.path).map((d) => [d.name.trim(), d.path.trim()])) };
+      const { disks: _d, default_disk: _dd, ...body } = s;
       await api('/admin/settings', { method: 'PUT', body });
       toast('Definições guardadas');
       refreshSite();
@@ -102,8 +109,12 @@ export default function Settings() {
         </section>
 
         <section className="card pad">
-          <h3 className="section-title"><Database size={17} />IMDb (OMDb API)</h3>
-          <Field label="Chave OMDb" hint={<>Grátis (1000 pedidos/dia) em <a className="link" href="https://www.omdbapi.com/apikey.aspx" target="_blank" rel="noreferrer">omdbapi.com <ExternalLink size={11} /></a>. Usada para posters, rating, ano, géneros e sinopse.</>}>
+          <h3 className="section-title"><Database size={17} />IMDb</h3>
+          <Field label="URL de pesquisa do IMDb" hint="{search} é substituído pelo texto. Dá título, ano e poster sem chave.">
+            <input className="input mono" {...bind('imdb_suggest_url')} />
+          </Field>
+          <div className="mt-s" />
+          <Field label="Chave OMDb (opcional)" hint={<>Só para completar rating, sinopse e géneros. Grátis em <a className="link" href="https://www.omdbapi.com/apikey.aspx" target="_blank" rel="noreferrer">omdbapi.com <ExternalLink size={11} /></a>.</>}>
             <input className="input" type="password" {...bind('omdb_api_key')} autoComplete="off" />
           </Field>
         </section>
@@ -126,25 +137,48 @@ export default function Settings() {
         </section>
 
         <section className="card pad span-2">
-          <h3 className="section-title"><HardDrive size={17} />Discos da biblioteca</h3>
-          <p className="small muted">Cada disco é uma pasta montada no contentor da API (ver volumes no stack). O campo <span className="mono">disk</span> de cada título guarda o nome. Filmes ficam em <span className="mono">&lt;pasta&gt;/movies/</span> e séries em <span className="mono">&lt;pasta&gt;/series/</span>.</p>
-          <div className="disk-edit">
-            {disks.map((d, i) => {
-              const info = diskInfo[d.name];
-              return (
-                <div key={i} className="disk-row">
-                  <input className="input" value={d.name} placeholder="nome (ex.: earth)" onChange={(e) => setDisk(i, { name: e.target.value.replace(/[^a-z0-9_-]/gi, '') })} />
-                  <input className="input mono" value={d.path} placeholder="/media/earth" onChange={(e) => setDisk(i, { path: e.target.value })} />
-                  <label className="radio small"><input type="radio" name="defdisk" checked={s.default_disk === d.name} onChange={() => set('default_disk', d.name)} />por defeito</label>
-                  <div className="disk-status">
-                    {info ? (info.online ? <><Progress value={100 - (info.free / info.total) * 100} state="info" /><span className="small muted">{formatBytes(info.free)} livres</span></> : <span className="err small"><AlertTriangle size={13} /> pasta não existe</span>) : <span className="small muted">grava para verificar</span>}
-                  </div>
-                  <button className="icon-btn danger" onClick={() => { setDisks((l) => l.filter((_, j) => j !== i)); setDirty(true); }}><Trash2 size={15} /></button>
-                </div>
-              );
-            })}
+          <h3 className="section-title"><Magnet size={17} />Fontes de torrents</h3>
+          <div className="form-grid">
+            <Field label="API de filmes (formato YTS)" span={2} hint="URL base da API. É chamado <URL>/v2/list_movies.json — aceita também o endpoint completo. Usado em Procurar → Filmes.">
+              <input className="input mono" {...bind('yts_api_url')} placeholder="https://…/api" />
+            </Field>
+            <Field label="Indexador Torznab (Jackett / Prowlarr)" hint="Ex.: http://jackett:9117/api/v2.0/indexers/all/results/torznab — usado em Procurar → Séries.">
+              <input className="input mono" {...bind('torznab_url')} placeholder="http://…/torznab" />
+            </Field>
+            <Field label="Chave da API Torznab">
+              <input className="input" type="password" {...bind('torznab_api_key')} autoComplete="off" />
+            </Field>
+            <Field label="Trackers adicionados aos magnets" span={2} hint="Um por linha. Usados nos magnets gerados a partir de hashes.">
+              <textarea className="input mono" rows={4} {...bind('magnet_trackers')} />
+            </Field>
           </div>
-          <button className="btn btn-sm btn-ghost mt-s" onClick={() => { setDisks((l) => [...l, { name: '', path: '/media/' }]); setDirty(true); }}><Plus size={14} />Adicionar disco</button>
+        </section>
+
+        <section className="card pad span-2">
+          <h3 className="section-title"><Captions size={17} />Legendas (OpenSubtitles)</h3>
+          <div className="form-grid">
+            <Field label="URL de pesquisa" span={2} hint="Placeholders: {imdbid} (só números), {imdbid_tt}, {season}, {episode}, {lang}. No formato /search/… a temporada, o episódio e a língua são acrescentados sozinhos.">
+              <input className="input mono" {...bind('opensubtitles_url')} />
+            </Field>
+            <Field label="User-Agent" hint="O OpenSubtitles exige um; TemporaryUserAgent funciona para testes.">
+              <input className="input mono" {...bind('opensubtitles_user_agent')} />
+            </Field>
+            <Field label="Línguas (por ordem de preferência)" hint="Códigos de 3 letras: por, pob, eng, spa, fre…">
+              <input className="input mono" {...bind('subtitle_languages')} />
+            </Field>
+          </div>
+          <Toggle checked={s.subtitle_all_languages} onChange={(v) => set('subtitle_all_languages', v)} title="Mostrar todas as línguas no player" desc="Desligado: só as línguas acima." />
+          <Toggle checked={s.subtitle_auto} onChange={(v) => set('subtitle_auto', v)} title="Procurar legenda automaticamente ao importar" desc="Se o torrent não trouxer legenda, guarda a melhor na primeira língua disponível." />
+          <div className="test-row">
+            <button className="btn btn-ghost" disabled={autoSubs} onClick={runAutoSubs}>{autoSubs ? <Spinner /> : <Captions size={15} />}Procurar para todos os títulos sem legenda</button>
+            {autoResult && <span className="small muted">{autoResult}</span>}
+          </div>
+        </section>
+
+        <section className="card pad">
+          <h3 className="section-title"><HardDrive size={17} />Discos</h3>
+          <p className="small muted">Os caminhos dos discos, o espaço e a leitura/escrita estão na página própria.</p>
+          <Link className="btn btn-ghost" to="/discos"><HardDrive size={15} />Abrir Discos</Link>
         </section>
 
         <section className="card pad span-2">

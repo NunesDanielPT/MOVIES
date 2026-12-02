@@ -14,18 +14,24 @@ Plataforma de streaming self-hosted **tipo Netflix** para filmes e séries, com 
 - Login, contas por utilizador (cada um com a sua cor/avatar)
 - Destaque rotativo, filas *Continuar a ver*, *A minha lista*, *Adicionados recentemente*, *Mais vistos* (top 10), *Filmes*, *Séries*, *Melhor avaliados* e filas por género
 - Página de detalhe com sinopse, rating IMDb, géneros; nas séries: temporadas, episódios e progresso de cada um
-- Player com legendas (WebVTT), retomar onde ficaste, contagem para o **próximo episódio**
+- Player com **escolha de legendas** durante a reprodução: a legenda guardada na biblioteca ou qualquer uma do **OpenSubtitles** nas línguas configuradas (a última língua escolhida fica memorizada); retomar onde ficaste, contagem para o **próximo episódio**
 - Pesquisa instantânea, páginas Filmes/Séries com filtros e ordenação
 - **Pedidos**: o utilizador procura no IMDb e pede um título; vê o estado do pedido
 
 **Admin**
 - **Painel**: contagens, visualizações, downloads em curso, espaço em disco, mais vistos, atividade recente, títulos sem imagem/legenda/IMDb
+- **Procurar**: filmes a partir de uma API em formato YTS (URL configurável) com as várias qualidades e um clique para descarregar; séries através de um indexador **Torznab** (Jackett/Prowlarr) com temporada/episódio, sugestões do IMDb enquanto escreves e cópia do magnet. Os dados do IMDb ficam guardados com o torrent e pré-preenchem a importação
 - **Torrents**: adicionar magnet/URL (vários de uma vez) ou ficheiros `.torrent` (arrastar e largar), iniciar/pausar/parar/verificar, **Retomar** (resolve o *“Invalid download state, try resuming”*), apagar com ou sem ficheiros, ações em lote, ficheiros de cada torrent, velocidades e ETA ao vivo
 - **Enviar para a biblioteca**: escolhe filme ou série, procura no IMDb (poster, rating, ano, géneros, sinopse), escolhe o disco e como tratar o ficheiro (hardlink / copiar / mover / deixar). Em séries deteta `S01E02`/`1x02` e importa a temporada inteira de uma vez, associando as legendas certas
 - **Biblioteca**: editar tudo (nome, ano, rating, hits, data, disco, temporada/episódio…), poster por upload/URL/IMDb, legendas `.srt`/`.vtt`/`.ass` (convertidas para WebVTT em base64), pré-visualizar o vídeo, renomeia o ficheiro no disco quando mudas o nome, apagar com ou sem ficheiro. Séries editáveis em bloco
+- **Discos**: espaço usado/livre/total, **leitura e escrita em tempo real** (gráfico dos últimos 2 min), ocupação do disco, quantos filmes/séries há em cada um, e página para **configurar os caminhos** (com teste da pasta e lista das pastas montadas no contentor)
 - **Pedidos**: aprovar, marcar como disponível, recusar
 - **Utilizadores**: criar, editar, promover a admin, desativar, apagar
-- **Definições** (guardadas na base de dados, aplicadas na hora): nome do site, login obrigatório, registo aberto, ligação ao uTorrent (com botão *Testar*), chave OMDb, discos, modo de importação, mapeamento de caminhos
+- **Definições** (guardadas na base de dados, aplicadas na hora): nome do site, login obrigatório, registo aberto, ligação ao uTorrent (com botão *Testar*), URL de pesquisa do IMDb, URL/User-Agent/línguas do OpenSubtitles, API de filmes, indexador Torznab, trackers dos magnets, chave OMDb (opcional), modo de importação, mapeamento de caminhos
+
+**Legendas**: `http://rest.opensubtitles.org/search/imdbid-{imdbid}` por defeito — o URL, o User-Agent e as línguas mudam-se em **Definições → Legendas**. Ao importar, se o torrent não trouxer legenda, a melhor na língua preferida é guardada automaticamente; no editor de cada título podes escolher outra; há um botão para preencher todos os títulos sem legenda.
+
+**IMDb**: a pesquisa usa o endpoint público `https://v3.sg.media-imdb.com/suggestion/x/{search}.json?includeVideos=0` (título, ano, poster — sem chave). Com uma chave OMDb opcional também preenche rating, sinopse e géneros; nos filmes vindos da API YTS esses dados já vêm incluídos.
 
 ## Base de dados
 
@@ -62,7 +68,8 @@ Tabela `media` com os campos obrigatórios (mais `season`, `episode`, `plot`, `g
 Precisas de:
 - Um servidor com **Docker** e **Portainer**
 - O **uTorrent** (ou µTorrent Server) com a **WebUI ligada** — anota IP, porta, utilizador e palavra-passe
-- (Recomendado) uma **chave OMDb** grátis: <https://www.omdbapi.com/apikey.aspx> — serve para posters, ratings e sinopses
+- (Opcional) o URL de uma API de filmes em formato YTS e/ou um **Jackett/Prowlarr** com os teus indexadores (para a página *Procurar*)
+- (Opcional) uma **chave OMDb** grátis: <https://www.omdbapi.com/apikey.aspx> — completa rating, sinopse e géneros
 
 ### 1. Preparar as pastas no servidor
 
@@ -110,7 +117,10 @@ UTORRENT_HOST=host.docker.internal
 UTORRENT_PORT=8080
 UTORRENT_USER=admin
 UTORRENT_PASS=password-da-webui
-OMDB_API_KEY=a-tua-chave-omdb
+OMDB_API_KEY=
+YTS_API_URL=
+TORZNAB_URL=
+TORZNAB_API_KEY=
 ```
 
    - `UTORRENT_HOST`: `host.docker.internal` se o uTorrent corre no próprio servidor; senão o IP da máquina onde corre (ex.: `192.168.1.50`)
@@ -124,8 +134,8 @@ OMDB_API_KEY=a-tua-chave-omdb
 
 Entra com `ADMIN_USER` / `ADMIN_PASS`. Depois, no painel:
 
-1. **Definições** → confirma o uTorrent e carrega em **Testar ligação**
-2. **Definições → Discos**: já existe `library` → `/srv/media/library`. Podes adicionar outros discos (cada um tem de estar montado no contentor da API — ver *Mais discos*)
+1. **Definições** → confirma o uTorrent e carrega em **Testar ligação**; em **Fontes de torrents** cola o URL da API de filmes e o URL/chave do Torznab
+2. **Discos** → já existe `library` → `/srv/media/library`. Em **Configurar caminhos** adicionas outros discos (cada um tem de estar montado no contentor da API — ver *Mais discos*); a página mostra o espaço e a leitura/escrita de cada um
 3. **Utilizadores** → cria as contas de quem vai ver
 4. **Torrents** → cola um magnet → quando terminar, botão **Enviar para a biblioteca** → aparece no site
 
@@ -148,7 +158,25 @@ Por cada disco extra acrescenta um volume ao serviço `movies-api`, montado no *
       - /mnt/disco2:/mnt/disco2
 ```
 
-E em **Definições → Discos** adiciona, por exemplo, `disco2` → `/mnt/disco2`.
+E em **Discos → Configurar caminhos** adiciona, por exemplo, `disco2` → `/mnt/disco2` (o botão *Testar* confirma que a pasta existe e tem escrita). A leitura/escrita vem de `/proc/diskstats` do servidor; em partilhas de rede (NFS/SMB) só aparece o espaço.
+
+> A API só cria automaticamente a pasta de um disco se a pasta-mãe estiver num volume montado — nunca escreve vídeos dentro do próprio contentor.
+
+### Jackett / Prowlarr para séries
+Se ainda não tens, acrescenta um ao stack, por exemplo:
+
+```yaml
+  jackett:
+    image: lscr.io/linuxserver/jackett:latest
+    container_name: jackett
+    restart: unless-stopped
+    environment: [PUID=1000, PGID=1000, TZ=Europe/Lisbon]
+    volumes: [jackett-config:/config]
+    ports: ["9117:9117"]
+    networks: [movies]
+```
+
+(e `jackett-config:` em `volumes:`). Abre `http://IP:9117`, adiciona os indexadores que quiseres, copia a **API Key** e o link **Torznab Feed** (ou usa o agregado `http://jackett:9117/api/v2.0/indexers/all/results/torznab`) para **Definições → Fontes de torrents**.
 
 ### uTorrent noutra máquina (ex.: Windows)
 A API precisa de ler os ficheiros descarregados. Partilha a pasta de downloads (SMB/NFS), monta-a no servidor (ex.: `/mnt/torrents`), acrescenta o volume e em **Definições → Mapeamento de caminhos** escreve:
@@ -191,7 +219,7 @@ Públicas / utilizador (`Authorization: Bearer <token>`, ou `?t=<token>` em `<im
 | GET/POST/DELETE | `/api/me/list` | a minha lista |
 | GET/POST | `/api/requests/search` · `/api/requests` · `/api/me/requests` | pedidos |
 
-Admin (`/api/admin/...`, só administradores): `dashboard`, `torrents` (+ `add-url`, `add-file`, `bulk`, `:hash/start|stop|pause|unpause|forcestart|recheck|resume`, `:hash/import`), `media` (+ `subtitle`, `image`, `refresh-imdb`), `series/:nome`, `imdb/search`, `users`, `requests`, `settings` (+ `test-utorrent`), `jobs`.
+Admin (`/api/admin/...`, só administradores): `dashboard`, `discover/movies`, `discover/torznab`, `discover/download`, `disks` (+ `mounts`, `check`), `torrents` (+ `add-url`, `add-file`, `bulk`, `:hash/start|stop|pause|unpause|forcestart|recheck|resume`, `:hash/import`), `media` (+ `subtitle`, `image`, `refresh-imdb`), `series/:nome`, `imdb/search`, `users`, `requests`, `settings` (+ `test-utorrent`), `jobs`.
 
 A classe do uTorrent está em [`api/src/lib/utorrent.js`](api/src/lib/utorrent.js) (versão revista do `utorrent.class.js` original: renovação automática do token, ações em lote, `.torrent` por upload, estado real a partir da bitmask, sem pedidos N+1).
 

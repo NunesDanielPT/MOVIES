@@ -3,8 +3,10 @@ import cors from 'cors';
 import { config } from './config.js';
 import { migrate } from './db.js';
 import fsp from 'node:fs/promises';
+import path from 'node:path';
 import { loadSettings, onSettingsChange, S } from './settings.js';
 import { ensureAdmin } from './lib/users.js';
+import { startDiskSampler } from './lib/disks.js';
 import authRoutes from './routes/auth.js';
 import publicRoutes from './routes/public.js';
 import meRoutes from './routes/me.js';
@@ -34,10 +36,23 @@ await migrate();
 await loadSettings();
 await ensureAdmin();
 
-// cria as pastas dos discos se ainda não existirem (best effort)
-const ensureDisks = () => Object.values(S.disks).forEach((p) => fsp.mkdir(p, { recursive: true }).catch(() => {}));
+// cria a pasta de um disco se faltar, mas só quando a pasta-mãe está num volume montado
+// (nunca dentro do sistema de ficheiros do contentor, onde os vídeos se perderiam)
+const ensureDisks = async () => {
+  const rootDev = (await fsp.stat('/')).dev;
+  for (const p of Object.values(S.disks)) {
+    try {
+      await fsp.access(p);
+    } catch {
+      const parent = path.dirname(p);
+      const st = await fsp.stat(parent).catch(() => null);
+      if (st && st.dev !== rootDev) await fsp.mkdir(p, { recursive: true }).catch(() => {});
+    }
+  }
+};
 ensureDisks();
 onSettingsChange(ensureDisks);
+startDiskSampler();
 
 app.listen(config.port, () => {
   console.log(`[api] a ouvir em :${config.port}`);

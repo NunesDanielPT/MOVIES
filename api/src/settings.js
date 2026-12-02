@@ -22,6 +22,25 @@ const DEFS = {
   default_disk: { def: env.DEFAULT_DISK || '', type: 'string' },
   torrent_path_map: { def: env.TORRENT_PATH_MAP || '', type: 'string' },
   default_import_mode: { def: env.DEFAULT_IMPORT_MODE || 'hardlink', type: 'string' },
+  imdb_suggest_url: { def: env.IMDB_SUGGEST_URL || 'https://v3.sg.media-imdb.com/suggestion/x/{search}.json?includeVideos=0', type: 'string' },
+  yts_api_url: { def: env.YTS_API_URL || '', type: 'string' },
+  torznab_url: { def: env.TORZNAB_URL || '', type: 'string' },
+  torznab_api_key: { def: env.TORZNAB_API_KEY || '', type: 'secret' },
+  opensubtitles_url: { def: env.OPENSUBTITLES_URL || 'http://rest.opensubtitles.org/search/imdbid-{imdbid}', type: 'string' },
+  opensubtitles_user_agent: { def: env.OPENSUBTITLES_USER_AGENT || 'TemporaryUserAgent', type: 'string' },
+  subtitle_languages: { def: env.SUBTITLE_LANGUAGES || 'por,pob,eng', type: 'string' },
+  subtitle_all_languages: { def: 'false', type: 'bool' },
+  subtitle_auto: { def: env.SUBTITLE_AUTO ?? 'true', type: 'bool' },
+  magnet_trackers: {
+    def: env.MAGNET_TRACKERS || [
+      'udp://tracker.opentrackr.org:1337/announce',
+      'udp://open.stealth.si:80/announce',
+      'udp://tracker.torrent.eu.org:451/announce',
+      'udp://exodus.desync.com:6969/announce',
+      'udp://open.demonii.com:1337/announce',
+    ].join('\n'),
+    type: 'string',
+  },
 };
 
 export const SECRET_MASK = '••••••••';
@@ -56,6 +75,16 @@ function rebuild() {
     defaultDisk: raw.default_disk && disks[raw.default_disk] ? raw.default_disk : Object.keys(disks)[0] || null,
     pathMap: parsePathMap(raw.torrent_path_map),
     defaultImportMode: raw.default_import_mode || 'hardlink',
+    imdbSuggestUrl: raw.imdb_suggest_url,
+    ytsApiUrl: raw.yts_api_url,
+    torznabUrl: raw.torznab_url,
+    torznabApiKey: raw.torznab_api_key,
+    openSubsUrl: raw.opensubtitles_url,
+    openSubsUserAgent: raw.opensubtitles_user_agent,
+    subtitleLanguages: String(raw.subtitle_languages || '').split(/[\s,;]+/).map((x) => x.trim().toLowerCase()).filter(Boolean),
+    subtitleAllLanguages: cast('subtitle_all_languages', raw.subtitle_all_languages),
+    subtitleAuto: cast('subtitle_auto', raw.subtitle_auto),
+    magnetTrackers: String(raw.magnet_trackers || '').split(/[\s,]+/).map((x) => x.trim()).filter(Boolean),
   });
   listeners.forEach((fn) => fn(S));
 }

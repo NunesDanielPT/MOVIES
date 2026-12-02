@@ -7,6 +7,8 @@ import { viewer } from '../middleware/auth.js';
 import { asyncHandler, HttpError, resolveMediaFile } from '../lib/util.js';
 import { listMedia, getMedia, getMediaLite, toPublic, addHit, listSeries, getSeries, LITE_FIELDS } from '../lib/media.js';
 import { dataUriToBuffer } from '../lib/subtitles.js';
+import { searchSubtitles, fetchSubtitle } from '../lib/opensubs.js';
+import { S } from '../settings.js';
 
 const r = Router();
 r.use(['/media', '/series', '/home', '/browse', '/search'], viewer);
@@ -158,6 +160,35 @@ r.get('/media/:id/subtitle.vtt', asyncHandler(async (req, res) => {
   const sub = rows[0] && dataUriToBuffer(rows[0].subtitle);
   if (!sub) throw new HttpError(404, 'Sem legenda');
   res.set({ 'Content-Type': 'text/vtt; charset=utf-8', 'Cache-Control': 'private, max-age=3600' }).send(sub.buffer);
+}));
+
+// legendas online (OpenSubtitles) para o player
+// GET /api/media/:id/subtitles → { stored: bool, online: [...] }
+r.get('/media/:id/subtitles', asyncHandler(async (req, res) => {
+  const [rows] = await pool.query('SELECT imdbid, type, season, episode, subtitle IS NOT NULL AS has_sub FROM media WHERE id = ?', [req.params.id]);
+  const m = rows[0];
+  if (!m) throw new HttpError(404, 'Não encontrado');
+  let online = [];
+  let error = null;
+  if (m.imdbid) {
+    try {
+      online = (await searchSubtitles({ imdbid: m.imdbid, season: m.type === 'series' ? m.season : null, episode: m.type === 'series' ? m.episode : null }))
+        .map(({ link: _l, ...x }) => x);
+    } catch (e) { error = e.message; }
+  }
+  res.json({ stored: !!m.has_sub, online, error, languages: S.subtitleLanguages });
+}));
+
+// GET /api/media/:id/subtitles/:subId.vtt → legenda online convertida para WebVTT
+r.get('/media/:id/subtitles/:subId.vtt', asyncHandler(async (req, res) => {
+  const [rows] = await pool.query('SELECT imdbid, type, season, episode FROM media WHERE id = ?', [req.params.id]);
+  const m = rows[0];
+  if (!m?.imdbid) throw new HttpError(404, 'Não encontrado');
+  const list = await searchSubtitles({ imdbid: m.imdbid, season: m.type === 'series' ? m.season : null, episode: m.type === 'series' ? m.episode : null });
+  const item = list.find((x) => x.id === req.params.subId);
+  if (!item) throw new HttpError(404, 'Legenda não encontrada');
+  const { vtt } = await fetchSubtitle(item);
+  res.set({ 'Content-Type': 'text/vtt; charset=utf-8', 'Cache-Control': 'private, max-age=86400' }).send(vtt);
 }));
 
 r.post('/media/:id/hit', asyncHandler(async (req, res) => {

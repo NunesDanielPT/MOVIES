@@ -9,7 +9,11 @@ import { requireAdmin } from '../middleware/auth.js';
 import { asyncHandler, HttpError, mapTorrentPath, parseReleaseName, parseEpisode, safeFileName, resolveMediaFile, libraryRelPath } from '../lib/util.js';
 import { listMedia, getMedia, createMedia, updateMedia, deleteMedia, toPublic, listSeries, getSeries } from '../lib/media.js';
 import { toVttDataUri } from '../lib/subtitles.js';
-import { searchTitles, getTitle, imageUrlToDataUri } from '../lib/omdb.js';
+import { imageUrlToDataUri } from '../lib/omdb.js';
+import { searchTitles, getTitle } from '../lib/imdb.js';
+import { ytsSearch, torznabSearch } from '../lib/providers.js';
+import { diskReport, listMounts } from '../lib/disks.js';
+import { searchSubtitles, fetchSubtitle, bestSubtitle } from '../lib/opensubs.js';
 import { listJobs, startFileJob } from '../lib/jobs.js';
 import { ut, testUTorrent } from '../lib/client.js';
 import { listUsers, createUser, updateUser, deleteUser, publicUser } from '../lib/users.js';
@@ -170,6 +174,40 @@ r.post('/admin/media/:id/subtitle', upload.single('file'), asyncHandler(async (r
   res.json(toPublic(await updateMedia(req.params.id, { subtitle })));
 }));
 
+// legendas online para o editor
+r.get('/admin/media/:id/opensubtitles', asyncHandler(async (req, res) => {
+  const m = await getMedia(req.params.id);
+  if (!m) throw new HttpError(404, 'Não encontrado');
+  const list = await searchSubtitles({ imdbid: m.imdbid, season: m.type === 'series' ? m.season : null, episode: m.type === 'series' ? m.episode : null });
+  res.json(list.map(({ link: _l, ...x }) => x));
+}));
+
+// guarda uma legenda do OpenSubtitles na base de dados (base64)
+r.post('/admin/media/:id/opensubtitles/:subId', asyncHandler(async (req, res) => {
+  const m = await getMedia(req.params.id);
+  if (!m) throw new HttpError(404, 'Não encontrado');
+  const list = await searchSubtitles({ imdbid: m.imdbid, season: m.type === 'series' ? m.season : null, episode: m.type === 'series' ? m.episode : null });
+  const item = list.find((x) => x.id === req.params.subId);
+  if (!item) throw new HttpError(404, 'Legenda não encontrada');
+  const { dataUri } = await fetchSubtitle(item);
+  await updateMedia(m.id, { subtitle: dataUri });
+  res.json({ ok: true, language: item.language });
+}));
+
+// procura legendas automaticamente para todos os títulos sem legenda (com IMDb)
+r.post('/admin/subtitles/auto', asyncHandler(async (req, res) => {
+  const [rows] = await pool.query('SELECT id, imdbid, type, season, episode FROM media WHERE subtitle IS NULL AND imdbid IS NOT NULL LIMIT 200');
+  let done = 0;
+  const errors = [];
+  for (const m of rows) {
+    try {
+      const best = await bestSubtitle({ imdbid: m.imdbid, season: m.type === 'series' ? m.season : null, episode: m.type === 'series' ? m.episode : null });
+      if (best) { await updateMedia(m.id, { subtitle: best.dataUri }); done++; }
+    } catch (e) { errors.push(e.message); if (errors.length > 5) break; }
+  }
+  res.json({ checked: rows.length, added: done, errors: [...new Set(errors)] });
+}));
+
 r.delete('/admin/media/:id/subtitle', asyncHandler(async (req, res) => {
   res.json(toPublic(await updateMedia(req.params.id, { subtitle: null })));
 }));
@@ -227,7 +265,9 @@ r.get('/admin/torrents/:hash', asyncHandler(async (req, res) => {
   t.files = t.files.map((f) => ({ ...f, ...parseEpisode(f.name) }));
   const videos = t.files.filter((f) => f.isVideo);
   const looksLikeSeries = videos.filter((f) => f.episode != null).length >= 1 && (videos.length > 1 || /S\d{1,2}E\d{1,3}|season|temporada|complete/i.test(t.name));
-  res.json({ ...t, props, parsed: parseReleaseName(t.name), suggestedType: looksLikeSeries ? 'series' : 'movies' });
+  const [metaRows] = await pool.query('SELECT * FROM torrent_meta WHERE hash = ?', [t.hash]).catch(() => [[]]);
+  const meta = metaRows[0] || null;
+  res.json({ ...t, props, meta, parsed: parseReleaseName(t.name), suggestedType: meta?.type || (looksLikeSeries ? 'series' : 'movies') });
 }));
 
 // { url: "magnet:?..." | "https://...torrent", label?, dirId?, subPath? }
@@ -314,7 +354,8 @@ r.post('/admin/torrents/:hash/import', asyncHandler(async (req, res) => {
   const type = b.type === 'series' ? 'series' : 'movies';
   const disk = b.disk || S.defaultDisk;
   const root = S.disks[disk];
-  if (!root) throw new HttpError(400, `Disco "${disk}" não está configurado em DISKS`);
+  if (!root) throw new HttpError(400, `Disco "${disk}" não está configurado`);
+  if (!(await exists(root))) throw new HttpError(400, `A pasta do disco "${disk}" (${root}) não existe no contentor — verifica os volumes em Discos`);
   const name = safeFileName(b.name || parseReleaseName(t.name).title);
   if (!name) throw new HttpError(400, 'Nome em falta');
   const mode = b.mode || S.defaultImportMode || 'hardlink';
@@ -368,6 +409,11 @@ r.post('/admin/torrents/:hash/import', asyncHandler(async (req, res) => {
         const sf = t.files[subIdx];
         const subSrc = sf && (await locateTorrentFile(t, sf));
         if (subSrc) subtitle = toVttDataUri(await fsp.readFile(subSrc), sf.name);
+      }
+
+      // sem legenda no torrent → tenta o OpenSubtitles (se ligado nas definições)
+      if (!subtitle && S.subtitleAuto && b.imdbid) {
+        subtitle = (await bestSubtitle({ imdbid: b.imdbid, season, episode }).catch(() => null))?.dataUri || null;
       }
 
       const media = await createMedia({
@@ -546,6 +592,100 @@ r.post('/admin/settings/test-utorrent', asyncHandler(async (req, res) => {
     res.json({ ok: true, build: await testUTorrent(opts) });
   } catch (e) {
     res.json({ ok: false, error: e.message });
+  }
+}));
+
+
+/* ---------------- Procurar torrents (fontes configuráveis) ---------------- */
+
+async function libraryImdbSet(ids) {
+  const list = ids.filter(Boolean);
+  if (!list.length) return new Set();
+  const [rows] = await pool.query('SELECT DISTINCT imdbid FROM media WHERE imdbid IN (?)', [list]);
+  return new Set(rows.map((r) => r.imdbid));
+}
+
+// filmes: API compatível com YTS  → GET /admin/discover/movies?q=&page=&quality=&sort=&genre=
+r.get('/admin/discover/movies', asyncHandler(async (req, res) => {
+  const { q, page, quality, sort, genre, minRating } = req.query;
+  const result = await ytsSearch({ q, page, quality, sort, genre, minRating });
+  const have = await libraryImdbSet(result.items.map((m) => m.imdbid));
+  let torrents = [];
+  try { torrents = await ut().getTorrents(); } catch { /* uTorrent offline */ }
+  const hashes = new Set(torrents.map((t) => t.hash));
+  result.items = result.items.map((m) => ({
+    ...m,
+    inLibrary: !!(m.imdbid && have.has(m.imdbid)),
+    torrents: m.torrents.map((t) => ({ ...t, inClient: hashes.has(String(t.hash).toUpperCase()) })),
+  }));
+  res.json(result);
+}));
+
+// séries (ou tudo): indexador Torznab → GET /admin/discover/torznab?q=&type=series&season=&episode=
+r.get('/admin/discover/torznab', asyncHandler(async (req, res) => {
+  const { q, type = 'series', season, episode } = req.query;
+  if (!q) throw new HttpError(400, 'Escreve o que procurar');
+  const items = await torznabSearch({ q, type, season: season ? Number(season) : undefined, episode: episode ? Number(episode) : undefined });
+  let hashes = new Set();
+  try { hashes = new Set((await ut().getTorrents()).map((t) => t.hash)); } catch { /* offline */ }
+  res.json(items.map((x) => ({ ...x, inClient: !!(x.hash && hashes.has(x.hash)) })));
+}));
+
+/**
+ * envia um resultado para o uTorrent e guarda os metadados para a importação
+ * body: { magnet?, url?, label?, meta?: { type, imdbid, title, year, imdbrating, poster, genre, plot, season } }
+ */
+r.post('/admin/discover/download', asyncHandler(async (req, res) => {
+  const { magnet, url, label, meta } = req.body || {};
+  const link = magnet || url;
+  if (!link) throw new HttpError(400, 'Sem magnet/URL');
+  const added = await ut().addUrl(link);
+  const hash = added.hash;
+  if (hash && meta) {
+    await pool.query(
+      `REPLACE INTO torrent_meta (hash, type, imdbid, title, year, imdbrating, poster, genre, plot, season)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [hash, meta.type === 'series' ? 'series' : 'movies', meta.imdbid || null, meta.title || null, meta.year || null,
+        meta.imdbrating || null, meta.poster || null, meta.genre || null, meta.plot || null, meta.season || null]
+    );
+  }
+  if (hash && label) {
+    setTimeout(() => ut().setProperties(hash, { label }).catch(() => {}), 1500);
+  }
+  res.status(201).json({ ok: true, hash });
+}));
+
+/* ---------------- Discos ---------------- */
+
+r.get('/admin/disks', asyncHandler(async (req, res) => {
+  const disks = await diskReport();
+  const [counts] = await pool.query(
+    `SELECT disk, SUM(type = 'movies') AS movies, SUM(type = 'series') AS episodes,
+            COUNT(DISTINCT CASE WHEN type = 'series' THEN name END) AS series
+       FROM media GROUP BY disk`
+  );
+  const byDisk = Object.fromEntries(counts.map((c) => [c.disk, { movies: Number(c.movies), episodes: Number(c.episodes), series: Number(c.series) }]));
+  res.json({
+    defaultDisk: S.defaultDisk,
+    disks: disks.map((d) => ({ ...d, library: byDisk[d.name] || { movies: 0, episodes: 0, series: 0 } })),
+    orphan: counts.filter((c) => !S.disks[c.disk]).map((c) => ({ disk: c.disk, movies: Number(c.movies), episodes: Number(c.episodes) })),
+  });
+}));
+
+r.get('/admin/disks/mounts', asyncHandler(async (req, res) => res.json(await listMounts())));
+
+// verifica uma pasta antes de a gravar
+r.get('/admin/disks/check', asyncHandler(async (req, res) => {
+  const p = String(req.query.path || '');
+  if (!p.startsWith('/')) return res.json({ ok: false, error: 'Tem de ser um caminho absoluto' });
+  try {
+    const st = await fsp.stat(p);
+    if (!st.isDirectory()) return res.json({ ok: false, error: 'Não é uma pasta' });
+    await fsp.access(p, 2 /* W_OK */).catch(() => { throw new Error('Sem permissão de escrita'); });
+    const sf = await fsp.statfs(p);
+    res.json({ ok: true, total: sf.blocks * sf.bsize, free: sf.bavail * sf.bsize });
+  } catch (e) {
+    res.json({ ok: false, error: e.code === 'ENOENT' ? 'A pasta não existe dentro do contentor' : e.message });
   }
 }));
 

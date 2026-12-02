@@ -47,6 +47,9 @@ services:
       UTORRENT_USER: ${UTORRENT_USER:-admin}
       UTORRENT_PASS: ${UTORRENT_PASS:-}
       OMDB_API_KEY: ${OMDB_API_KEY:-}
+      YTS_API_URL: ${YTS_API_URL:-}
+      TORZNAB_URL: ${TORZNAB_URL:-}
+      TORZNAB_API_KEY: ${TORZNAB_API_KEY:-}
       DISKS: '{"library":"${MEDIA_PATH:-/srv/media}/library"}'
       DEFAULT_DISK: library
     volumes:

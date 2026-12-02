@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Save, Trash2, Upload, RefreshCw, Captions, X, FileVideo, CheckCircle2, AlertTriangle, Play, Link2 } from 'lucide-react';
+import { Save, Trash2, Upload, RefreshCw, Captions, X, FileVideo, CheckCircle2, AlertTriangle, Play, Link2, Search } from 'lucide-react';
 import { api, imageUrl, streamUrl, subtitleUrl } from '../api.js';
 import { Modal, Field, Spinner, useToast, Poster } from '../components/ui.jsx';
 import DeleteModal from '../components/DeleteModal.jsx';
@@ -10,6 +10,9 @@ const EMPTY = { name: '', ext: 'mp4', imdbid: '', type: 'movies', disk: '', hits
 export default function MediaEditor({ id, defaultType = 'movies', onClose, onSaved }) {
   const toast = useToast();
   const [deleting, setDeleting] = useState(false);
+  const [osList, setOsList] = useState(null);
+  const [osLoading, setOsLoading] = useState(false);
+  const [osSaving, setOsSaving] = useState(null);
   const [m, setM] = useState(null);
   const [form, setForm] = useState(null);
   const [disks, setDisks] = useState({});
@@ -82,6 +85,21 @@ export default function MediaEditor({ id, defaultType = 'movies', onClose, onSav
       toast('Legenda guardada (WebVTT)');
       await load();
     } catch (e) { toast(e.message, 'error'); }
+  }
+
+  async function searchOpenSubs() {
+    setOsLoading(true);
+    try { setOsList(await api(`/admin/media/${id}/opensubtitles`)); } catch (e) { toast(e.message, 'error'); } finally { setOsLoading(false); }
+  }
+
+  async function useOpenSub(x) {
+    setOsSaving(x.id);
+    try {
+      await api(`/admin/media/${id}/opensubtitles/${x.id}`, { method: 'POST' });
+      toast(`Legenda (${x.language}) guardada`);
+      setOsList(null);
+      await load();
+    } catch (e) { toast(e.message, 'error'); } finally { setOsSaving(null); }
   }
 
   async function removeSubtitle() {
@@ -163,6 +181,9 @@ export default function MediaEditor({ id, defaultType = 'movies', onClose, onSav
                   </div>
                 ) : <p className="small muted">Sem legenda.</p>}
                 <button className="btn btn-sm btn-ghost" onClick={() => subRef.current.click()}><Captions size={14} />{m?.subtitle ? 'Substituir' : 'Carregar'} .srt / .vtt / .ass</button>
+                <button className="btn btn-sm btn-ghost" disabled={!form.imdbid || osLoading} onClick={searchOpenSubs} title={form.imdbid ? '' : 'Precisa de IMDb ID'}>
+                  {osLoading ? <Spinner size={13} /> : <Search size={14} />}Procurar no OpenSubtitles
+                </button>
                 <input ref={subRef} type="file" accept=".srt,.vtt,.ass,.ssa" hidden onChange={(e) => { if (e.target.files[0]) uploadSubtitle(e.target.files[0]); e.target.value = ''; }} />
               </div>
             )}
@@ -183,6 +204,24 @@ export default function MediaEditor({ id, defaultType = 'movies', onClose, onSav
             {showImdb && (
               <div className="card pad mb">
                 <ImdbPicker initialQuery={form.name} initialYear={form.year} type={form.type} selectedId={form.imdbid} onPick={pick} />
+              </div>
+            )}
+            {osList && (
+              <div className="card pad mb">
+                <div className="card-head"><h3><Captions size={16} /> OpenSubtitles</h3><button className="icon-btn" onClick={() => setOsList(null)}><X size={15} /></button></div>
+                {osList.length === 0 ? <p className="small muted">Nenhuma legenda encontrada nas línguas configuradas.</p> : (
+                  <div className="os-list">
+                    {osList.map((x) => (
+                      <div key={x.id} className="os-item">
+                        <span className="tag">{x.language}</span>
+                        <span className="grow ellipsis small" title={x.name}>{x.release || x.name}</span>
+                        {x.hearingImpaired && <span className="tag" title="Para surdos">HI</span>}
+                        <span className="small muted mono">{x.downloads}↓</span>
+                        <button className="btn btn-sm btn-ghost" disabled={!!osSaving} onClick={() => useOpenSub(x)}>{osSaving === x.id ? <Spinner size={13} /> : 'Usar'}</button>
+                      </div>
+                    ))}
+                  </div>
+                )}
               </div>
             )}
             {preview && (
