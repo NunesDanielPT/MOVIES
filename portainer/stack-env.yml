@@ -1,0 +1,61 @@
+# MOVIES — versão com variáveis de ambiente (usa a TUA base de dados MySQL)
+# Portainer → Stacks → Add stack → Web editor: cola isto
+# e em "Environment variables" → "Advanced mode" cola o conteúdo de portainer/env.txt
+
+services:
+  movies-api:
+    image: ghcr.io/nunesdanielpt/movies-api:latest
+    container_name: movies-api
+    restart: unless-stopped
+    environment:
+      PORT: 4000
+      TZ: ${TZ:-Europe/Lisbon}
+      CORS_ORIGINS: ${CORS_ORIGINS:-*}
+      JWT_SECRET: ${JWT_SECRET}
+      ADMIN_USER: ${ADMIN_USER:-admin}
+      ADMIN_PASS: ${ADMIN_PASS}
+      DB_HOST: ${DB_HOST}
+      DB_PORT: ${DB_PORT:-3306}
+      DB_USER: ${DB_USER}
+      DB_PASS: ${DB_PASS}
+      DB_NAME: ${DB_NAME}
+      MEDIA_TABLE: ${MEDIA_TABLE:-media}
+      SITE_NAME: ${SITE_NAME:-MOVIES}
+      UTORRENT_HOST: ${UTORRENT_HOST:-host.docker.internal}
+      UTORRENT_PORT: ${UTORRENT_PORT:-8080}
+      UTORRENT_USER: ${UTORRENT_USER:-admin}
+      UTORRENT_PASS: ${UTORRENT_PASS:-}
+      DISKS: ${DISKS}
+      DEFAULT_DISK: ${DEFAULT_DISK}
+      MOVIE_PATH_PATTERN: ${MOVIE_PATH_PATTERN:-movies/{imdbid}.mp4}
+      EPISODE_PATH_PATTERN: ${EPISODE_PATH_PATTERN:-series/{imdbid}_s{season}_e{episode}.mp4}
+      OMDB_API_KEY: ${OMDB_API_KEY:-}
+      YTS_API_URL: ${YTS_API_URL:-}
+      TORZNAB_URL: ${TORZNAB_URL:-}
+      TORZNAB_API_KEY: ${TORZNAB_API_KEY:-}
+    volumes:
+      # ⚠️ as tuas pastas (mesmo caminho dos dois lados) — acrescenta/remove linhas conforme os discos
+      - ${DISK1_PATH}:${DISK1_PATH}
+      - ${DISK2_PATH}:${DISK2_PATH}
+    ports:
+      - "${API_PORT:-4000}:4000"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    networks: [movies]
+
+  movies-web:
+    image: ghcr.io/nunesdanielpt/movies-web:latest
+    container_name: movies-web
+    restart: unless-stopped
+    depends_on: [movies-api]
+    environment:
+      API_URL: ${API_URL:-}
+      SITE_URL: ${SITE_URL:-}
+      ADMIN_URL: ${ADMIN_URL:-}
+    ports:
+      - "${WEB_PORT:-8095}:80"
+    networks: [movies]
+
+networks:
+  movies:
+    name: movies

@@ -7,7 +7,9 @@ Nesta pasta:
 | [`stack.yml`](stack.yml) | Stack completo **com MySQL novo** incluído. |
 | [`stack-bd-existente.yml`](stack-bd-existente.yml) | Stack para usar a **tua base de dados MySQL que já existe** (sem MySQL novo). |
 
-Escolhe **um** dos dois.
+| [`stack-env.yml`](stack-env.yml) + [`env.txt`](env.txt) | Igual ao `stack-bd-existente.yml`, mas com tudo em **variáveis de ambiente** (Portainer → *Environment variables* → *Advanced mode* → cola o `env.txt`). |
+
+Escolhe **um**.
 
 ## 1. Pôr as imagens públicas (só uma vez)
 
