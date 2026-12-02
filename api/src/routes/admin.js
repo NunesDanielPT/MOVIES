@@ -14,7 +14,7 @@ import { searchTitles, getTitle } from '../lib/imdb.js';
 import { ytsSearch, torznabSearch } from '../lib/providers.js';
 import { diskReport, listMounts } from '../lib/disks.js';
 import { searchSubtitles, fetchSubtitle, bestSubtitle } from '../lib/opensubs.js';
-import { listJobs, startFileJob } from '../lib/jobs.js';
+import { listJobs, startFileJob, startConvertJob } from '../lib/jobs.js';
 import { ut, testUTorrent } from '../lib/client.js';
 import { listUsers, createUser, updateUser, deleteUser, publicUser } from '../lib/users.js';
 
@@ -85,7 +85,9 @@ r.get('/admin/media/:id', asyncHandler(async (req, res) => {
 
 r.post('/admin/media', asyncHandler(async (req, res) => {
   const b = req.body || {};
-  if (!b.name || !b.ext || !b.disk) throw new HttpError(400, 'name, ext e disk são obrigatórios');
+  b.ext = (b.ext || 'mp4').replace(/^\./, '').toLowerCase();
+  if (!b.name || !b.disk) throw new HttpError(400, 'name e disk são obrigatórios');
+  if (!b.file_path && !/^tt\d{5,}$/.test(String(b.imdbid || ''))) throw new HttpError(400, 'IMDb ID obrigatório — o ficheiro é procurado como <imdbid>.mp4');
   if (b.imageUrl && !b.image) b.image = await imageUrlToDataUri(b.imageUrl);
   res.status(201).json(toPublic(await createMedia(b)));
 }));
@@ -358,7 +360,11 @@ r.post('/admin/torrents/:hash/import', asyncHandler(async (req, res) => {
   if (!(await exists(root))) throw new HttpError(400, `A pasta do disco "${disk}" (${root}) não existe no contentor — verifica os volumes em Discos`);
   const name = safeFileName(b.name || parseReleaseName(t.name).title);
   if (!name) throw new HttpError(400, 'Nome em falta');
-  const mode = b.mode || S.defaultImportMode || 'hardlink';
+  // os ficheiros chamam-se {imdbid}.mp4 / {imdbid}_s01_e01.mp4 → IMDb ID obrigatório
+  const imdbid = String(b.imdbid || '').trim();
+  if (!/^tt\d{5,}$/.test(imdbid)) throw new HttpError(400, 'IMDb ID obrigatório (ex.: tt8310486) — o ficheiro é guardado como <imdbid>.mp4');
+  let mode = b.mode || S.defaultImportMode || 'hardlink';
+  if (mode === 'none') mode = 'hardlink'; // o ficheiro tem de ficar com o nome normalizado
 
   // lista de itens a importar
   let items;
@@ -389,18 +395,30 @@ r.post('/admin/torrents/:hash/import', asyncHandler(async (req, res) => {
       const src = await locateTorrentFile(t, file);
       if (!src) throw new Error(`a API não encontra ${path.join(mapTorrentPath(t.path), file.name)} (verifica volumes/TORRENT_PATH_MAP)`);
 
-      const ext = file.ext.replace('.', '');
+      const ext = 'mp4'; // a biblioteca é sempre .mp4
       const season = type === 'series' ? Number(it.season) : null;
       const episode = type === 'series' ? Number(it.episode) : null;
+      const dest = path.join(root, libraryRelPath({ type, name, ext, season, episode, imdbid }));
+      if (await exists(dest)) throw new Error(`já existe ${path.basename(dest)} no disco "${disk}"`);
+      const [dup] = await pool.query('SELECT id FROM media WHERE imdbid = ? AND type = ? AND (season <=> ?) AND (episode <=> ?)', [imdbid, type, season, episode]);
+      if (dup.length) throw new Error('já está na biblioteca');
 
-      let filePath = null;
-      if (mode === 'none') {
-        const rel = path.relative(path.resolve(root), src);
-        if (rel.startsWith('..')) throw new Error(`não está dentro do disco "${disk}" (${root}); escolhe ligar/copiar`);
-        filePath = rel;
-      } else {
-        const dest = path.join(root, libraryRelPath({ type, name, ext, season, episode }));
+      const filePath = null;
+      const isMp4 = file.ext.toLowerCase() === '.mp4' || file.ext.toLowerCase() === '.m4v';
+      let pendingSubFor = null; // preenchido depois de criar o registo
+      if (isMp4) {
         jobs.push(startFileJob({ src, dest, mode, label: `${path.basename(dest)} → ${disk}` }));
+      } else {
+        jobs.push(startConvertJob({
+          src, dest, mode: mode === 'move' ? 'move' : 'copy',
+          label: `${path.basename(file.name)} → ${path.basename(dest)} (${disk})`,
+          onDone: async ({ subtitleVtt }) => {
+            if (subtitleVtt && pendingSubFor) {
+              const [[row]] = await pool.query('SELECT subtitle IS NULL AS none FROM media WHERE id = ?', [pendingSubFor]);
+              if (row?.none) await updateMedia(pendingSubFor, { subtitle: `data:text/vtt;base64,${Buffer.from(subtitleVtt).toString('base64')}` });
+            }
+          },
+        }));
       }
 
       let subtitle = null;
@@ -412,13 +430,13 @@ r.post('/admin/torrents/:hash/import', asyncHandler(async (req, res) => {
       }
 
       // sem legenda no torrent → tenta o OpenSubtitles (se ligado nas definições)
-      if (!subtitle && S.subtitleAuto && b.imdbid) {
-        subtitle = (await bestSubtitle({ imdbid: b.imdbid, season, episode }).catch(() => null))?.dataUri || null;
+      if (!subtitle && S.subtitleAuto) {
+        subtitle = (await bestSubtitle({ imdbid, season, episode }).catch(() => null))?.dataUri || null;
       }
 
       const media = await createMedia({
         name, ext, type, disk, season, episode,
-        imdbid: b.imdbid || null,
+        imdbid,
         imdbrating: b.imdbrating || null,
         plot: b.plot || null,
         genre: b.genre || null,
@@ -427,6 +445,7 @@ r.post('/admin/torrents/:hash/import', asyncHandler(async (req, res) => {
         file_path: filePath,
         torrent_hash: t.hash,
       });
+      pendingSubFor = media.id;
       created.push(toPublic(media));
     } catch (e) {
       errors.push({ item: label, error: e.message });

@@ -22,7 +22,7 @@ Plataforma de streaming self-hosted **tipo Netflix** para filmes e séries, com 
 - **Painel**: contagens, visualizações, downloads em curso, espaço em disco, mais vistos, atividade recente, títulos sem imagem/legenda/IMDb
 - **Procurar**: filmes a partir de uma API em formato YTS (URL configurável) com as várias qualidades e um clique para descarregar; séries através de um indexador **Torznab** (Jackett/Prowlarr) com temporada/episódio, sugestões do IMDb enquanto escreves e cópia do magnet. Os dados do IMDb ficam guardados com o torrent e pré-preenchem a importação
 - **Torrents**: adicionar magnet/URL (vários de uma vez) ou ficheiros `.torrent` (arrastar e largar), iniciar/pausar/parar/verificar, **Retomar** (resolve o *“Invalid download state, try resuming”*), apagar com ou sem ficheiros, ações em lote, ficheiros de cada torrent, velocidades e ETA ao vivo
-- **Enviar para a biblioteca**: escolhe filme ou série, procura no IMDb (poster, rating, ano, géneros, sinopse), escolhe o disco e como tratar o ficheiro (hardlink / copiar / mover / deixar). Em séries deteta `S01E02`/`1x02` e importa a temporada inteira de uma vez, associando as legendas certas
+- **Enviar para a biblioteca**: escolhe filme ou série, procura no IMDb (poster, rating, ano, géneros, sinopse; o IMDb ID é obrigatório porque dá o nome ao ficheiro), escolhe o disco e como tratar o ficheiro (hardlink / copiar / mover; não-MP4 é convertido). Em séries deteta `S01E02`/`1x02` e importa a temporada inteira de uma vez, associando as legendas certas
 - **Biblioteca**: editar tudo (nome, ano, rating, hits, data, disco, temporada/episódio…), poster por upload/URL/IMDb, legendas `.srt`/`.vtt`/`.ass` (convertidas para WebVTT em base64), pré-visualizar o vídeo, renomeia o ficheiro no disco quando mudas o nome, apagar com ou sem ficheiro. Séries editáveis em bloco
 - **Discos**: espaço usado/livre/total, **leitura e escrita em tempo real** (gráfico dos últimos 2 min), ocupação do disco, quantos filmes/séries há em cada um, e página para **configurar os caminhos** (com teste da pasta e lista das pastas montadas no contentor)
 - **Pedidos**: aprovar, marcar como disponível, recusar
@@ -56,7 +56,11 @@ Tabela `media` com os campos obrigatórios (mais `season`, `episode`, `plot`, `g
 
 - `type`: `movies` ou `series`. Nas séries cada episódio é um registo (`name` = nome da série, `season`, `episode`)
 - `image` e `subtitle` em base64 (data URI)
-- Ficheiros no disco: `<pasta do disco>/movies/<name>.<ext>` e `<pasta do disco>/series/<name>/Season 01/<name> S01E01.<ext>`
+- **Ficheiros no disco — sempre MP4 e com o nome pelo IMDb ID:**
+  - filmes: `<pasta do disco>/movies/<imdbid>.mp4` → ex.: `movies/tt8310486.mp4`
+  - episódios: `<pasta do disco>/series/<imdbid>_s01_e01.mp4` → ex.: `series/tt14452776_s01_e01.mp4`
+  - os padrões (incluindo as subpastas `movies/` e `series/`) mudam-se em **Definições → Ficheiros da biblioteca**
+  - na importação, `.mkv`/`.avi`/… são convertidos para MP4 com ffmpeg (o vídeo só é recodificado se o browser não o tocar; legendas de texto embutidas são aproveitadas); o IMDb ID é obrigatório
 - As tabelas são criadas/atualizadas automaticamente no arranque da API (referência em `api/schema.sql`)
 
 ---

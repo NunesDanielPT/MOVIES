@@ -60,6 +60,12 @@ services:
       DISKS: '{"earth":"/media/earth","jupiter":"/media/jupiter"}'
       DEFAULT_DISK: "earth"
 
+      # ⚠️ Nome dos ficheiros dentro de cada disco (sempre .mp4, pelo IMDb ID).
+      #    Se os teus filmes estão na raiz do disco (ex.: /media/earth/tt8310486.mp4)
+      #    tira o "movies/" e o "series/". Também se muda em Admin → Definições.
+      MOVIE_PATH_PATTERN: "movies/{imdbid}.mp4"
+      EPISODE_PATH_PATTERN: "series/{imdbid}_s{season}_e{episode}.mp4"
+
       # Opcional (também se configuram em Admin → Definições)
       OMDB_API_KEY: ""
       YTS_API_URL: ""

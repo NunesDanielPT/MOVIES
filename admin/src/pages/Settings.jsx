@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Save, Plug, Globe, Download, Database, HardDrive, FolderSync, CheckCircle2, AlertTriangle, ListChecks, ExternalLink, Magnet, Captions } from 'lucide-react';
+import { Save, Plug, Globe, Download, Database, HardDrive, FolderSync, CheckCircle2, AlertTriangle, ListChecks, ExternalLink, Magnet, Captions, FileVideo } from 'lucide-react';
 import { api, timeAgo } from '../api.js';
 import { Field, Spinner, useToast, Progress } from '../components/ui.jsx';
 import { useSite } from '../App.jsx';
@@ -127,7 +127,6 @@ export default function Settings() {
                 <option value="hardlink">Ligar (hardlink) — continua a semear, não gasta espaço</option>
                 <option value="copy">Copiar</option>
                 <option value="move">Mover</option>
-                <option value="none">Deixar onde está</option>
               </select>
             </Field>
             <Field label="Mapeamento de caminhos uTorrent → API" span={2} hint="Só se o uTorrent vir os ficheiros noutro caminho. Ex.: D:\Torrents=>/media/torrents ; vários separados por ;">
@@ -152,6 +151,23 @@ export default function Settings() {
               <textarea className="input mono" rows={4} {...bind('magnet_trackers')} />
             </Field>
           </div>
+        </section>
+
+        <section className="card pad span-2">
+          <h3 className="section-title"><FileVideo size={17} />Ficheiros da biblioteca</h3>
+          <p className="small muted">Todos os vídeos ficam em <b>MP4</b> e com o nome pelo IMDb ID. Ficheiros .mkv/.avi são convertidos na importação (o vídeo só é recodificado se o browser não o conseguir tocar). Caminhos relativos à pasta do disco; placeholders: <span className="mono">{'{imdbid} {season} {episode} {name} {year}'}</span>.</p>
+          <div className="form-grid cols-4">
+            <Field label="Filmes" span={2} hint="Ex.: tt8310486.mp4 → movies/{imdbid}.mp4 ou só {imdbid}.mp4">
+              <input className="input mono" {...bind('movie_path_pattern')} />
+            </Field>
+            <Field label="Episódios" span={2} hint="Ex.: tt14452776_s01_e01.mp4">
+              <input className="input mono" {...bind('episode_path_pattern')} />
+            </Field>
+            <Field label="Qualidade ao recodificar (CRF)" hint="18 = melhor · 23 = mais pequeno">
+              <input className="input" {...bind('ffmpeg_crf')} />
+            </Field>
+          </div>
+          <p className="small muted mt-s">⚠️ Mudar os padrões não move os ficheiros que já existem — a app passa a procurá-los no novo sítio.</p>
         </section>
 
         <section className="card pad span-2">

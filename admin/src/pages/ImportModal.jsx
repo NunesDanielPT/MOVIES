@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Film, Tv, FolderInput, FileVideo, AlertTriangle } from 'lucide-react';
-import { api, formatBytes, pad2 } from '../api.js';
+import { api, formatBytes } from '../api.js';
 import { Modal, Field, Segmented, Spinner, useToast } from '../components/ui.jsx';
 import ImdbPicker from '../components/ImdbPicker.jsx';
 
@@ -8,7 +8,6 @@ const MODES = [
   { value: 'hardlink', label: 'Ligar (hardlink)', hint: 'Não ocupa espaço extra e o torrent continua a semear. Se for outro disco, copia.' },
   { value: 'copy', label: 'Copiar', hint: 'Duplica o ficheiro para a pasta da biblioteca.' },
   { value: 'move', label: 'Mover', hint: 'Tira o ficheiro da pasta do torrent (deixa de semear).' },
-  { value: 'none', label: 'Deixar onde está', hint: 'Usa o ficheiro na pasta do torrent (tem de estar dentro de um disco configurado).' },
 ];
 
 export default function ImportModal({ torrent, onClose, onDone }) {
@@ -42,7 +41,7 @@ export default function ImportModal({ torrent, onClose, onDone }) {
         }
         const disks = Object.keys(s.disks || {});
         setDisk(s.default_disk && disks.includes(s.default_disk) ? s.default_disk : disks[0] || '');
-        setMode(s.default_import_mode || 'hardlink');
+        setMode(s.default_import_mode && s.default_import_mode !== 'none' ? s.default_import_mode : 'hardlink');
         const videos = d.files.filter((f) => f.isVideo).sort((a, b) => b.size - a.size);
         setFileIndex(videos[0]?.index ?? '');
         const subs = d.files.filter((f) => f.isSubtitle);
@@ -64,6 +63,16 @@ export default function ImportModal({ torrent, onClose, onDone }) {
     name: t.title, year: t.year || m.year, imdbid: t.imdbid, imdbrating: t.imdbrating || m.imdbrating,
     plot: t.plot || m.plot, genre: t.genre || m.genre, poster: t.poster || m.poster,
   }));
+
+  const pad = (n) => String(n ?? 0).padStart(2, '0');
+  const destName = (season, episode) => {
+    const tpl = (type === 'series' ? sys?.episode_path_pattern : sys?.movie_path_pattern) || (type === 'series' ? 'series/{imdbid}_s{season}_e{episode}.mp4' : 'movies/{imdbid}.mp4');
+    return tpl.replace(/\{imdbid\}/g, meta.imdbid || 'tt???????').replace(/\{season\}/g, pad(season)).replace(/\{episode\}/g, pad(episode))
+      .replace(/\{name\}/g, meta.name || '').replace(/\{year\}/g, meta.year || '').replace(/\{ext\}/g, 'mp4');
+  };
+  const imdbOk = /^tt\d{5,}$/.test(String(meta.imdbid || '').trim());
+  const selVideo = videos.find((f) => String(f.index) === String(fileIndex));
+  const needsConvert = (f) => f && !/\.(mp4|m4v)$/i.test(f.name);
 
   const setEp = (i, patch) => setEpisodes((list) => list.map((e, j) => (j === i ? { ...e, ...patch } : e)));
 
@@ -92,7 +101,7 @@ export default function ImportModal({ torrent, onClose, onDone }) {
     }
   }
 
-  const canSubmit = meta.name && disk && (type === 'movies' ? fileIndex !== '' : selectedEps.length > 0 && selectedEps.every((e) => e.season !== '' && e.episode !== ''));
+  const canSubmit = imdbOk && meta.name && disk && (type === 'movies' ? fileIndex !== '' : selectedEps.length > 0 && selectedEps.every((e) => e.season !== '' && e.episode !== ''));
 
   return (
     <Modal
@@ -135,7 +144,9 @@ export default function ImportModal({ torrent, onClose, onDone }) {
                 </Field>
                 <Field label="Ano"><input className="input" value={meta.year} onChange={(e) => setMeta({ ...meta, year: e.target.value })} /></Field>
                 <Field label="Rating IMDb"><input className="input" value={meta.imdbrating} placeholder="7.5/10" onChange={(e) => setMeta({ ...meta, imdbrating: e.target.value })} /></Field>
-                <Field label="IMDb ID"><input className="input" value={meta.imdbid} placeholder="tt…" onChange={(e) => setMeta({ ...meta, imdbid: e.target.value })} /></Field>
+                <Field label="IMDb ID (obrigatório)" hint={imdbOk ? null : 'Escolhe no IMDb à esquerda ou escreve o tt…'}>
+                  <input className={`input ${imdbOk ? '' : 'input-error'}`} value={meta.imdbid} placeholder="tt…" onChange={(e) => setMeta({ ...meta, imdbid: e.target.value.trim() })} />
+                </Field>
                 <Field label="Géneros"><input className="input" value={meta.genre} onChange={(e) => setMeta({ ...meta, genre: e.target.value })} /></Field>
               </div>
             </div>
@@ -160,7 +171,11 @@ export default function ImportModal({ torrent, onClose, onDone }) {
                     {videos.map((f) => <option key={f.index} value={f.index}>{f.basename} · {formatBytes(f.size)}{f.progress < 100 ? ` · ${f.progress}%` : ''}</option>)}
                   </select>
                 </Field>
-                <Field label="Legenda" span={2} hint="Convertida para WebVTT e guardada em base64. Podes adicionar depois na biblioteca.">
+                <div className="dest-preview span-2">
+                  <span className="muted small">Fica como</span> <span className="mono">{destName()}</span>
+                  {needsConvert(selVideo) && <span className="tag tag-warn">convertido para MP4</span>}
+                </div>
+                <Field label="Legenda" span={2} hint="Convertida para WebVTT e guardada em base64. Sem legenda, procura no OpenSubtitles (se ligado).">
                   <select className="input" value={subIndex} onChange={(e) => setSubIndex(e.target.value)}>
                     <option value="">Sem legenda</option>
                     {subs.map((f) => <option key={f.index} value={f.index}>{f.basename}</option>)}
@@ -187,7 +202,8 @@ export default function ImportModal({ torrent, onClose, onDone }) {
                 ))}
                 {selectedEps.length > 0 && (
                   <p className="small muted mt-s">
-                    Ficam como <span className="mono">series/{meta.name || '…'}/Season {pad2(selectedEps[0].season)}/{meta.name || '…'} S{pad2(selectedEps[0].season)}E{pad2(selectedEps[0].episode)}</span>. Legendas com o mesmo SxxEyy no torrent são associadas sozinhas.
+                    Ficam como <span className="mono">{destName(selectedEps[0].season, selectedEps[0].episode)}</span>
+                    {selectedEps.some((e) => !/\.(mp4|m4v)$/i.test(e.name)) && <> · <span className="tag tag-warn">convertidos para MP4</span></>}. Legendas com o mesmo SxxEyy no torrent são associadas sozinhas.
                   </p>
                 )}
               </div>

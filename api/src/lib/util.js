@@ -76,11 +76,24 @@ export function parseEpisode(raw) {
 
 export const pad2 = (n) => String(n ?? 0).padStart(2, '0');
 
-/** caminho relativo ao disco onde o ficheiro deve viver */
-export function libraryRelPath({ type, name, ext, season, episode }) {
-  const n = safeFileName(name);
-  if (type === 'series' && season != null && episode != null) {
-    return path.join('series', n, `Season ${pad2(season)}`, `${n} S${pad2(season)}E${pad2(episode)}.${ext}`);
-  }
-  return path.join(type || 'movies', `${n}.${ext}`);
+/**
+ * caminho relativo ao disco onde o ficheiro deve viver.
+ * Regra: filmes  → {imdbid}.mp4          (padrão por defeito: movies/{imdbid}.mp4)
+ *        séries  → {imdbid}_s01_e01.mp4  (padrão por defeito: series/{imdbid}_s{season}_e{episode}.mp4)
+ * Os padrões mudam-se em Admin → Definições → Ficheiros. Placeholders:
+ *   {imdbid} {season} {episode} (2 dígitos) {name} {year} {ext}
+ * Registos antigos sem imdbid usam o nome do título.
+ */
+export function libraryRelPath({ type, name, ext = 'mp4', season, episode, imdbid, year }) {
+  const isEp = type === 'series' && season != null && episode != null;
+  const id = imdbid ? String(imdbid).trim() : safeFileName(name);
+  const tpl = isEp ? S.episodePattern : S.moviePattern;
+  const rel = String(tpl)
+    .replace(/\{imdbid\}/g, id)
+    .replace(/\{season\}/g, pad2(season))
+    .replace(/\{episode\}/g, pad2(episode))
+    .replace(/\{name\}/g, safeFileName(name))
+    .replace(/\{year\}/g, year ?? '')
+    .replace(/\{ext\}/g, ext || 'mp4');
+  return path.normalize(rel).replace(/^(\.\.[\/\\])+/, '');
 }

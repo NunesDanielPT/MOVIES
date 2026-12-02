@@ -198,7 +198,7 @@ r.post('/media/:id/hit', asyncHandler(async (req, res) => {
 
 // vídeo com suporte a Range (seek)
 r.get('/media/:id/stream', asyncHandler(async (req, res) => {
-  const [rows] = await pool.query('SELECT id, name, ext, type, disk, season, episode, file_path FROM media WHERE id = ?', [req.params.id]);
+  const [rows] = await pool.query('SELECT id, name, ext, type, disk, season, episode, imdbid, year, file_path FROM media WHERE id = ?', [req.params.id]);
   const m = rows[0];
   if (!m) throw new HttpError(404, 'Não encontrado');
   const file = resolveMediaFile(m);

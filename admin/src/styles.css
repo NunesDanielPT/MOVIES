@@ -554,3 +554,7 @@ input[type='checkbox'], input[type='radio'] { accent-color: var(--accent); width
 .os-list { display: grid; gap: 4px; max-height: 260px; overflow: auto; }
 .os-item { display: flex; align-items: center; gap: 10px; padding: 6px 8px; border-radius: 7px; }
 .os-item:hover { background: var(--hover); }
+
+.input-error { border-color: rgba(255, 77, 94, 0.6); }
+.tag-warn { background: var(--warn-soft); color: var(--warn); }
+.dest-preview { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 8px 10px; border-radius: 8px; background: var(--bg-2); border: 1px dashed var(--border-2); }

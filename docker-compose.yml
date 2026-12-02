@@ -52,6 +52,8 @@ services:
       TORZNAB_API_KEY: ${TORZNAB_API_KEY:-}
       DISKS: '{"library":"${MEDIA_PATH:-/srv/media}/library"}'
       DEFAULT_DISK: library
+      MOVIE_PATH_PATTERN: ${MOVIE_PATH_PATTERN:-movies/{imdbid}.mp4}
+      EPISODE_PATH_PATTERN: ${EPISODE_PATH_PATTERN:-series/{imdbid}_s{season}_e{episode}.mp4}
     volumes:
       # pasta do servidor com a biblioteca E os downloads do uTorrent.
       # Montada no MESMO caminho → a API vê os ficheiros com o caminho que o uTorrent reporta,

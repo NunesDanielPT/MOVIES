@@ -1,4 +1,6 @@
 FROM node:20-alpine
+# ffmpeg: converte .mkv/.avi/… para .mp4 na importação
+RUN apk add --no-cache ffmpeg
 WORKDIR /app
 ENV NODE_ENV=production
 COPY package*.json ./
