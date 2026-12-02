@@ -1,0 +1,95 @@
+# =====================================================================
+#  MOVIES — stack completo para colar no Portainer (Stacks → Add stack → Web editor)
+#  Procura por  ⚠️  — são os únicos sítios que tens de alterar.
+# =====================================================================
+
+services:
+  movies-db:
+    image: mysql:8.4
+    container_name: movies-db
+    restart: unless-stopped
+    command: ["--max_allowed_packet=128M", "--character-set-server=utf8mb4", "--collation-server=utf8mb4_unicode_ci"]
+    environment:
+      MYSQL_ROOT_PASSWORD: "MUDA-password-root"     # ⚠️ password do root do MySQL (igual à do healthcheck em baixo)
+      MYSQL_DATABASE: movies
+      MYSQL_USER: movies
+      MYSQL_PASSWORD: "MUDA-password-db"            # ⚠️ igual a DB_PASS no movies-api
+      TZ: Europe/Lisbon
+    volumes:
+      - movies-db:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1", "-u", "root", "-pMUDA-password-root"]   # ⚠️ mesma password do root
+      interval: 10s
+      timeout: 5s
+      retries: 20
+    networks: [movies]
+
+  movies-api:
+    image: ghcr.io/nunesdanielpt/movies-api:latest
+    container_name: movies-api
+    restart: unless-stopped
+    depends_on:
+      movies-db:
+        condition: service_healthy
+    environment:
+      PORT: 4000
+      TZ: Europe/Lisbon
+      JWT_SECRET: "MUDA-string-longa-aleatoria-32-caracteres-ou-mais"   # ⚠️ gera com: openssl rand -hex 32
+      ADMIN_USER: "admin"                           # ⚠️ login do painel /admin (só no primeiro arranque)
+      ADMIN_PASS: "MUDA-password-admin"             # ⚠️
+      DB_HOST: movies-db
+      DB_PORT: 3306
+      DB_USER: movies
+      DB_PASS: "MUDA-password-db"                   # ⚠️ igual a MYSQL_PASSWORD
+      DB_NAME: movies
+      SITE_NAME: "MOVIES"
+
+      # uTorrent (WebUI) — também editável depois em Admin → Definições
+      UTORRENT_HOST: "host.docker.internal"         # ⚠️ IP da máquina do uTorrent (host.docker.internal = este servidor)
+      UTORRENT_PORT: "8080"                         # ⚠️ porta da WebUI
+      UTORRENT_USER: "admin"                        # ⚠️
+      UTORRENT_PASS: ""                             # ⚠️
+
+      # ─────────────────────────────────────────────────────────────
+      # ⚠️⚠️⚠️  DISCOS / PASTAS DOS FILMES E SÉRIES  ⚠️⚠️⚠️
+      # nome do disco (campo "disk" na BD) → pasta DENTRO do contentor.
+      # Cada pasta daqui TEM de estar também nos "volumes" em baixo.
+      # Só vale no primeiro arranque; depois muda em Admin → Discos.
+      # ─────────────────────────────────────────────────────────────
+      DISKS: '{"earth":"/media/earth","jupiter":"/media/jupiter"}'
+      DEFAULT_DISK: "earth"
+
+      # Opcional (também se configuram em Admin → Definições)
+      OMDB_API_KEY: ""
+      YTS_API_URL: ""
+      TORZNAB_URL: ""
+      TORZNAB_API_KEY: ""
+    volumes:
+      # ─────────────────────────────────────────────────────────────
+      # ⚠️⚠️⚠️  AQUI LIGAS AS TUAS PASTAS  ⚠️⚠️⚠️
+      # formato:  /caminho/no/servidor:/caminho/no/contentor
+      # Usa o MESMO caminho dos dois lados (é o que o uTorrent reporta)
+      # e uma linha por disco. A pasta de downloads do uTorrent tem de
+      # estar dentro de uma destas (ou ter linha própria).
+      # ─────────────────────────────────────────────────────────────
+      - /media/earth:/media/earth          # ⚠️ disco "earth"
+      - /media/jupiter:/media/jupiter      # ⚠️ disco "jupiter" (apaga se não tiveres)
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    networks: [movies]
+
+  movies-web:
+    image: ghcr.io/nunesdanielpt/movies-web:latest
+    container_name: movies-web
+    restart: unless-stopped
+    depends_on: [movies-api]
+    ports:
+      - "8095:80"                          # ⚠️ porta do site: http://IP:8095  e admin: http://IP:8095/admin
+    networks: [movies]
+
+volumes:
+  movies-db:
+
+networks:
+  movies:
+    name: movies
