@@ -115,20 +115,76 @@ const COLUMNS = [
   ['media', 'torrent_hash', 'CHAR(40) NULL'],
 ];
 
+const q = (name) => `\`${String(name).replace(/`/g, '')}\``;
+
+async function tableInfo(name) {
+  const [rows] = await pool.query(
+    'SELECT TABLE_TYPE AS type, TABLE_COLLATION AS collation FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ?',
+    [name]
+  );
+  return rows[0] || null;
+}
+
+async function addMissingColumns(table) {
+  for (const [, col, def] of COLUMNS) {
+    const [rows] = await pool.query(
+      'SELECT 1 FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? AND COLUMN_NAME = ?',
+      [table, col]
+    );
+    if (!rows.length) {
+      await pool.query(`ALTER TABLE ${q(table)} ADD COLUMN ${col} ${def}`);
+      console.log(`[db] coluna "${col}" acrescentada a ${table}`);
+    }
+  }
+}
+
+/**
+ * Cria/atualiza as tabelas. Funciona com:
+ *  - base de dados nova (cria tudo)
+ *  - base de dados tua já existente: usa a tua tabela (MEDIA_TABLE), só ACRESCENTA colunas opcionais
+ *    (season, episode, plot, genre, file_path, torrent_hash — todas NULL) e nunca apaga nem altera dados.
+ *    As tabelas novas (users, settings, …) usam o mesmo charset/collation da tua tabela.
+ */
+async function migrateOnce() {
+  const base = config.mediaTable;
+  if (base === 'media') {
+    await pool.query(TABLES[0]);
+  } else {
+    const info = await tableInfo(base);
+    if (!info) throw Object.assign(new Error(`A tabela "${base}" (MEDIA_TABLE) não existe na base de dados "${config.db.database}"`), { fatal: true });
+    const media = await tableInfo('media');
+    if (media && media.type !== 'VIEW') {
+      throw Object.assign(new Error(`Já existe uma tabela "media" na base de dados — não posso criar a view para "${base}". Usa MEDIA_TABLE=media ou renomeia uma delas.`), { fatal: true });
+    }
+  }
+  await addMissingColumns(base);
+
+  // tabelas auxiliares com a mesma collation da tabela de média (evita "Illegal mix of collations")
+  const coll = (await tableInfo(base))?.collation || 'utf8mb4_unicode_ci';
+  const charset = coll.split('_')[0];
+  for (const sql of TABLES.slice(1)) {
+    await pool.query(sql.replace(/DEFAULT CHARSET=\w+ COLLATE=\w+/, `DEFAULT CHARSET=${charset} COLLATE=${coll}`));
+  }
+
+  if (base !== 'media') {
+    // recriada a cada arranque para incluir colunas novas
+    await pool.query(`CREATE OR REPLACE SQL SECURITY INVOKER VIEW media AS SELECT * FROM ${q(base)}`);
+    console.log(`[db] a usar a tabela existente "${base}" (através da view "media")`);
+  }
+}
+
 export async function migrate(retries = 30) {
   for (let i = 1; i <= retries; i++) {
     try {
-      for (const sql of TABLES) await pool.query(sql);
-      for (const [table, col, def] of COLUMNS) {
-        const [rows] = await pool.query(
-          'SELECT 1 FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? AND COLUMN_NAME = ?',
-          [table, col]
-        );
-        if (!rows.length) await pool.query(`ALTER TABLE ${table} ADD COLUMN ${col} ${def}`);
-      }
+      await migrateOnce();
       return;
     } catch (err) {
-      if (i === retries) throw err;
+      if (err.fatal || i === retries || err.code === 'ER_ACCESS_DENIED_ERROR' || err.code === 'ER_BAD_DB_ERROR') {
+        if (err.code === 'ER_TABLEACCESS_DENIED_ERROR' || err.code === 'ER_DBACCESS_DENIED_ERROR') {
+          err.message += ' — o utilizador da BD precisa de SELECT, INSERT, UPDATE, DELETE, CREATE, ALTER, INDEX e CREATE VIEW';
+        }
+        throw err;
+      }
       console.warn(`[db] MySQL ainda não disponível (${err.code || err.message}); nova tentativa ${i}/${retries}…`);
       await new Promise((r) => setTimeout(r, 3000));
     }

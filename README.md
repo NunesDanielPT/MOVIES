@@ -68,6 +68,7 @@ Tabela `media` com os campos obrigatórios (mais `season`, `episode`, `plot`, `g
 ## Instalação passo a passo (Portainer)
 
 > **Versão rápida:** pasta [`portainer/`](portainer/) — stack pronto a copiar e colar + instruções curtas.
+> Já tens uma base de dados MySQL com os filmes? Usa [`portainer/stack-bd-existente.yml`](portainer/stack-bd-existente.yml) (variável `MEDIA_TABLE` = nome da tua tabela).
 
 ### 0. Antes de começar
 

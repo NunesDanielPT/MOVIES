@@ -18,6 +18,9 @@ export const config = {
     password: process.env.DB_PASS || 'movies',
     database: process.env.DB_NAME || 'movies',
   },
+  // nome da tabela de filmes/séries numa base de dados já existente (por defeito "media").
+  // Se for outro, a API cria uma VIEW "media" que aponta para ela — os dados ficam na tua tabela.
+  mediaTable: (process.env.MEDIA_TABLE || 'media').trim(),
 };
 
 export function parseDisks(raw) {

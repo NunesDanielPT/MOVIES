@@ -1,0 +1,86 @@
+# =====================================================================
+#  MOVIES — stack para usar a TUA base de dados MySQL que já existe
+#  (não cria MySQL novo). Cola no Portainer → Stacks → Add stack → Web editor
+#  Procura por  ⚠️  — são os únicos sítios que tens de alterar.
+#  Instruções: portainer/README.md
+# =====================================================================
+
+services:
+  movies-api:
+    image: ghcr.io/nunesdanielpt/movies-api:latest
+    container_name: movies-api
+    restart: unless-stopped
+    environment:
+      PORT: 4000
+      TZ: Europe/Lisbon
+      JWT_SECRET: "MUDA-string-longa-aleatoria-32-caracteres-ou-mais"   # ⚠️ gera com: openssl rand -hex 32
+      ADMIN_USER: "admin"                           # ⚠️ login do painel /admin (criado na 1.ª vez)
+      ADMIN_PASS: "MUDA-password-admin"             # ⚠️
+
+      # ─────────────────────────────────────────────────────────────
+      # ⚠️⚠️⚠️  A TUA BASE DE DADOS MYSQL  ⚠️⚠️⚠️
+      # DB_HOST:
+      #   - MySQL instalado no próprio servidor → host.docker.internal
+      #     (o MySQL tem de aceitar ligações de fora: bind-address = 0.0.0.0
+      #      e o utilizador criado como 'user'@'%' ou '172.%')
+      #   - MySQL noutro contentor → nome do contentor (e liga a rede dele em baixo)
+      #   - MySQL noutra máquina → IP dela
+      # MEDIA_TABLE: nome da tabela onde estão os filmes/séries
+      #   (com id, name, ext, imdbid, image, type, disk, hits, imdbrating,
+      #    creation_date, year, subtitle)
+      # ─────────────────────────────────────────────────────────────
+      DB_HOST: "host.docker.internal"               # ⚠️
+      DB_PORT: "3306"                               # ⚠️
+      DB_USER: "MUDA-utilizador"                    # ⚠️
+      DB_PASS: "MUDA-password"                      # ⚠️
+      DB_NAME: "MUDA-nome-da-base-de-dados"         # ⚠️
+      MEDIA_TABLE: "MUDA-nome-da-tabela"            # ⚠️ ex.: movies, media, filmes…
+
+      SITE_NAME: "MOVIES"
+
+      # uTorrent (WebUI) — também editável depois em Admin → Definições
+      UTORRENT_HOST: "host.docker.internal"         # ⚠️ IP da máquina do uTorrent
+      UTORRENT_PORT: "8080"                         # ⚠️
+      UTORRENT_USER: "admin"                        # ⚠️
+      UTORRENT_PASS: ""                             # ⚠️
+
+      # ─────────────────────────────────────────────────────────────
+      # ⚠️⚠️⚠️  DISCOS / PASTAS DOS FILMES E SÉRIES  ⚠️⚠️⚠️
+      # nome do disco (o valor do campo "disk" na tua tabela) → pasta no contentor.
+      # Cada pasta daqui TEM de estar também nos "volumes" em baixo.
+      # ─────────────────────────────────────────────────────────────
+      DISKS: '{"earth":"/media/earth","jupiter":"/media/jupiter"}'
+      DEFAULT_DISK: "earth"
+
+      # ⚠️ Nome dos ficheiros dentro de cada disco (sempre .mp4, pelo IMDb ID).
+      #    Se estão na raiz do disco (ex.: /media/earth/tt8310486.mp4) tira o "movies/" e o "series/".
+      MOVIE_PATH_PATTERN: "movies/{imdbid}.mp4"
+      EPISODE_PATH_PATTERN: "series/{imdbid}_s{season}_e{episode}.mp4"
+    volumes:
+      # ─────────────────────────────────────────────────────────────
+      # ⚠️⚠️⚠️  AQUI LIGAS AS TUAS PASTAS  ⚠️⚠️⚠️
+      # /caminho/no/servidor:/caminho/no/contentor  (o MESMO dos dois lados)
+      # ─────────────────────────────────────────────────────────────
+      - /media/earth:/media/earth          # ⚠️ disco "earth"
+      - /media/jupiter:/media/jupiter      # ⚠️ disco "jupiter" (apaga se não tiveres)
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    networks:
+      - movies
+      # - rede-do-mysql                    # ⚠️ descomenta se o MySQL estiver noutro contentor
+
+  movies-web:
+    image: ghcr.io/nunesdanielpt/movies-web:latest
+    container_name: movies-web
+    restart: unless-stopped
+    depends_on: [movies-api]
+    ports:
+      - "8095:80"                          # ⚠️ site: http://IP:8095  ·  admin: http://IP:8095/admin
+    networks: [movies]
+
+networks:
+  movies:
+    name: movies
+  # rede-do-mysql:                         # ⚠️ descomenta e põe o nome real da rede do contentor MySQL
+  #   external: true
+  #   name: NOME-DA-REDE

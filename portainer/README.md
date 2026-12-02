@@ -4,7 +4,10 @@ Nesta pasta:
 
 | Ficheiro | Para quê |
 |---|---|
-| [`stack.yml`](stack.yml) | O stack completo. É **isto** que colas no Portainer. |
+| [`stack.yml`](stack.yml) | Stack completo **com MySQL novo** incluído. |
+| [`stack-bd-existente.yml`](stack-bd-existente.yml) | Stack para usar a **tua base de dados MySQL que já existe** (sem MySQL novo). |
+
+Escolhe **um** dos dois.
 
 ## 1. Pôr as imagens públicas (só uma vez)
 
@@ -33,6 +36,28 @@ ls /media/earth /media/jupiter
    - porta do site (por defeito `8095`)
 4. **Deploy the stack** e espera ~30 s
 
+## 3b. Se usas a tua base de dados (`stack-bd-existente.yml`)
+
+**Faz backup antes:**
+```bash
+mysqldump -u root -p NOME_DA_BD > backup-$(date +%F).sql
+```
+
+O que a app faz na tua base de dados (no primeiro arranque):
+- **Na tua tabela** (`MEDIA_TABLE`): só **acrescenta** colunas opcionais, todas vazias — `season`, `episode`, `plot`, `genre`, `file_path`, `torrent_hash`. Não apaga nem altera nenhum dado.
+- Cria as tabelas da app: `users`, `settings`, `watch_progress`, `my_list`, `requests`, `torrent_meta`.
+- Se a tua tabela não se chamar `media`, cria uma **view** `media` que aponta para ela (os dados continuam na tua tabela).
+
+O utilizador da BD precisa de: `SELECT, INSERT, UPDATE, DELETE, CREATE, ALTER, INDEX, CREATE VIEW` nessa base de dados:
+```sql
+GRANT SELECT, INSERT, UPDATE, DELETE, CREATE, ALTER, INDEX, CREATE VIEW ON NOME_DA_BD.* TO 'utilizador'@'%';
+FLUSH PRIVILEGES;
+```
+
+Se o MySQL está instalado no próprio servidor (fora do Docker), confirma em `/etc/mysql/mysql.conf.d/mysqld.cnf` que `bind-address = 0.0.0.0` e reinicia o MySQL.
+
+**Séries:** cada episódio é uma linha com `type = 'series'`, o mesmo `name`/`imdbid` da série e as colunas novas `season`/`episode` preenchidas.
+
 ## 4. Entrar
 
 - Site: `http://IP-DO-SERVIDOR:8095`
@@ -52,4 +77,6 @@ No admin: **Definições** → *Testar ligação* ao uTorrent; **Discos** → co
 | `unauthorized` / `denied` ao fazer deploy | As imagens ainda são privadas → passo 1 |
 | `movies-api` reinicia em loop | Passwords da BD diferentes entre `movies-db` e `movies-api` |
 | Disco vermelho em **Discos** | A pasta está em `DISKS` mas falta a linha em `volumes` (ou o caminho está errado) |
+| `movies-api` para com *A tabela … não existe* | `MEDIA_TABLE` errado — põe o nome exato da tabela |
+| `ECONNREFUSED` / `Access denied` no log do `movies-api` | `DB_HOST`/utilizador/password, `bind-address` do MySQL ou o utilizador não aceita ligações de `%` |
 | uTorrent desligado | `UTORRENT_HOST`: usa o IP da máquina; confirma que a WebUI está ligada |
