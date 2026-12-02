@@ -151,10 +151,10 @@ async function migrateOnce() {
     await pool.query(TABLES[0]);
   } else {
     const info = await tableInfo(base);
-    if (!info) throw Object.assign(new Error(`A tabela "${base}" (MEDIA_TABLE) não existe na base de dados "${config.db.database}"`), { fatal: true });
+    if (!info) throw Object.assign(new Error(`A tabela "${base}" (MEDIA_TABLE) não existe na base de dados "${config.db.database}"`), { noRetry: true });
     const media = await tableInfo('media');
     if (media && media.type !== 'VIEW') {
-      throw Object.assign(new Error(`Já existe uma tabela "media" na base de dados — não posso criar a view para "${base}". Usa MEDIA_TABLE=media ou renomeia uma delas.`), { fatal: true });
+      throw Object.assign(new Error(`Já existe uma tabela "media" na base de dados — não posso criar a view para "${base}". Usa MEDIA_TABLE=media ou renomeia uma delas.`), { noRetry: true });
     }
   }
   await addMissingColumns(base);
@@ -173,14 +173,32 @@ async function migrateOnce() {
   }
 }
 
+/** cria a base de dados DB_NAME no teu MySQL se ainda não existir */
+async function ensureDatabase() {
+  const { database, ...conn } = config.db;
+  const c = await mysql.createConnection({ ...conn, charset: 'utf8mb4' });
+  try {
+    const [rows] = await c.query('SELECT 1 FROM information_schema.SCHEMATA WHERE SCHEMA_NAME = ?', [database]);
+    if (!rows.length) {
+      await c.query(`CREATE DATABASE ${q(database)} CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci`);
+      console.log(`[db] base de dados "${database}" criada em ${conn.host}`);
+    }
+  } finally {
+    await c.end().catch(() => {});
+  }
+}
+
 export async function migrate(retries = 30) {
   for (let i = 1; i <= retries; i++) {
     try {
+      await ensureDatabase();
       await migrateOnce();
       return;
     } catch (err) {
-      if (err.fatal || i === retries || err.code === 'ER_ACCESS_DENIED_ERROR' || err.code === 'ER_BAD_DB_ERROR') {
-        if (err.code === 'ER_TABLEACCESS_DENIED_ERROR' || err.code === 'ER_DBACCESS_DENIED_ERROR') {
+      if (err.noRetry || i === retries || ['ER_ACCESS_DENIED_ERROR', 'ER_DBACCESS_DENIED_ERROR', 'ER_TABLEACCESS_DENIED_ERROR', 'ER_SPECIFIC_ACCESS_DENIED_ERROR'].includes(err.code)) {
+        if (err.code === 'ER_DBACCESS_DENIED_ERROR') {
+          err.message += ` — dá acesso ao utilizador: GRANT ALL ON \`${config.db.database}\`.* TO '${config.db.user}'@'%'; (a base de dados é criada sozinha)`;
+        } else if (err.code === 'ER_TABLEACCESS_DENIED_ERROR') {
           err.message += ' — o utilizador da BD precisa de SELECT, INSERT, UPDATE, DELETE, CREATE, ALTER, INDEX e CREATE VIEW';
         }
         throw err;

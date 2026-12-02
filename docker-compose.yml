@@ -1,34 +1,12 @@
-# MOVIES — stack para Portainer (usa as imagens publicadas pelo GitHub Actions no GHCR)
+# MOVIES — usa as imagens publicadas pelo GitHub Actions no GHCR e o TEU servidor MySQL
+# (a base de dados DB_NAME é criada automaticamente se não existir)
 # Variáveis: define-as no Portainer (secção "Environment variables") ou num ficheiro .env
 
 services:
-  movies-db:
-    image: mysql:8.4
-    container_name: movies-db
-    restart: unless-stopped
-    command: ["--max_allowed_packet=128M", "--character-set-server=utf8mb4", "--collation-server=utf8mb4_unicode_ci"]
-    environment:
-      MYSQL_ROOT_PASSWORD: ${DB_ROOT_PASSWORD:-muda-root}
-      MYSQL_DATABASE: movies
-      MYSQL_USER: movies
-      MYSQL_PASSWORD: ${DB_PASSWORD:-muda-db}
-      TZ: ${TZ:-Europe/Lisbon}
-    volumes:
-      - movies-db:/var/lib/mysql
-    healthcheck:
-      test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1", "-u", "root", "-p${DB_ROOT_PASSWORD:-muda-root}"]
-      interval: 10s
-      timeout: 5s
-      retries: 20
-    networks: [movies]
-
   movies-api:
     image: ghcr.io/${GHCR_OWNER:-nunesdanielpt}/movies-api:${TAG:-latest}
     container_name: movies-api
     restart: unless-stopped
-    depends_on:
-      movies-db:
-        condition: service_healthy
     environment:
       PORT: 4000
       TZ: ${TZ:-Europe/Lisbon}
@@ -36,11 +14,13 @@ services:
       JWT_SECRET: ${JWT_SECRET:-muda-isto-para-uma-string-longa-e-aleatoria}
       ADMIN_USER: ${ADMIN_USER:-admin}
       ADMIN_PASS: ${ADMIN_PASS:-admin}
-      DB_HOST: movies-db
-      DB_PORT: 3306
-      DB_USER: movies
-      DB_PASS: ${DB_PASSWORD:-muda-db}
-      DB_NAME: movies
+      # o teu MySQL — a base de dados DB_NAME é criada lá se não existir
+      DB_HOST: ${DB_HOST:-host.docker.internal}
+      DB_PORT: ${DB_PORT:-3306}
+      DB_USER: ${DB_USER}
+      DB_PASS: ${DB_PASS}
+      DB_NAME: ${DB_NAME:-movies}
+      MEDIA_TABLE: ${MEDIA_TABLE:-media}
       # valores iniciais — depois muda tudo no painel → Definições
       SITE_NAME: ${SITE_NAME:-MOVIES}
       UTORRENT_HOST: ${UTORRENT_HOST:-host.docker.internal}
@@ -76,9 +56,6 @@ services:
     ports:
       - "${WEB_PORT:-8095}:80"
     networks: [movies]
-
-volumes:
-  movies-db:
 
 networks:
   movies:

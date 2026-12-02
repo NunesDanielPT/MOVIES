@@ -2,11 +2,6 @@
 # Mesmo conteúdo do docker-compose.yml, mas com "build" em vez de imagens do GHCR.
 
 services:
-  movies-db:
-    extends:
-      file: docker-compose.yml
-      service: movies-db
-
   movies-api:
     extends:
       file: docker-compose.yml
@@ -23,9 +18,6 @@ services:
     build:
       context: .
       dockerfile: docker/web.Dockerfile
-
-volumes:
-  movies-db:
 
 networks:
   movies:

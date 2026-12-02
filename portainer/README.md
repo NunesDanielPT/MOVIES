@@ -4,10 +4,9 @@ Nesta pasta:
 
 | Ficheiro | Para quê |
 |---|---|
-| [`stack.yml`](stack.yml) | Stack completo **com MySQL novo** incluído. |
-| [`stack-bd-existente.yml`](stack-bd-existente.yml) | Stack para usar a **tua base de dados MySQL que já existe** (sem MySQL novo). |
-
-| [`stack-env.yml`](stack-env.yml) + [`env.txt`](env.txt) | Igual ao `stack-bd-existente.yml`, mas com tudo em **variáveis de ambiente** (Portainer → *Environment variables* → *Advanced mode* → cola o `env.txt`). |
+| [`stack.yml`](stack.yml) | **O normal.** Liga-se ao teu MySQL e cria lá a base de dados `movies`. |
+| [`stack-env.yml`](stack-env.yml) + [`env.txt`](env.txt) | O mesmo, mas com os valores em *Environment variables* (Advanced mode → cola o `env.txt`). |
+| [`stack-com-mysql-novo.yml`](stack-com-mysql-novo.yml) | Só se **não** tiveres MySQL: traz um contentor MySQL próprio. |
 
 Escolhe **um**.
 
@@ -32,29 +31,31 @@ ls /media/earth /media/jupiter
 1. Abre [`stack.yml`](stack.yml) → botão **Copy raw file** (ícone de copiar, em cima à direita)
 2. Portainer → **Stacks** → **+ Add stack** → nome `movies` → **Web editor** → cola
 3. Altera **só** as linhas com ⚠️:
-   - passwords (`MUDA-…`) — a do root aparece **duas vezes** (`MYSQL_ROOT_PASSWORD` e `healthcheck`), a da BD também (`MYSQL_PASSWORD` e `DB_PASS`)
+   - passwords (`MUDA-…`) e os dados do teu MySQL (`DB_HOST`, `DB_USER`, `DB_PASS`)
    - dados do uTorrent
    - **pastas dos discos**: em `DISKS` **e** em `volumes` (os dois sítios com o alerta grande)
    - porta do site (por defeito `8095`)
 4. **Deploy the stack** e espera ~30 s
 
-## 3b. Se usas a tua base de dados (`stack-bd-existente.yml`)
+## 3b. O teu MySQL
 
 **Faz backup antes:**
 ```bash
 mysqldump -u root -p NOME_DA_BD > backup-$(date +%F).sql
 ```
 
-O que a app faz na tua base de dados (no primeiro arranque):
-- **Na tua tabela** (`MEDIA_TABLE`): só **acrescenta** colunas opcionais, todas vazias — `season`, `episode`, `plot`, `genre`, `file_path`, `torrent_hash`. Não apaga nem altera nenhum dado.
-- Cria as tabelas da app: `users`, `settings`, `watch_progress`, `my_list`, `requests`, `torrent_meta`.
-- Se a tua tabela não se chamar `media`, cria uma **view** `media` que aponta para ela (os dados continuam na tua tabela).
+No primeiro arranque a API:
+1. **Cria a base de dados `DB_NAME`** (por defeito `movies`) no teu MySQL, se ainda não existir;
+2. cria lá as tabelas: `media`, `users`, `settings`, `watch_progress`, `my_list`, `requests`, `torrent_meta`.
 
-O utilizador da BD precisa de: `SELECT, INSERT, UPDATE, DELETE, CREATE, ALTER, INDEX, CREATE VIEW` nessa base de dados:
+O utilizador só precisa de acesso a essa base de dados (pode ainda não existir):
 ```sql
-GRANT SELECT, INSERT, UPDATE, DELETE, CREATE, ALTER, INDEX, CREATE VIEW ON NOME_DA_BD.* TO 'utilizador'@'%';
+CREATE USER IF NOT EXISTS 'movies'@'%' IDENTIFIED BY 'password-forte';
+GRANT ALL ON movies.* TO 'movies'@'%';
 FLUSH PRIVILEGES;
 ```
+
+**Reaproveitar uma tabela de filmes que já tens?** Põe `DB_NAME` = a base de dados onde ela está e `MEDIA_TABLE` = o nome dela. A app só lhe **acrescenta** colunas opcionais vazias (`season`, `episode`, `plot`, `genre`, `file_path`, `torrent_hash`) e cria uma *view* `media` a apontar para ela — não apaga nem altera dados. Faz backup antes.
 
 Se o MySQL está instalado no próprio servidor (fora do Docker), confirma em `/etc/mysql/mysql.conf.d/mysqld.cnf` que `bind-address = 0.0.0.0` e reinicia o MySQL.
 
@@ -93,8 +94,9 @@ No admin: **Definições** → *Testar ligação* ao uTorrent; **Discos** → co
 | Sintoma | Solução |
 |---|---|
 | `unauthorized` / `denied` ao fazer deploy | As imagens ainda são privadas → passo 1 |
-| `movies-api` reinicia em loop | Passwords da BD diferentes entre `movies-db` e `movies-api` |
+| `movies-api` reinicia em loop | Vê o log: normalmente `DB_HOST`/`DB_USER`/`DB_PASS` errados |
 | Disco vermelho em **Discos** | A pasta está em `DISKS` mas falta a linha em `volumes` (ou o caminho está errado) |
 | `movies-api` para com *A tabela … não existe* | `MEDIA_TABLE` errado — põe o nome exato da tabela |
+| `Access denied … to database` | Falta o `GRANT ALL ON movies.* TO 'user'@'%'` |
 | `ECONNREFUSED` / `Access denied` no log do `movies-api` | `DB_HOST`/utilizador/password, `bind-address` do MySQL ou o utilizador não aceita ligações de `%` |
 | uTorrent desligado | `UTORRENT_HOST`: usa o IP da máquina; confirma que a WebUI está ligada |

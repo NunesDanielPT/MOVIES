@@ -68,7 +68,7 @@ Tabela `media` com os campos obrigatórios (mais `season`, `episode`, `plot`, `g
 ## Instalação passo a passo (Portainer)
 
 > **Versão rápida:** pasta [`portainer/`](portainer/) — stack pronto a copiar e colar + instruções curtas.
-> Já tens uma base de dados MySQL com os filmes? Usa [`portainer/stack-bd-existente.yml`](portainer/stack-bd-existente.yml) (variável `MEDIA_TABLE` = nome da tua tabela).
+> A app liga-se ao **teu servidor MySQL** e cria lá a base de dados `movies` sozinha (não precisa de contentor MySQL). Se não tiveres MySQL, usa [`portainer/stack-com-mysql-novo.yml`](portainer/stack-com-mysql-novo.yml).
 
 ### 0. Antes de começar
 
@@ -108,14 +108,17 @@ Cada `push` para `main` corre o GitHub Actions (`.github/workflows/docker.yml`) 
 1. Portainer → **Stacks** → **Add stack** → nome: `movies`
 2. Escolhe **Web editor** e cola o conteúdo de [`portainer/stack.yml`](portainer/stack.yml) (tudo num só ficheiro; altera só as linhas marcadas com ⚠️ — passwords, uTorrent e **pastas dos discos**). Em alternativa usa [`docker-compose.yml`](docker-compose.yml) com as variáveis de ambiente abaixo
    *(ou escolhe **Repository**: URL `https://github.com/NunesDanielPT/MOVIES`, referência `refs/heads/main`, compose path `docker-compose.yml`)*
-3. Em **Environment variables** → **Advanced mode**, cola e **muda as passwords**:
+3. Se usaste o `docker-compose.yml`: em **Environment variables** → **Advanced mode**, cola e **muda os valores** (com o `portainer/stack.yml` não é preciso — os valores estão no próprio ficheiro):
 
 ```env
 MEDIA_PATH=/srv/media
 WEB_PORT=8095
 TZ=Europe/Lisbon
-DB_ROOT_PASSWORD=uma-password-forte-root
-DB_PASSWORD=uma-password-forte-db
+DB_HOST=host.docker.internal
+DB_PORT=3306
+DB_USER=movies
+DB_PASS=password-do-mysql
+DB_NAME=movies
 JWT_SECRET=string-longa-e-aleatoria-com-pelo-menos-32-caracteres
 ADMIN_USER=admin
 ADMIN_PASS=a-tua-password-de-admin
@@ -132,7 +135,8 @@ TORZNAB_API_KEY=
 
    - `UTORRENT_HOST`: `host.docker.internal` se o uTorrent corre no próprio servidor; senão o IP da máquina onde corre (ex.: `192.168.1.50`)
    - `JWT_SECRET`: gera um com `openssl rand -hex 32`
-4. **Deploy the stack**. Espera até os 3 contentores ficarem *running* (`movies-db` demora ~30 s na primeira vez).
+   - `DB_*`: o teu servidor MySQL. A base de dados `DB_NAME` é criada sozinha; o utilizador precisa de `GRANT ALL ON movies.* TO 'movies'@'%'`
+4. **Deploy the stack**. Espera até os contentores `movies-api` e `movies-web` ficarem *running*; no log do `movies-api` aparece `base de dados "movies" criada` na primeira vez.
 
 ### 4. Primeiro acesso
 
@@ -205,7 +209,7 @@ Põe o `movies-web` atrás de um reverse proxy com HTTPS (Nginx Proxy Manager, T
 Tudo (incluindo posters e legendas) está no MySQL. Backup:
 
 ```bash
-docker exec movies-db sh -c 'mysqldump -u root -p"$MYSQL_ROOT_PASSWORD" movies' > movies-$(date +%F).sql
+mysqldump -h IP-DO-MYSQL -u utilizador -p movies > movies-$(date +%F).sql
 ```
 
 ---

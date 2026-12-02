@@ -1,4 +1,5 @@
-# MOVIES — versão com variáveis de ambiente (usa a TUA base de dados MySQL)
+# MOVIES — versão com variáveis de ambiente. Liga-se ao TEU MySQL (não cria contentor MySQL);
+# a base de dados DB_NAME é criada lá dentro se não existir.
 # Portainer → Stacks → Add stack → Web editor: cola isto
 # e em "Environment variables" → "Advanced mode" cola o conteúdo de portainer/env.txt
 

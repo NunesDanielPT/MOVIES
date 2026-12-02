@@ -1,37 +1,16 @@
 # =====================================================================
-#  MOVIES — stack completo para colar no Portainer (Stacks → Add stack → Web editor)
-#  Instruções: portainer/README.md
+#  MOVIES — stack para colar no Portainer (Stacks → Add stack → Web editor)
+#  Liga-se ao TEU servidor MySQL (não cria nenhum contentor MySQL).
+#  A base de dados DB_NAME é criada lá dentro automaticamente se não existir.
 #  Procura por  ⚠️  — são os únicos sítios que tens de alterar.
+#  Instruções: portainer/README.md
 # =====================================================================
 
 services:
-  movies-db:
-    image: mysql:8.4
-    container_name: movies-db
-    restart: unless-stopped
-    command: ["--max_allowed_packet=128M", "--character-set-server=utf8mb4", "--collation-server=utf8mb4_unicode_ci"]
-    environment:
-      MYSQL_ROOT_PASSWORD: "MUDA-password-root"     # ⚠️ password do root do MySQL (igual à do healthcheck em baixo)
-      MYSQL_DATABASE: movies
-      MYSQL_USER: movies
-      MYSQL_PASSWORD: "MUDA-password-db"            # ⚠️ igual a DB_PASS no movies-api
-      TZ: Europe/Lisbon
-    volumes:
-      - movies-db:/var/lib/mysql
-    healthcheck:
-      test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1", "-u", "root", "-pMUDA-password-root"]   # ⚠️ mesma password do root
-      interval: 10s
-      timeout: 5s
-      retries: 20
-    networks: [movies]
-
   movies-api:
     image: ghcr.io/nunesdanielpt/movies-api:latest
     container_name: movies-api
     restart: unless-stopped
-    depends_on:
-      movies-db:
-        condition: service_healthy
     environment:
       PORT: 4000
       TZ: Europe/Lisbon
@@ -39,48 +18,53 @@ services:
       #    "*" = qualquer um. Ex.: "https://filmes.dominio.pt,https://admin.dominio.pt"
       CORS_ORIGINS: "*"
       JWT_SECRET: "MUDA-string-longa-aleatoria-32-caracteres-ou-mais"   # ⚠️ gera com: openssl rand -hex 32
-      ADMIN_USER: "admin"                           # ⚠️ login do painel /admin (só no primeiro arranque)
+      ADMIN_USER: "admin"                           # ⚠️ login do painel /admin (criado na 1.ª vez)
       ADMIN_PASS: "MUDA-password-admin"             # ⚠️
-      DB_HOST: movies-db
-      DB_PORT: 3306
-      DB_USER: movies
-      DB_PASS: "MUDA-password-db"                   # ⚠️ igual a MYSQL_PASSWORD
-      DB_NAME: movies
+
+      # ─────────────────────────────────────────────────────────────
+      # ⚠️⚠️⚠️  A TUA BASE DE DADOS MYSQL  ⚠️⚠️⚠️
+      # DB_HOST:
+      #   - MySQL instalado no próprio servidor → host.docker.internal
+      #     (o MySQL tem de aceitar ligações de fora: bind-address = 0.0.0.0
+      #      e o utilizador criado como 'user'@'%' ou '172.%')
+      #   - MySQL noutro contentor → nome do contentor (e liga a rede dele em baixo)
+      #   - MySQL noutra máquina → IP dela
+      # DB_NAME: nome da base de dados da app. Se não existir, é CRIADA
+      #   (o utilizador precisa de permissão: GRANT ALL ON movies.* TO 'user'@'%';)
+      # MEDIA_TABLE: deixa "media" (tabela nova). Só muda se quiseres reaproveitar
+      #   uma tabela de filmes que já tens nessa base de dados.
+      # ─────────────────────────────────────────────────────────────
+      DB_HOST: "host.docker.internal"               # ⚠️
+      DB_PORT: "3306"                               # ⚠️
+      DB_USER: "MUDA-utilizador"                    # ⚠️
+      DB_PASS: "MUDA-password"                      # ⚠️
+      DB_NAME: "movies"                             # ⚠️ criada automaticamente se não existir
+      MEDIA_TABLE: "media"                          # deixa assim (ou o nome de uma tabela tua já existente)
+
       SITE_NAME: "MOVIES"
 
       # uTorrent (WebUI) — também editável depois em Admin → Definições
-      UTORRENT_HOST: "host.docker.internal"         # ⚠️ IP da máquina do uTorrent (host.docker.internal = este servidor)
-      UTORRENT_PORT: "8080"                         # ⚠️ porta da WebUI
+      UTORRENT_HOST: "host.docker.internal"         # ⚠️ IP da máquina do uTorrent
+      UTORRENT_PORT: "8080"                         # ⚠️
       UTORRENT_USER: "admin"                        # ⚠️
       UTORRENT_PASS: ""                             # ⚠️
 
       # ─────────────────────────────────────────────────────────────
       # ⚠️⚠️⚠️  DISCOS / PASTAS DOS FILMES E SÉRIES  ⚠️⚠️⚠️
-      # nome do disco (campo "disk" na BD) → pasta DENTRO do contentor.
+      # nome do disco (o valor do campo "disk" na tua tabela) → pasta no contentor.
       # Cada pasta daqui TEM de estar também nos "volumes" em baixo.
-      # Só vale no primeiro arranque; depois muda em Admin → Discos.
       # ─────────────────────────────────────────────────────────────
       DISKS: '{"earth":"/media/earth","jupiter":"/media/jupiter"}'
       DEFAULT_DISK: "earth"
 
       # ⚠️ Nome dos ficheiros dentro de cada disco (sempre .mp4, pelo IMDb ID).
-      #    Se os teus filmes estão na raiz do disco (ex.: /media/earth/tt8310486.mp4)
-      #    tira o "movies/" e o "series/". Também se muda em Admin → Definições.
+      #    Se estão na raiz do disco (ex.: /media/earth/tt8310486.mp4) tira o "movies/" e o "series/".
       MOVIE_PATH_PATTERN: "movies/{imdbid}.mp4"
       EPISODE_PATH_PATTERN: "series/{imdbid}_s{season}_e{episode}.mp4"
-
-      # Opcional (também se configuram em Admin → Definições)
-      OMDB_API_KEY: ""
-      YTS_API_URL: ""
-      TORZNAB_URL: ""
-      TORZNAB_API_KEY: ""
     volumes:
       # ─────────────────────────────────────────────────────────────
       # ⚠️⚠️⚠️  AQUI LIGAS AS TUAS PASTAS  ⚠️⚠️⚠️
-      # formato:  /caminho/no/servidor:/caminho/no/contentor
-      # Usa o MESMO caminho dos dois lados (é o que o uTorrent reporta)
-      # e uma linha por disco. A pasta de downloads do uTorrent tem de
-      # estar dentro de uma destas (ou ter linha própria).
+      # /caminho/no/servidor:/caminho/no/contentor  (o MESMO dos dois lados)
       # ─────────────────────────────────────────────────────────────
       - /media/earth:/media/earth          # ⚠️ disco "earth"
       - /media/jupiter:/media/jupiter      # ⚠️ disco "jupiter" (apaga se não tiveres)
@@ -90,7 +74,9 @@ services:
     #   - "4000:4000"
     extra_hosts:
       - "host.docker.internal:host-gateway"
-    networks: [movies]
+    networks:
+      - movies
+      # - rede-do-mysql                    # ⚠️ descomenta se o MySQL estiver noutro contentor
 
   movies-web:
     image: ghcr.io/nunesdanielpt/movies-web:latest
@@ -110,12 +96,12 @@ services:
       SITE_URL: ""                         # ⚠️ ex.: https://filmes.dominio.pt
       ADMIN_URL: ""                        # ⚠️ ex.: https://admin.dominio.pt/admin/
     ports:
-      - "8095:80"                          # ⚠️ porta do site: http://IP:8095  e admin: http://IP:8095/admin
+      - "8095:80"                          # ⚠️ site: http://IP:8095  ·  admin: http://IP:8095/admin
     networks: [movies]
-
-volumes:
-  movies-db:
 
 networks:
   movies:
     name: movies
+  # rede-do-mysql:                         # ⚠️ descomenta e põe o nome real da rede do contentor MySQL
+  #   external: true
+  #   name: NOME-DA-REDE
