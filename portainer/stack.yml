@@ -63,6 +63,17 @@ services:
 
       # ⚠️ Nome dos ficheiros dentro de cada disco (sempre .mp4, pelo IMDb ID).
       #    Se estão na raiz do disco (ex.: /media/earth/tt8310486.mp4) tira o "movies/" e o "series/".
+      # ─────────────────────────────────────────────────────────────
+      # ⚠️⚠️⚠️  PASTA DOS TORRENTS DESCARREGADOS  ⚠️⚠️⚠️
+      # TORRENT_DIR: onde ficam os downloads do uTorrent (dentro do contentor;
+      #   tem de estar nos "volumes" em baixo — ou dentro de um disco já montado).
+      # TORRENT_DIR_CLIENT: o mesmo caminho como o uTorrent o vê, se for diferente
+      #   (ex.: D:\Torrents no Windows). Vazio = igual.
+      # Também se muda em Admin → Discos → Pasta dos torrents (e aplica no uTorrent).
+      # ─────────────────────────────────────────────────────────────
+      TORRENT_DIR: "/media/jupiter/torrents"
+      TORRENT_DIR_CLIENT: ""
+
       MOVIE_PATH_PATTERN: "movies/{imdbid}.mp4"
       EPISODE_PATH_PATTERN: "series/{imdbid}_s{season}_e{episode}.mp4"
     volumes:
@@ -72,6 +83,7 @@ services:
       # ─────────────────────────────────────────────────────────────
       - /media/earth:/media/earth          # ⚠️ disco "earth"
       - /media/jupiter:/media/jupiter      # ⚠️ disco "jupiter" (apaga se não tiveres)
+      # - /caminho/torrents:/caminho/torrents   # ⚠️ pasta dos torrents, se NÃO estiver dentro de um disco acima
     # ⚠️ Só se a API tiver subdomínio próprio: expõe a porta para o teu reverse proxy
     #    (ex.: api.dominio.pt → IP:4000). Se usares o mesmo domínio, deixa comentado.
     # ports:

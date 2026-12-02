@@ -35,6 +35,8 @@ services:
       TORZNAB_API_KEY: ${TORZNAB_API_KEY:-}
       DISKS: '{"library":"${MEDIA_PATH:-/srv/media}/library"}'
       DEFAULT_DISK: library
+      TORRENT_DIR: ${TORRENT_DIR:-${MEDIA_PATH:-/srv/media}/downloads}
+      TORRENT_DIR_CLIENT: ${TORRENT_DIR_CLIENT:-}
       MOVIE_PATH_PATTERN: ${MOVIE_PATH_PATTERN:-movies/{imdbid}.mp4}
       EPISODE_PATH_PATTERN: ${EPISODE_PATH_PATTERN:-series/{imdbid}_s{season}_e{episode}.mp4}
     volumes:

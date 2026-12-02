@@ -260,6 +260,11 @@ export class uTorrent {
     }));
   }
 
+  /** muda uma definição do uTorrent (ex.: dir_active_download) */
+  setSetting(name, value) {
+    return this.request({ action: 'setsetting', s: name, v: typeof value === 'boolean' ? String(value) : value });
+  }
+
   async getDownloadDirs() {
     const data = await this.request({ action: 'list-dirs' });
     return (data['download-dirs'] || []).map((d, i) => ({ id: i, path: d.path, free: d.available * 1024 * 1024 }));

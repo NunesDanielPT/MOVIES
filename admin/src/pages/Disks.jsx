@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { HardDrive, ArrowDown, ArrowUp, Activity, Plus, Trash2, Save, CheckCircle2, AlertTriangle, FolderSearch, Star, Film, Tv } from 'lucide-react';
+import { HardDrive, ArrowDown, ArrowUp, Activity, Plus, Trash2, Save, CheckCircle2, AlertTriangle, FolderSearch, Star, Film, Tv, Download, Link2, Copy, Settings2 } from 'lucide-react';
 import { api, formatBytes, formatSpeed } from '../api.js';
 import { Spinner, Progress, useToast, Modal } from '../components/ui.jsx';
 
@@ -8,6 +8,7 @@ export default function Disks() {
   const [data, setData] = useState(null);
   const [error, setError] = useState('');
   const [editing, setEditing] = useState(false);
+  const [editingTorrent, setEditingTorrent] = useState(false);
 
   const load = useCallback(() => api('/admin/disks').then((d) => { setData(d); setError(''); }).catch((e) => setError(e.message)), []);
 
@@ -36,7 +37,7 @@ export default function Disks() {
           <h1>Discos</h1>
           <p className="muted">Espaço, leitura e escrita em tempo real de cada disco da biblioteca.</p>
         </div>
-        <button className="btn btn-primary" onClick={() => setEditing(true)}><FolderSearch size={16} />Configurar caminhos</button>
+        <button className="btn btn-primary" onClick={() => setEditing(true)}><FolderSearch size={16} />Configurar discos</button>
       </div>
 
       <div className="stats">
@@ -54,11 +55,16 @@ export default function Disks() {
         </div>
       )}
 
+      <h2 className="section-h">Pasta dos torrents descarregados</h2>
+      <TorrentCard t={data.torrent} onEdit={() => setEditingTorrent(true)} />
+
+      <h2 className="section-h">Discos da biblioteca</h2>
       <div className="disk-cards">
         {data.disks.map((d) => <DiskCard key={d.name} d={d} isDefault={d.name === data.defaultDisk} />)}
       </div>
 
       {editing && <DiskEditor onClose={() => setEditing(false)} onSaved={() => { setEditing(false); toast('Discos guardados'); load(); }} />}
+      {editingTorrent && <TorrentEditor t={data.torrent} onClose={() => setEditingTorrent(false)} onSaved={(msg) => { setEditingTorrent(false); toast(msg); load(); }} />}
     </div>
   );
 }
@@ -72,6 +78,133 @@ function Stat({ icon: Icon, label, value, sub, tone = 'muted', mono }) {
         <div className="stat-label">{label}{sub && <span className="muted"> · {sub}</span>}</div>
       </div>
     </div>
+  );
+}
+
+function TorrentCard({ t, onEdit }) {
+  const ut = t.utorrent || {};
+  const pct = t.total ? (t.used / t.total) * 100 : 0;
+  return (
+    <section className={`card pad disk-card torrent-card ${t.online ? '' : 'offline'}`}>
+      <div className="disk-card-head">
+        <div className={`disk-icon ${t.online ? 'tor' : 'err'}`}><Download size={20} /></div>
+        <div className="grow">
+          <h3>Downloads do uTorrent</h3>
+          <div className="mono small muted">{t.root || 'não configurada'}{t.clientDir && t.clientDir !== t.root ? <>  ·  no uTorrent: {t.clientDir}</> : null}</div>
+        </div>
+        <button className="btn btn-sm btn-ghost" onClick={onEdit}><Settings2 size={14} />Configurar</button>
+      </div>
+
+      {!t.root ? (
+        <p className="small muted">Indica a pasta onde o uTorrent guarda os downloads. A API usa-a para encontrar os ficheiros ao importar, e podes aplicá-la diretamente no uTorrent.</p>
+      ) : !t.online ? (
+        <p className="small err"><AlertTriangle size={14} /> {t.error}</p>
+      ) : (
+        <>
+          <div className="disk-space">
+            <div className="disk-space-nums">
+              <span><b>{formatBytes(t.used)}</b> <span className="muted">usados no disco</span>{t.entries != null && <span className="muted"> · {t.entries} item(s) na pasta</span>}</span>
+              <span className="muted">{formatBytes(t.free)} livres de {formatBytes(t.total)}</span>
+            </div>
+            <div className="disk-bar"><Progress value={pct} state={pct > 90 ? 'error' : pct > 75 ? 'warn' : 'info'} /><span className="mono small">{pct.toFixed(1)}%</span></div>
+          </div>
+          <div className="disk-io">
+            <div className="io-box"><div className="io-label"><ArrowDown size={13} />Leitura</div><div className="io-value mono">{t.readSpeed != null ? formatSpeed(t.readSpeed) : 'n/d'}</div></div>
+            <div className="io-box"><div className="io-label"><ArrowUp size={13} />Escrita</div><div className="io-value mono">{t.writeSpeed != null ? formatSpeed(t.writeSpeed) : 'n/d'}</div></div>
+            <div className="io-box"><div className="io-label"><Activity size={13} />Escrita na pasta</div><div className="io-value">{t.writable ? <span className="ok"><CheckCircle2 size={15} />sim</span> : <span className="err"><AlertTriangle size={15} />não</span>}</div></div>
+          </div>
+          <div className="disk-foot small">
+            {t.hardlinkDisks.length > 0 && <span className="ok"><Link2 size={13} />Hardlink (sem gastar espaço): {t.hardlinkDisks.join(', ')}</span>}
+            {t.copyDisks.length > 0 && <span className="muted"><Copy size={13} />Cópia (outro disco): {t.copyDisks.join(', ')}</span>}
+          </div>
+        </>
+      )}
+      <div className="disk-foot small muted">
+        {ut.online
+          ? <span>uTorrent: descarrega para <span className="mono">{ut.activeDir || 'pasta por defeito do uTorrent'}</span>{ut.completedDir ? <> · move os concluídos para <span className="mono">{ut.completedDir}</span></> : null}</span>
+          : <span className="err"><AlertTriangle size={13} />uTorrent desligado — {ut.error}</span>}
+      </div>
+    </section>
+  );
+}
+
+function TorrentEditor({ t, onClose, onSaved }) {
+  const toast = useToast();
+  const [dir, setDir] = useState(t.root || '');
+  const [clientDir, setClientDir] = useState(t.clientDir && t.clientDir !== t.root ? t.clientDir : '');
+  const [apply, setApply] = useState(true);
+  const [check, setCheck] = useState(null);
+  const [saving, setSaving] = useState(false);
+  const [mounts, setMounts] = useState([]);
+
+  useEffect(() => { api('/admin/disks/mounts').then(setMounts).catch(() => {}); }, []);
+
+  async function test() {
+    setCheck({ loading: true });
+    setCheck(await api(`/admin/disks/check?path=${encodeURIComponent(dir)}`).catch((e) => ({ ok: false, error: e.message })));
+  }
+
+  async function save() {
+    setSaving(true);
+    try {
+      const r = await api('/admin/disks/torrent', { method: 'PUT', body: { dir: dir.trim(), clientDir: clientDir.trim(), applyToClient: apply } });
+      if (r.client && !r.client.ok) toast(`Guardado, mas o uTorrent recusou: ${r.client.error}`, 'error');
+      onSaved(r.client?.ok ? `Pasta guardada e aplicada no uTorrent (${r.client.dir})` : 'Pasta dos torrents guardada');
+    } catch (e) { toast(e.message, 'error'); } finally { setSaving(false); }
+  }
+
+  return (
+    <Modal
+      open
+      onClose={onClose}
+      title="Pasta dos torrents descarregados"
+      subtitle="Onde o uTorrent guarda os downloads — a API vai buscar lá os ficheiros para os importar."
+      footer={<>
+        <button className="btn btn-ghost" onClick={onClose}>Cancelar</button>
+        <button className="btn btn-primary" disabled={saving} onClick={save}>{saving ? <Spinner /> : <Save size={16} />}Guardar</button>
+      </>}
+    >
+      <div className="form-grid">
+        <label className="field span-2">
+          <span className="field-label">Pasta (dentro do contentor da API)</span>
+          <div className="path-cell">
+            <div className="inline-row">
+              <input className="input mono" value={dir} placeholder="/media/jupiter/torrents" onChange={(e) => { setDir(e.target.value); setCheck(null); }} onBlur={() => dir && test()} />
+              <button className="btn btn-ghost" onClick={test} disabled={!dir}>{check?.loading ? <Spinner size={13} /> : 'Testar'}</button>
+            </div>
+            {check && !check.loading && (check.ok
+              ? <span className="ok small"><CheckCircle2 size={13} />Existe · {formatBytes(check.free)} livres de {formatBytes(check.total)}</span>
+              : <span className="err small"><AlertTriangle size={13} />{check.error}</span>)}
+            <span className="field-hint">Tem de estar montada no <span className="mono">movies-api</span> (volumes do stack). Se estiver dentro de um disco da biblioteca, a importação usa hardlinks e não gasta espaço.</span>
+          </div>
+        </label>
+        <label className="field span-2">
+          <span className="field-label">Caminho como o uTorrent a vê (opcional)</span>
+          <input className="input mono" value={clientDir} placeholder={dir || 'igual ao de cima'} onChange={(e) => setClientDir(e.target.value)} />
+          <span className="field-hint">Só se for diferente — ex.: uTorrent no Windows <span className="mono">D:\Torrents</span> ou noutro contentor com outro caminho. A API traduz um para o outro sozinha.</span>
+        </label>
+      </div>
+      <label className="toggle-row">
+        <span className="switch"><input type="checkbox" checked={apply} onChange={(e) => setApply(e.target.checked)} /><span /></span>
+        <span><span className="toggle-title">Configurar também no uTorrent</span><span className="small muted block">Define esta pasta como destino dos downloads novos no uTorrent (os torrents que já existem não mudam de sítio).</span></span>
+      </label>
+
+      {mounts.length > 0 && (
+        <>
+          <div className="section-label mt">Pastas montadas no contentor</div>
+          <div className="mounts">
+            {mounts.map((m) => (
+              <button key={m.path} className="mount" onClick={() => { setDir(m.path); setCheck(null); }}>
+                <HardDrive size={15} className="muted" />
+                <span className="mono small grow ellipsis">{m.path}</span>
+                <span className="tag">{m.fstype}</span>
+                {m.usage && <span className="small muted">{formatBytes(m.usage.free)} livres</span>}
+              </button>
+            ))}
+          </div>
+        </>
+      )}
+    </Modal>
   );
 }
 

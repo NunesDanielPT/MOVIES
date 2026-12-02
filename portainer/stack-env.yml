@@ -30,6 +30,8 @@ services:
       UTORRENT_PASS: ${UTORRENT_PASS:-}
       DISKS: ${DISKS}
       DEFAULT_DISK: ${DEFAULT_DISK}
+      TORRENT_DIR: ${TORRENT_DIR:-}
+      TORRENT_DIR_CLIENT: ${TORRENT_DIR_CLIENT:-}
       MOVIE_PATH_PATTERN: ${MOVIE_PATH_PATTERN:-movies/{imdbid}.mp4}
       EPISODE_PATH_PATTERN: ${EPISODE_PATH_PATTERN:-series/{imdbid}_s{season}_e{episode}.mp4}
       OMDB_API_KEY: ${OMDB_API_KEY:-}

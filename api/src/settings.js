@@ -21,6 +21,9 @@ const DEFS = {
   disks: { def: env.DISKS || '{"library":"/media/library"}', type: 'json' },
   default_disk: { def: env.DEFAULT_DISK || '', type: 'string' },
   torrent_path_map: { def: env.TORRENT_PATH_MAP || '', type: 'string' },
+  // pasta onde ficam os torrents descarregados: como a API a vê (contentor) e como o uTorrent a vê
+  torrent_dir: { def: env.TORRENT_DIR || '', type: 'string' },
+  torrent_dir_client: { def: env.TORRENT_DIR_CLIENT || '', type: 'string' },
   default_import_mode: { def: env.DEFAULT_IMPORT_MODE || 'hardlink', type: 'string' },
   imdb_suggest_url: { def: env.IMDB_SUGGEST_URL || 'https://v3.sg.media-imdb.com/suggestion/x/{search}.json?includeVideos=0', type: 'string' },
   yts_api_url: { def: env.YTS_API_URL || '', type: 'string' },
@@ -76,7 +79,14 @@ function rebuild() {
     omdbKey: raw.omdb_api_key,
     disks,
     defaultDisk: raw.default_disk && disks[raw.default_disk] ? raw.default_disk : Object.keys(disks)[0] || null,
-    pathMap: parsePathMap(raw.torrent_path_map),
+    torrentDir: (raw.torrent_dir || '').trim().replace(/\/+$/, ''),
+    torrentDirClient: (raw.torrent_dir_client || '').trim().replace(/[\\/]+$/, ''),
+    // caminho do uTorrent → caminho na API (pasta dos torrents primeiro, depois o mapeamento manual)
+    pathMap: [
+      ...((raw.torrent_dir || '').trim() && (raw.torrent_dir_client || '').trim() && raw.torrent_dir.trim() !== raw.torrent_dir_client.trim()
+        ? [[raw.torrent_dir_client.trim().replace(/[\\/]+$/, ''), raw.torrent_dir.trim().replace(/\/+$/, '')]] : []),
+      ...parsePathMap(raw.torrent_path_map),
+    ],
     defaultImportMode: raw.default_import_mode || 'hardlink',
     imdbSuggestUrl: raw.imdb_suggest_url,
     ytsApiUrl: raw.yts_api_url,

@@ -12,7 +12,7 @@ import { toVttDataUri } from '../lib/subtitles.js';
 import { imageUrlToDataUri } from '../lib/omdb.js';
 import { searchTitles, getTitle } from '../lib/imdb.js';
 import { ytsSearch, torznabSearch } from '../lib/providers.js';
-import { diskReport, listMounts } from '../lib/disks.js';
+import { diskReport, listMounts, torrentDirReport } from '../lib/disks.js';
 import { searchSubtitles, fetchSubtitle, bestSubtitle } from '../lib/opensubs.js';
 import { legacyBrowse, legacyPreview, legacyImport, legacyStatus } from '../lib/legacy.js';
 import { listJobs, startFileJob, startConvertJob } from '../lib/jobs.js';
@@ -685,11 +685,51 @@ r.get('/admin/disks', asyncHandler(async (req, res) => {
        FROM media GROUP BY disk`
   );
   const byDisk = Object.fromEntries(counts.map((c) => [c.disk, { movies: Number(c.movies), episodes: Number(c.episodes), series: Number(c.series) }]));
+  const torrent = await torrentDirReport(disks);
+  // o que o uTorrent tem configurado (se estiver ligado)
+  try {
+    const st = await ut().getSettings();
+    torrent.utorrent = {
+      online: true,
+      activeDir: st.dir_active_download_flag ? st.dir_active_download || null : null,
+      completedDir: st.dir_completed_download_flag ? st.dir_completed_download || null : null,
+    };
+  } catch (e) {
+    torrent.utorrent = { online: false, error: e.message };
+  }
   res.json({
     defaultDisk: S.defaultDisk,
+    torrent,
     disks: disks.map((d) => ({ ...d, library: byDisk[d.name] || { movies: 0, episodes: 0, series: 0 } })),
     orphan: counts.filter((c) => !S.disks[c.disk]).map((c) => ({ disk: c.disk, movies: Number(c.movies), episodes: Number(c.episodes) })),
   });
+}));
+
+/**
+ * pasta dos torrents descarregados
+ * body: { dir, clientDir?, applyToClient?: boolean }
+ *   dir        → caminho dentro do contentor da API (tem de estar montado)
+ *   clientDir  → caminho como o uTorrent o vê (vazio = igual a dir)
+ *   applyToClient → muda também a pasta de download no uTorrent
+ */
+r.put('/admin/disks/torrent', asyncHandler(async (req, res) => {
+  const { dir = '', clientDir = '', applyToClient = false } = req.body || {};
+  const d = String(dir).trim();
+  if (d && !d.startsWith('/')) throw new HttpError(400, 'A pasta dos torrents tem de ser um caminho absoluto (ex.: /media/jupiter/torrents)');
+  await saveSettings({ torrent_dir: d, torrent_dir_client: String(clientDir).trim() });
+  let client = null;
+  if (applyToClient) {
+    const target = String(clientDir).trim() || d;
+    if (!target) throw new HttpError(400, 'Indica a pasta para configurar no uTorrent');
+    try {
+      await ut().setSetting('dir_active_download_flag', true);
+      await ut().setSetting('dir_active_download', target);
+      client = { ok: true, dir: target };
+    } catch (e) {
+      client = { ok: false, error: e.message };
+    }
+  }
+  res.json({ ok: true, client });
 }));
 
 r.get('/admin/disks/mounts', asyncHandler(async (req, res) => res.json(await listMounts())));
@@ -729,6 +769,11 @@ async function locateTorrentFile(t, file) {
     base, // torrents de 1 ficheiro: path já é o ficheiro
     path.join(path.dirname(base), file.name),
   ];
+  // se o caminho do uTorrent não bater certo, procura dentro da pasta dos torrents configurada
+  if (S.torrentDir) {
+    const folder = String(t.path || '').split(/[\\/]/).filter(Boolean).pop() || '';
+    candidates.push(path.join(S.torrentDir, folder, file.name), path.join(S.torrentDir, file.name), path.join(S.torrentDir, folder));
+  }
   for (const c of candidates) {
     try {
       const s = await fsp.stat(c);

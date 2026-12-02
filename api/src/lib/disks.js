@@ -98,34 +98,53 @@ export async function listMounts() {
 }
 
 /** estado de todos os discos configurados */
+/** espaço + leitura/escrita de uma pasta */
+export async function inspectPath(name, root) {
+  const d = { name, root, online: false };
+  if (!root) { d.error = 'Não configurada'; return d; }
+  try {
+    const st = await fsp.stat(root);
+    if (!st.isDirectory()) throw Object.assign(new Error('Não é uma pasta'), { code: 'ENOTDIR' });
+    const sf = await fsp.statfs(root);
+    d.online = true;
+    d.total = sf.blocks * sf.bsize;
+    d.free = sf.bavail * sf.bsize;
+    d.used = d.total - sf.bfree * sf.bsize;
+    d.device = devOf(st);
+    const entry = samples.get(d.device);
+    const stats = entry?.last;
+    d.deviceName = stats?.name || null;
+    d.history = entry?.history || [];
+    const lastH = d.history.at(-1);
+    d.readSpeed = lastH?.read ?? null;
+    d.writeSpeed = lastH?.write ?? null;
+    d.busy = lastH?.busy ?? null;
+    d.totalRead = stats ? stats.readSectors * SECTOR : null;
+    d.totalWritten = stats ? stats.writeSectors * SECTOR : null;
+    d.writable = await fsp.access(root, 2).then(() => true, () => false);
+  } catch (e) {
+    d.error = e.code === 'ENOENT' ? 'A pasta não existe dentro do contentor (falta o volume?)' : e.message;
+  }
+  return d;
+}
+
+/** estado de todos os discos configurados */
 export async function diskReport() {
-  const usedByDevice = {};
-  const disks = await Promise.all(Object.entries(S.disks).map(async ([name, root]) => {
-    const d = { name, root, online: false };
-    try {
-      const st = await fsp.stat(root);
-      const sf = await fsp.statfs(root);
-      d.online = true;
-      d.total = sf.blocks * sf.bsize;
-      d.free = sf.bavail * sf.bsize;
-      d.used = d.total - sf.bfree * sf.bsize;
-      d.device = devOf(st);
-      const entry = samples.get(d.device);
-      const stats = entry?.last;
-      d.deviceName = stats?.name || null;
-      d.history = entry?.history || [];
-      const lastH = d.history.at(-1);
-      d.readSpeed = lastH?.read ?? null;
-      d.writeSpeed = lastH?.write ?? null;
-      d.busy = lastH?.busy ?? null;
-      d.totalRead = stats ? stats.readSectors * SECTOR : null;
-      d.totalWritten = stats ? stats.writeSectors * SECTOR : null;
-      (usedByDevice[d.device] ||= []).push(name);
-    } catch (e) {
-      d.error = e.code === 'ENOENT' ? 'A pasta não existe dentro do contentor (falta o volume?)' : e.message;
-    }
-    return d;
-  }));
-  // quantos títulos e episódios estão em cada disco
-  return disks.map((d) => ({ ...d, sharedWith: d.device ? usedByDevice[d.device].filter((n) => n !== d.name) : [] }));
+  const disks = await Promise.all(Object.entries(S.disks).map(([name, root]) => inspectPath(name, root)));
+  const byDevice = {};
+  disks.forEach((d) => { if (d.device) (byDevice[d.device] ||= []).push(d.name); });
+  return disks.map((d) => ({ ...d, sharedWith: d.device ? byDevice[d.device].filter((n) => n !== d.name) : [] }));
+}
+
+/** pasta dos torrents descarregados + em que discos dá para usar hardlink (mesmo sistema de ficheiros) */
+export async function torrentDirReport(disks) {
+  const t = await inspectPath('torrents', S.torrentDir);
+  t.clientDir = S.torrentDirClient || S.torrentDir || '';
+  t.hardlinkDisks = t.device ? disks.filter((d) => d.device === t.device).map((d) => d.name) : [];
+  t.copyDisks = t.device ? disks.filter((d) => d.online && d.device !== t.device).map((d) => d.name) : [];
+  // quantas pastas/ficheiros lá estão
+  if (t.online) {
+    try { t.entries = (await fsp.readdir(t.root)).length; } catch { t.entries = null; }
+  }
+  return t;
 }
