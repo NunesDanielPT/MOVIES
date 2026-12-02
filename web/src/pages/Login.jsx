@@ -31,6 +31,7 @@ export default function Login({ site, onLogin, embedded }) {
       <header className="login-header"><span className="logo">{site.siteName}</span></header>
       <form className="login-box" onSubmit={submit}>
         <h1>{mode === 'login' ? 'Iniciar sessão' : 'Criar conta'}</h1>
+        {site.apiError && <div className="login-error">{site.apiError}</div>}
         {mode === 'signup' && (
           <input className="login-input" placeholder="Nome" value={f.display_name} onChange={(e) => setF({ ...f, display_name: e.target.value })} />
         )}

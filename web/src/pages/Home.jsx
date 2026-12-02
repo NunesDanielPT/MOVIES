@@ -12,10 +12,10 @@ export default function Home() {
   const [error, setError] = useState('');
 
   useEffect(() => {
-    api('/home').then(setHome).catch((e) => setError(e.message));
+    api('/home').then((h) => (h && Array.isArray(h.rows) ? setHome(h) : setError('Resposta inválida da API'))).catch((e) => setError(e.message));
     if (user) {
-      api('/me/continue').then(setCont).catch(() => {});
-      api('/me/list').then(setList).catch(() => {});
+      api('/me/continue').then((x) => Array.isArray(x) && setCont(x)).catch(() => {});
+      api('/me/list').then((x) => Array.isArray(x) && setList(x)).catch(() => {});
     }
   }, [user]);
 

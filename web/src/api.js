@@ -32,6 +32,10 @@ export async function api(path, { method = 'GET', body, keepalive } = {}) {
   const text = await res.text();
   let data;
   try { data = text ? JSON.parse(text) : null; } catch { data = text; }
+  // recebeu uma página HTML em vez da API → API_URL errado ou proxy a apontar para o sítio errado
+  if (typeof data === 'string' && /^\s*</.test(data)) {
+    throw new Error(`A API não respondeu (${res.status}) em ${BASE} — verifica o API_URL do movies-web e o proxy da API`);
+  }
   if (res.status === 401 && !path.startsWith('/auth/login')) {
     auth.clear();
     onUnauthorized();

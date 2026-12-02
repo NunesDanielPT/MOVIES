@@ -20,7 +20,8 @@ export default function App() {
   useEffect(() => {
     setUnauthorizedHandler(() => setUser(null));
     (async () => {
-      const cfg = await api('/config').catch(() => ({ siteName: 'MOVIES', requireLogin: true }));
+      let cfg = await api('/config').catch((e) => ({ siteName: 'MOVIES', requireLogin: true, apiError: e.message }));
+      if (!cfg || typeof cfg !== 'object' || !cfg.siteName) cfg = { siteName: 'MOVIES', requireLogin: true, apiError: 'Resposta inválida da API' };
       setSite(cfg);
       document.title = cfg.siteName;
       if (auth.token) {
