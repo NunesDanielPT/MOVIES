@@ -15,7 +15,12 @@ import adminRoutes from './routes/admin.js';
 const app = express();
 app.disable('x-powered-by');
 app.set('trust proxy', true);
-app.use(cors({ origin: config.corsOrigins.includes('*') ? true : config.corsOrigins }));
+app.use(cors({
+  origin: config.corsOrigins.includes('*') ? true : config.corsOrigins,
+  exposedHeaders: ['Content-Range', 'Accept-Ranges', 'Content-Length'],
+  maxAge: 86400,
+}));
+console.log(`[api] CORS: ${config.corsOrigins.join(', ')}`);
 app.use(express.json({ limit: '60mb' })); // imagens/legendas em base64
 
 app.get('/api/health', (req, res) => res.json({ ok: true, time: new Date().toISOString() }));

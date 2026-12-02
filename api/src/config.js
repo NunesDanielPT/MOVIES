@@ -7,7 +7,9 @@ import 'dotenv/config';
  */
 export const config = {
   port: Number(process.env.PORT || 4000),
-  corsOrigins: (process.env.CORS_ORIGINS || '*').split(',').map((s) => s.trim()),
+  // aceita "https://site.pt", "site.pt" ou "https://site.pt/" (normaliza para a origem exata)
+  corsOrigins: (process.env.CORS_ORIGINS || '*').split(',').map((s) => s.trim()).filter(Boolean)
+    .map((o) => (o === '*' ? o : (/^https?:\/\//i.test(o) ? o : `https://${o}`).replace(/\/+$/, '').toLowerCase())),
   jwtSecret: process.env.JWT_SECRET || 'muda-isto-por-uma-string-longa',
   adminUser: process.env.ADMIN_USER || 'admin',
   adminPass: process.env.ADMIN_PASS || 'admin',
