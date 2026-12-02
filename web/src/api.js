@@ -3,7 +3,10 @@ const RUNTIME = (typeof window !== 'undefined' && window.__MOVIES_CONFIG__) || {
 function apiBase() {
   const raw = String(RUNTIME.apiUrl || import.meta.env.VITE_API_URL || '').trim().replace(/\/+$/, '');
   if (!raw) return '/api';
-  return /\/api$/.test(raw) ? raw : `${raw}/api`;
+  let url = raw;
+  // "api.dominio.pt" sem http(s):// → assume o mesmo protocolo do site (senão o browser trata como caminho relativo)
+  if (!/^https?:\/\//i.test(url) && !url.startsWith('/')) url = `${window.location.protocol}//${url.replace(/^\/+/, '')}`;
+  return /\/api$/.test(url) ? url : `${url}/api`;
 }
 const BASE = apiBase();
 /** a API está noutro domínio/subdomínio? (o <video> precisa de crossOrigin para as legendas) */
