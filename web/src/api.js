@@ -1,0 +1,42 @@
+const BASE = import.meta.env.VITE_API_URL || '/api';
+const KEY = 'movies.token';
+
+export const auth = {
+  get token() { return localStorage.getItem(KEY); },
+  set(t) { localStorage.setItem(KEY, t); },
+  clear() { localStorage.removeItem(KEY); },
+};
+
+let onUnauthorized = () => {};
+export const setUnauthorizedHandler = (fn) => { onUnauthorized = fn; };
+
+export async function api(path, { method = 'GET', body, keepalive } = {}) {
+  const headers = {};
+  if (auth.token) headers.Authorization = `Bearer ${auth.token}`;
+  if (body !== undefined) headers['Content-Type'] = 'application/json';
+  const res = await fetch(`${BASE}${path}`, { method, headers, body: body !== undefined ? JSON.stringify(body) : undefined, keepalive });
+  const text = await res.text();
+  let data;
+  try { data = text ? JSON.parse(text) : null; } catch { data = text; }
+  if (res.status === 401 && !path.startsWith('/auth/login')) {
+    auth.clear();
+    onUnauthorized();
+  }
+  if (!res.ok) throw new Error((data && data.error) || `Erro ${res.status}`);
+  return data;
+}
+
+const tq = () => (auth.token ? `?t=${encodeURIComponent(auth.token)}` : '');
+export const imageUrl = (id) => (id ? `${BASE}/media/${id}/image${tq()}` : null);
+export const streamUrl = (id) => `${BASE}/media/${id}/stream${tq()}`;
+export const subtitleUrl = (id) => `${BASE}/media/${id}/subtitle.vtt${tq()}`;
+
+export const pad2 = (n) => String(n ?? 0).padStart(2, '0');
+export const epCode = (s, e) => `T${s}:E${e}`;
+export const rating = (r) => (r ? r.split('/')[0] : null);
+
+export function fmtTime(s) {
+  s = Math.max(0, Math.round(s || 0));
+  const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60);
+  return h ? `${h} h ${m} min` : `${m} min`;
+}

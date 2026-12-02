@@ -1,0 +1,207 @@
+# MOVIES
+
+Plataforma de streaming self-hosted **tipo Netflix** para filmes e séries, com **painel de administração** que controla tudo: downloads (uTorrent), biblioteca, utilizadores, pedidos e definições.
+
+| Componente | Tecnologia | Onde |
+|---|---|---|
+| **Site** (catálogo + player) | React + Vite | `web/` → servido em `/` |
+| **Admin** (painel) | React + Vite | `admin/` → servido em `/admin` |
+| **API** | Node.js + Express + MySQL | `api/` → servida em `/api` |
+
+## Funcionalidades
+
+**Site**
+- Login, contas por utilizador (cada um com a sua cor/avatar)
+- Destaque rotativo, filas *Continuar a ver*, *A minha lista*, *Adicionados recentemente*, *Mais vistos* (top 10), *Filmes*, *Séries*, *Melhor avaliados* e filas por género
+- Página de detalhe com sinopse, rating IMDb, géneros; nas séries: temporadas, episódios e progresso de cada um
+- Player com legendas (WebVTT), retomar onde ficaste, contagem para o **próximo episódio**
+- Pesquisa instantânea, páginas Filmes/Séries com filtros e ordenação
+- **Pedidos**: o utilizador procura no IMDb e pede um título; vê o estado do pedido
+
+**Admin**
+- **Painel**: contagens, visualizações, downloads em curso, espaço em disco, mais vistos, atividade recente, títulos sem imagem/legenda/IMDb
+- **Torrents**: adicionar magnet/URL (vários de uma vez) ou ficheiros `.torrent` (arrastar e largar), iniciar/pausar/parar/verificar, **Retomar** (resolve o *“Invalid download state, try resuming”*), apagar com ou sem ficheiros, ações em lote, ficheiros de cada torrent, velocidades e ETA ao vivo
+- **Enviar para a biblioteca**: escolhe filme ou série, procura no IMDb (poster, rating, ano, géneros, sinopse), escolhe o disco e como tratar o ficheiro (hardlink / copiar / mover / deixar). Em séries deteta `S01E02`/`1x02` e importa a temporada inteira de uma vez, associando as legendas certas
+- **Biblioteca**: editar tudo (nome, ano, rating, hits, data, disco, temporada/episódio…), poster por upload/URL/IMDb, legendas `.srt`/`.vtt`/`.ass` (convertidas para WebVTT em base64), pré-visualizar o vídeo, renomeia o ficheiro no disco quando mudas o nome, apagar com ou sem ficheiro. Séries editáveis em bloco
+- **Pedidos**: aprovar, marcar como disponível, recusar
+- **Utilizadores**: criar, editar, promover a admin, desativar, apagar
+- **Definições** (guardadas na base de dados, aplicadas na hora): nome do site, login obrigatório, registo aberto, ligação ao uTorrent (com botão *Testar*), chave OMDb, discos, modo de importação, mapeamento de caminhos
+
+## Base de dados
+
+Tabela `media` com os campos obrigatórios (mais `season`, `episode`, `plot`, `genre`, `file_path`, `torrent_hash`):
+
+```json
+{
+  "id": "676490b473a6e1c8cc39e408",
+  "name": "Miller's Girl",
+  "ext": "mp4",
+  "imdbid": "tt8310486",
+  "image": "data:image/jpeg;base64,/9j/4AAQ…",
+  "type": "movies",
+  "disk": "earth",
+  "hits": 0,
+  "imdbrating": "5.2/10",
+  "creation_date": "2024-10-20T02:29:37.000Z",
+  "year": 2024,
+  "subtitle": "data:text/vtt;base64,V0VCVlRU…"
+}
+```
+
+- `type`: `movies` ou `series`. Nas séries cada episódio é um registo (`name` = nome da série, `season`, `episode`)
+- `image` e `subtitle` em base64 (data URI)
+- Ficheiros no disco: `<pasta do disco>/movies/<name>.<ext>` e `<pasta do disco>/series/<name>/Season 01/<name> S01E01.<ext>`
+- As tabelas são criadas/atualizadas automaticamente no arranque da API (referência em `api/schema.sql`)
+
+---
+
+## Instalação passo a passo (Portainer)
+
+### 0. Antes de começar
+
+Precisas de:
+- Um servidor com **Docker** e **Portainer**
+- O **uTorrent** (ou µTorrent Server) com a **WebUI ligada** — anota IP, porta, utilizador e palavra-passe
+- (Recomendado) uma **chave OMDb** grátis: <https://www.omdbapi.com/apikey.aspx> — serve para posters, ratings e sinopses
+
+### 1. Preparar as pastas no servidor
+
+Escolhe uma pasta para tudo (ex.: `/srv/media`) e cria as subpastas:
+
+```bash
+sudo mkdir -p /srv/media/library /srv/media/downloads
+sudo chown -R 1000:1000 /srv/media   # ajusta ao utilizador do teu uTorrent
+```
+
+- `library/` → a biblioteca do site (filmes e séries organizados)
+- `downloads/` → onde o uTorrent descarrega
+
+> **Importante:** configura o uTorrent para descarregar para `/srv/media/downloads`. Biblioteca e downloads ficam no **mesmo disco**, por isso a importação usa *hardlinks*: o ficheiro aparece na biblioteca sem ocupar espaço a dobrar e o torrent continua a semear.
+
+### 2. Publicar as imagens Docker (automático)
+
+Cada `push` para `main` corre o GitHub Actions (`.github/workflows/docker.yml`) e publica:
+
+- `ghcr.io/nunesdanielpt/movies-api:latest`
+- `ghcr.io/nunesdanielpt/movies-web:latest`
+
+1. Abre o repositório no GitHub → **Actions** → confirma que o workflow *Publicar imagens Docker* terminou a verde (a primeira vez demora ~5 min). Podes corrê-lo à mão em **Run workflow**.
+2. Vai a **github.com/NunesDanielPT?tab=packages**, abre `movies-api` → **Package settings** → **Change visibility** → **Public**. Repete para `movies-web`.
+   *(Se preferires manter privado: no Portainer → **Registries** → **Add registry** → *Custom registry* `ghcr.io`, com o teu utilizador GitHub e um token com `read:packages`.)*
+
+### 3. Criar o stack no Portainer
+
+1. Portainer → **Stacks** → **Add stack** → nome: `movies`
+2. Escolhe **Web editor** e cola o conteúdo de [`docker-compose.yml`](docker-compose.yml)
+   *(ou escolhe **Repository**: URL `https://github.com/NunesDanielPT/MOVIES`, referência `refs/heads/main`, compose path `docker-compose.yml`)*
+3. Em **Environment variables** → **Advanced mode**, cola e **muda as passwords**:
+
+```env
+MEDIA_PATH=/srv/media
+WEB_PORT=8095
+TZ=Europe/Lisbon
+DB_ROOT_PASSWORD=uma-password-forte-root
+DB_PASSWORD=uma-password-forte-db
+JWT_SECRET=string-longa-e-aleatoria-com-pelo-menos-32-caracteres
+ADMIN_USER=admin
+ADMIN_PASS=a-tua-password-de-admin
+SITE_NAME=MOVIES
+UTORRENT_HOST=host.docker.internal
+UTORRENT_PORT=8080
+UTORRENT_USER=admin
+UTORRENT_PASS=password-da-webui
+OMDB_API_KEY=a-tua-chave-omdb
+```
+
+   - `UTORRENT_HOST`: `host.docker.internal` se o uTorrent corre no próprio servidor; senão o IP da máquina onde corre (ex.: `192.168.1.50`)
+   - `JWT_SECRET`: gera um com `openssl rand -hex 32`
+4. **Deploy the stack**. Espera até os 3 contentores ficarem *running* (`movies-db` demora ~30 s na primeira vez).
+
+### 4. Primeiro acesso
+
+- Site: `http://IP-DO-SERVIDOR:8095`
+- Admin: `http://IP-DO-SERVIDOR:8095/admin`
+
+Entra com `ADMIN_USER` / `ADMIN_PASS`. Depois, no painel:
+
+1. **Definições** → confirma o uTorrent e carrega em **Testar ligação**
+2. **Definições → Discos**: já existe `library` → `/srv/media/library`. Podes adicionar outros discos (cada um tem de estar montado no contentor da API — ver *Mais discos*)
+3. **Utilizadores** → cria as contas de quem vai ver
+4. **Torrents** → cola um magnet → quando terminar, botão **Enviar para a biblioteca** → aparece no site
+
+> A partir daqui as definições vivem na base de dados — as variáveis de ambiente só servem para o primeiro arranque. A password do admin muda-se em **Utilizadores**.
+
+### 5. Atualizar
+
+Faz `push` para `main` → espera pelo GitHub Actions → no Portainer abre o stack → **Update the stack** com **Re-pull image** ligado (ou **Pull and redeploy** no modo Repository).
+
+---
+
+## Configurações comuns
+
+### Mais discos
+Por cada disco extra acrescenta um volume ao serviço `movies-api`, montado no **mesmo caminho** que no servidor:
+
+```yaml
+    volumes:
+      - ${MEDIA_PATH:-/srv/media}:${MEDIA_PATH:-/srv/media}
+      - /mnt/disco2:/mnt/disco2
+```
+
+E em **Definições → Discos** adiciona, por exemplo, `disco2` → `/mnt/disco2`.
+
+### uTorrent noutra máquina (ex.: Windows)
+A API precisa de ler os ficheiros descarregados. Partilha a pasta de downloads (SMB/NFS), monta-a no servidor (ex.: `/mnt/torrents`), acrescenta o volume e em **Definições → Mapeamento de caminhos** escreve:
+
+```
+D:\Torrents=>/mnt/torrents
+```
+
+### Formatos de vídeo
+O player usa o `<video>` do browser: **MP4 (H.264 + AAC)** funciona em todo o lado. `.mkv` funciona no Chrome/Edge na maioria dos casos; `.avi` não. Se um ficheiro não tocar, converte-o para MP4.
+
+### Acesso de fora de casa
+Põe o `movies-web` atrás de um reverse proxy com HTTPS (Nginx Proxy Manager, Traefik, Caddy, Cloudflare Tunnel…) apontado para a porta `WEB_PORT`.
+
+### Backups
+Tudo (incluindo posters e legendas) está no MySQL. Backup:
+
+```bash
+docker exec movies-db sh -c 'mysqldump -u root -p"$MYSQL_ROOT_PASSWORD" movies' > movies-$(date +%F).sql
+```
+
+---
+
+## API (resumo)
+
+Públicas / utilizador (`Authorization: Bearer <token>`, ou `?t=<token>` em `<img>`/`<video>`):
+
+| Método | Rota | Descrição |
+|---|---|---|
+| GET | `/api/config` | nome do site, login obrigatório, registo |
+| POST | `/api/auth/login` · `/api/auth/register` | sessão |
+| GET | `/api/home` | destaque + filas |
+| GET | `/api/browse?type=movies\|series&sort=` | catálogo |
+| GET | `/api/search?q=` | pesquisa |
+| GET | `/api/media?lite=1&type=&q=&page=` | lista no formato da BD |
+| GET | `/api/media/:id` | registo completo (com `image`/`subtitle` base64) |
+| GET | `/api/media/:id/image` · `/subtitle.vtt` · `/stream` | binários (stream com Range) |
+| GET | `/api/series` · `/api/series/:nome-ou-imdbid` | séries e episódios |
+| GET/PUT | `/api/me/progress/:id` · `/api/me/continue` | progresso |
+| GET/POST/DELETE | `/api/me/list` | a minha lista |
+| GET/POST | `/api/requests/search` · `/api/requests` · `/api/me/requests` | pedidos |
+
+Admin (`/api/admin/...`, só administradores): `dashboard`, `torrents` (+ `add-url`, `add-file`, `bulk`, `:hash/start|stop|pause|unpause|forcestart|recheck|resume`, `:hash/import`), `media` (+ `subtitle`, `image`, `refresh-imdb`), `series/:nome`, `imdb/search`, `users`, `requests`, `settings` (+ `test-utorrent`), `jobs`.
+
+A classe do uTorrent está em [`api/src/lib/utorrent.js`](api/src/lib/utorrent.js) (versão revista do `utorrent.class.js` original: renovação automática do token, ações em lote, `.torrent` por upload, estado real a partir da bitmask, sem pedidos N+1).
+
+## Desenvolvimento local
+
+```bash
+# MySQL a correr localmente, depois:
+cd api && cp .env.example .env && npm install && npm run dev     # :4000
+cd web && npm install && npm run dev                              # :5173 (proxy /api → :4000)
+cd admin && npm install && npm run dev                            # :5174/admin/
+```
+
+Construir tudo localmente em vez de usar o GHCR: `docker compose -f docker-compose.build.yml up -d --build`.

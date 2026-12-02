@@ -1,0 +1,568 @@
+/** Rotas de administração (protegidas por JWT) */
+import { Router } from 'express';
+import multer from 'multer';
+import path from 'node:path';
+import fsp from 'node:fs/promises';
+import { pool } from '../db.js';
+import { S, publicSettings, saveSettings } from '../settings.js';
+import { requireAdmin } from '../middleware/auth.js';
+import { asyncHandler, HttpError, mapTorrentPath, parseReleaseName, parseEpisode, safeFileName, resolveMediaFile, libraryRelPath } from '../lib/util.js';
+import { listMedia, getMedia, createMedia, updateMedia, deleteMedia, toPublic, listSeries, getSeries } from '../lib/media.js';
+import { toVttDataUri } from '../lib/subtitles.js';
+import { searchTitles, getTitle, imageUrlToDataUri } from '../lib/omdb.js';
+import { listJobs, startFileJob } from '../lib/jobs.js';
+import { ut, testUTorrent } from '../lib/client.js';
+import { listUsers, createUser, updateUser, deleteUser, publicUser } from '../lib/users.js';
+
+const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 20 * 1024 * 1024 } });
+
+const r = Router();
+
+r.use('/admin', requireAdmin);
+
+/* ---------------- Sistema ---------------- */
+
+r.get('/admin/system', asyncHandler(async (req, res) => {
+  const disks = await Promise.all(Object.entries(S.disks).map(async ([name, root]) => {
+    try {
+      const s = await fsp.statfs(root);
+      return { name, root, online: true, total: s.blocks * s.bsize, free: s.bavail * s.bsize };
+    } catch {
+      return { name, root, online: false };
+    }
+  }));
+  let utorrentStatus;
+  try {
+    utorrentStatus = { online: true, build: await ut().getBuild(), host: `${S.utorrent.host}:${S.utorrent.port}` };
+  } catch (e) {
+    utorrentStatus = { online: false, error: e.message, host: `${S.utorrent.host}:${S.utorrent.port}` };
+  }
+  let dbStatus;
+  try {
+    const [[row]] = await pool.query('SELECT COUNT(*) AS total, COALESCE(SUM(hits),0) AS hits FROM media');
+    dbStatus = { online: true, total: row.total, hits: Number(row.hits) };
+  } catch (e) {
+    dbStatus = { online: false, error: e.message };
+  }
+  res.json({ disks, defaultDisk: S.defaultDisk, utorrent: utorrentStatus, db: dbStatus, omdb: !!S.omdbKey });
+}));
+
+r.get('/admin/jobs', (req, res) => res.json(listJobs()));
+
+/* ---------------- IMDb (OMDb) ---------------- */
+
+r.get('/admin/imdb/search', asyncHandler(async (req, res) => {
+  const { q, year, type } = req.query;
+  if (!q) throw new HttpError(400, 'Parâmetro q em falta');
+  res.json(await searchTitles(q, { year, type }));
+}));
+
+r.get('/admin/imdb/:imdbid', asyncHandler(async (req, res) => {
+  res.json(await getTitle(req.params.imdbid));
+}));
+
+r.get('/admin/parse-name', (req, res) => res.json(parseReleaseName(req.query.name)));
+
+/* ---------------- Biblioteca (media) ---------------- */
+
+r.get('/admin/media', asyncHandler(async (req, res) => {
+  const { q, type, disk, sort, page, limit } = req.query;
+  res.json(await listMedia({ q, type, disk, sort, page, limit, lite: true, admin: true }));
+}));
+
+r.get('/admin/media/:id', asyncHandler(async (req, res) => {
+  const m = await getMedia(req.params.id);
+  if (!m) throw new HttpError(404, 'Não encontrado');
+  let fileExists = false;
+  const file = resolveMediaFile(m);
+  if (file) fileExists = await fsp.access(file).then(() => true, () => false);
+  res.json({ ...toPublic(m), plot: m.plot, genre: m.genre, file_path: m.file_path, torrent_hash: m.torrent_hash, resolved_file: file, file_exists: fileExists });
+}));
+
+r.post('/admin/media', asyncHandler(async (req, res) => {
+  const b = req.body || {};
+  if (!b.name || !b.ext || !b.disk) throw new HttpError(400, 'name, ext e disk são obrigatórios');
+  if (b.imageUrl && !b.image) b.image = await imageUrlToDataUri(b.imageUrl);
+  res.status(201).json(toPublic(await createMedia(b)));
+}));
+
+// PUT: se mudar name/type/disk/season/episode e o ficheiro seguir a convenção, renomeia-o no disco
+// (envia renameFile:false para só alterar a base de dados)
+async function updateWithRename(id, b) {
+  const before = await getMedia(id);
+  if (!before) throw new HttpError(404, 'Não encontrado');
+  const after = await updateMedia(id, b);
+  let renamed = null;
+  if (b.renameFile !== false && !before.file_path) {
+    const from = resolveMediaFile(before);
+    const to = resolveMediaFile(after);
+    if (from && to && from !== to && (await exists(from)) && !(await exists(to))) {
+      await fsp.mkdir(path.dirname(to), { recursive: true });
+      try {
+        await fsp.rename(from, to);
+      } catch (e) {
+        if (e.code !== 'EXDEV') throw e;
+        startFileJob({ src: from, dest: to, mode: 'move', label: `${path.basename(to)} → ${after.disk}` });
+      }
+      renamed = { from, to };
+    }
+  }
+  return { after, renamed };
+}
+
+r.put('/admin/media/:id', asyncHandler(async (req, res) => {
+  const b = req.body || {};
+  if (b.imageUrl) b.image = await imageUrlToDataUri(b.imageUrl);
+  const { after, renamed } = await updateWithRename(req.params.id, b);
+  res.json({ ...toPublic(after), renamed });
+}));
+
+// edita todos os episódios de uma série de uma vez (nome, IMDb, poster, géneros…)
+r.put('/admin/series/:name', asyncHandler(async (req, res) => {
+  const b = { ...(req.body || {}) };
+  const allowed = ['name', 'imdbid', 'imdbrating', 'year', 'plot', 'genre', 'disk', 'image'];
+  if (b.imageUrl) b.image = await imageUrlToDataUri(b.imageUrl);
+  const patch = Object.fromEntries(Object.entries(b).filter(([k]) => allowed.includes(k)));
+  const [rows] = await pool.query("SELECT id FROM media WHERE type = 'series' AND name = ?", [req.params.name]);
+  if (!rows.length) throw new HttpError(404, 'Série não encontrada');
+  for (const row of rows) await updateWithRename(row.id, patch);
+  res.json({ updated: rows.length });
+}));
+
+// apaga a série inteira (?file=1 apaga também os ficheiros de vídeo)
+r.delete('/admin/series/:name', asyncHandler(async (req, res) => {
+  const [rows] = await pool.query("SELECT * FROM media WHERE type = 'series' AND name = ?", [req.params.name]);
+  if (!rows.length) throw new HttpError(404, 'Série não encontrada');
+  for (const m of rows) {
+    if (req.query.file === '1') await removeMediaFile(m);
+    await deleteMedia(m.id);
+  }
+  res.json({ deleted: rows.length });
+}));
+
+async function removeMediaFile(m) {
+  const f = resolveMediaFile(m);
+  if (f) await fsp.unlink(f).catch(() => {});
+}
+
+const exists = (p) => fsp.access(p).then(() => true, () => false);
+
+r.get('/admin/series', asyncHandler(async (req, res) => res.json(await listSeries({ q: req.query.q, sort: req.query.sort }))));
+r.get('/admin/series/:key', asyncHandler(async (req, res) => {
+  const s = await getSeries(req.params.key);
+  if (!s) throw new HttpError(404, 'Série não encontrada');
+  res.json(s);
+}));
+
+// DELETE /admin/media/:id?file=1 → apaga também o ficheiro de vídeo do disco
+r.delete('/admin/media/:id', asyncHandler(async (req, res) => {
+  const m = await getMedia(req.params.id);
+  if (!m) throw new HttpError(404, 'Não encontrado');
+  if (req.query.file === '1') await removeMediaFile(m);
+  await deleteMedia(m.id);
+  res.json({ ok: true });
+}));
+
+// legenda: multipart "file" (.srt/.vtt/.ass) → data:text/vtt;base64
+r.post('/admin/media/:id/subtitle', upload.single('file'), asyncHandler(async (req, res) => {
+  if (!req.file) throw new HttpError(400, 'Ficheiro em falta');
+  const subtitle = toVttDataUri(req.file.buffer, req.file.originalname);
+  res.json(toPublic(await updateMedia(req.params.id, { subtitle })));
+}));
+
+r.delete('/admin/media/:id/subtitle', asyncHandler(async (req, res) => {
+  res.json(toPublic(await updateMedia(req.params.id, { subtitle: null })));
+}));
+
+// imagem: multipart "file" ou JSON { url }
+r.post('/admin/media/:id/image', upload.single('file'), asyncHandler(async (req, res) => {
+  let image;
+  if (req.file) image = `data:${req.file.mimetype};base64,${req.file.buffer.toString('base64')}`;
+  else if (req.body?.url) image = await imageUrlToDataUri(req.body.url);
+  else throw new HttpError(400, 'Envia um ficheiro ou um url');
+  res.json(toPublic(await updateMedia(req.params.id, { image })));
+}));
+
+// atualiza rating/ano/poster a partir do IMDb
+r.post('/admin/media/:id/refresh-imdb', asyncHandler(async (req, res) => {
+  const m = await getMedia(req.params.id);
+  if (!m) throw new HttpError(404, 'Não encontrado');
+  const imdbid = req.body?.imdbid || m.imdbid;
+  if (!imdbid) throw new HttpError(400, 'Sem imdbid');
+  const t = await getTitle(imdbid);
+  const patch = { imdbid, imdbrating: t.imdbrating, year: t.year, plot: t.plot, genre: t.genre };
+  if (t.poster && (req.body?.poster !== false)) patch.image = await imageUrlToDataUri(t.poster);
+  res.json(toPublic(await updateMedia(m.id, patch)));
+}));
+
+/* ---------------- Torrents ---------------- */
+
+r.get('/admin/torrents', asyncHandler(async (req, res) => {
+  const torrents = await ut().getTorrents();
+  // liga torrents já importados à biblioteca
+  const hashes = torrents.map((t) => t.hash);
+  const imported = new Map();
+  if (hashes.length) {
+    const [rows] = await pool.query('SELECT id, torrent_hash FROM media WHERE torrent_hash IN (?)', [hashes]).catch(() => [[]]);
+    rows.forEach((row) => imported.set(row.torrent_hash, row.id));
+  }
+  const items = torrents.map((t) => ({ ...t, mediaId: imported.get(t.hash) || null, parsed: parseReleaseName(t.name) }));
+  const summary = items.reduce((s, t) => {
+    s.downloadSpeed += t.downloadSpeed;
+    s.uploadSpeed += t.uploadSpeed;
+    s.count[t.state] = (s.count[t.state] || 0) + 1;
+    return s;
+  }, { downloadSpeed: 0, uploadSpeed: 0, total: items.length, count: {} });
+  res.json({ items, summary });
+}));
+
+r.get('/admin/torrents/labels', asyncHandler(async (req, res) => res.json(await ut().getLabels())));
+r.get('/admin/torrents/settings', asyncHandler(async (req, res) => res.json(await ut().getSettings())));
+r.get('/admin/torrents/dirs', asyncHandler(async (req, res) => res.json(await ut().getDownloadDirs().catch(() => []))));
+
+r.get('/admin/torrents/:hash', asyncHandler(async (req, res) => {
+  const t = await ut().getTorrent(req.params.hash, { withFiles: true });
+  if (!t) throw new HttpError(404, 'Torrent não encontrado');
+  const props = await ut().getProperties(t.hash).catch(() => null);
+  t.files = t.files.map((f) => ({ ...f, ...parseEpisode(f.name) }));
+  const videos = t.files.filter((f) => f.isVideo);
+  const looksLikeSeries = videos.filter((f) => f.episode != null).length >= 1 && (videos.length > 1 || /S\d{1,2}E\d{1,3}|season|temporada|complete/i.test(t.name));
+  res.json({ ...t, props, parsed: parseReleaseName(t.name), suggestedType: looksLikeSeries ? 'series' : 'movies' });
+}));
+
+// { url: "magnet:?..." | "https://...torrent", label?, dirId?, subPath? }
+r.post('/admin/torrents/add-url', asyncHandler(async (req, res) => {
+  const { url, label, dirId, subPath } = req.body || {};
+  if (!url) throw new HttpError(400, 'url em falta');
+  // vários links: um por linha ou separados por espaço antes de "magnet:"/"http"
+  const urls = String(url).split(/\r?\n|\s+(?=magnet:|https?:)/i).map((s) => s.trim()).filter(Boolean);
+  const results = [];
+  for (const u of urls) {
+    const r1 = await ut().addUrl(u, { dirId, subPath });
+    if (label && r1.hash) {
+      await new Promise((ok) => setTimeout(ok, 800));
+      await ut().setProperties(r1.hash, { label }).catch(() => {});
+    }
+    results.push(r1);
+  }
+  res.status(201).json({ added: results.length, results });
+}));
+
+// multipart "files" (um ou vários .torrent)
+r.post('/admin/torrents/add-file', upload.array('files', 20), asyncHandler(async (req, res) => {
+  if (!req.files?.length) throw new HttpError(400, 'Nenhum ficheiro .torrent');
+  for (const f of req.files) await ut().addFile(f.buffer, f.originalname, { dirId: req.body.dirId, subPath: req.body.subPath });
+  res.status(201).json({ added: req.files.length });
+}));
+
+const ACTIONS = {
+  start: (h) => ut().start(h),
+  stop: (h) => ut().stop(h),
+  pause: (h) => ut().pause(h),
+  unpause: (h) => ut().unpause(h),
+  forcestart: (h) => ut().forceStart(h),
+  recheck: (h) => ut().recheck(h),
+  resume: (h) => ut().resume(h),
+};
+
+// { action, hashes: [] }
+r.post('/admin/torrents/bulk', asyncHandler(async (req, res) => {
+  const { action, hashes, data } = req.body || {};
+  if (!Array.isArray(hashes) || !hashes.length) throw new HttpError(400, 'hashes em falta');
+  if (action === 'remove') await ut().remove(hashes, { data: !!data });
+  else if (ACTIONS[action]) await ACTIONS[action](hashes);
+  else throw new HttpError(400, 'Ação inválida');
+  res.json({ ok: true });
+}));
+
+r.post('/admin/torrents/:hash/:action(start|stop|pause|unpause|forcestart|recheck|resume)', asyncHandler(async (req, res) => {
+  const fn = ACTIONS[req.params.action];
+  await fn(req.params.hash);
+  res.json({ ok: true });
+}));
+
+r.put('/admin/torrents/:hash/files/priority', asyncHandler(async (req, res) => {
+  const { files, priority } = req.body || {};
+  await ut().setFilePriority(req.params.hash, files, priority);
+  res.json({ ok: true });
+}));
+
+r.put('/admin/torrents/:hash/label', asyncHandler(async (req, res) => {
+  await ut().setProperties(req.params.hash, { label: req.body?.label || '' });
+  res.json({ ok: true });
+}));
+
+// DELETE /admin/torrents/:hash?data=1
+r.delete('/admin/torrents/:hash', asyncHandler(async (req, res) => {
+  await ut().remove(req.params.hash, { data: req.query.data === '1' || req.query.data === 'true' });
+  res.json({ ok: true });
+}));
+
+/**
+ * Importa ficheiros do torrent para a biblioteca.
+ *
+ * Filme:  { type:'movies', fileIndex, subtitleFileIndex?, name, disk, imdbid?, year?, imdbrating?, imageUrl?|image?, mode }
+ * Série:  { type:'series', name, disk, imdbid?, year?, imdbrating?, imageUrl?|image?, mode,
+ *           episodes: [{ fileIndex, season, episode, subtitleFileIndex? }, ...] }
+ * mode: 'hardlink' (por defeito, mantém o seed) | 'copy' | 'move' | 'none' (usa o ficheiro onde está; tem de estar dentro do disco)
+ */
+r.post('/admin/torrents/:hash/import', asyncHandler(async (req, res) => {
+  const b = req.body || {};
+  const t = await ut().getTorrent(req.params.hash, { withFiles: true });
+  if (!t) throw new HttpError(404, 'Torrent não encontrado');
+
+  const type = b.type === 'series' ? 'series' : 'movies';
+  const disk = b.disk || S.defaultDisk;
+  const root = S.disks[disk];
+  if (!root) throw new HttpError(400, `Disco "${disk}" não está configurado em DISKS`);
+  const name = safeFileName(b.name || parseReleaseName(t.name).title);
+  if (!name) throw new HttpError(400, 'Nome em falta');
+  const mode = b.mode || S.defaultImportMode || 'hardlink';
+
+  // lista de itens a importar
+  let items;
+  if (type === 'series') {
+    items = Array.isArray(b.episodes) && b.episodes.length
+      ? b.episodes
+      : t.files.filter((f) => f.isVideo).map((f) => ({ fileIndex: f.index, ...parseEpisode(f.name) })).filter((e) => e.episode != null);
+    if (!items.length) throw new HttpError(400, 'Nenhum episódio selecionado/detetado');
+  } else {
+    const idx = b.fileIndex ?? [...t.files].filter((f) => f.isVideo).sort((a, z) => z.size - a.size)[0]?.index;
+    items = [{ fileIndex: idx, subtitleFileIndex: b.subtitleFileIndex }];
+  }
+
+  // imagem descarregada uma única vez (partilhada pelos episódios)
+  let image = b.image || null;
+  if (!image && b.imageUrl) image = await imageUrlToDataUri(b.imageUrl).catch(() => null);
+
+  const created = [];
+  const jobs = [];
+  const errors = [];
+  for (const it of items) {
+    const file = t.files[it.fileIndex];
+    const label = type === 'series' ? `S${String(it.season).padStart(2, '0')}E${String(it.episode).padStart(2, '0')}` : name;
+    try {
+      if (!file) throw new Error('ficheiro inválido');
+      if (file.progress < 100) throw new Error('ainda não terminou de descarregar');
+      if (type === 'series' && (it.season == null || it.episode == null)) throw new Error('temporada/episódio em falta');
+      const src = await locateTorrentFile(t, file);
+      if (!src) throw new Error(`a API não encontra ${path.join(mapTorrentPath(t.path), file.name)} (verifica volumes/TORRENT_PATH_MAP)`);
+
+      const ext = file.ext.replace('.', '');
+      const season = type === 'series' ? Number(it.season) : null;
+      const episode = type === 'series' ? Number(it.episode) : null;
+
+      let filePath = null;
+      if (mode === 'none') {
+        const rel = path.relative(path.resolve(root), src);
+        if (rel.startsWith('..')) throw new Error(`não está dentro do disco "${disk}" (${root}); escolhe ligar/copiar`);
+        filePath = rel;
+      } else {
+        const dest = path.join(root, libraryRelPath({ type, name, ext, season, episode }));
+        jobs.push(startFileJob({ src, dest, mode, label: `${path.basename(dest)} → ${disk}` }));
+      }
+
+      let subtitle = null;
+      const subIdx = it.subtitleFileIndex ?? (type === 'series' ? matchSubtitle(t.files, season, episode) : null);
+      if (subIdx !== null && subIdx !== undefined && subIdx !== '') {
+        const sf = t.files[subIdx];
+        const subSrc = sf && (await locateTorrentFile(t, sf));
+        if (subSrc) subtitle = toVttDataUri(await fsp.readFile(subSrc), sf.name);
+      }
+
+      const media = await createMedia({
+        name, ext, type, disk, season, episode,
+        imdbid: b.imdbid || null,
+        imdbrating: b.imdbrating || null,
+        plot: b.plot || null,
+        genre: b.genre || null,
+        year: b.year || parseReleaseName(t.name).year || null,
+        image, subtitle,
+        file_path: filePath,
+        torrent_hash: t.hash,
+      });
+      created.push(toPublic(media));
+    } catch (e) {
+      errors.push({ item: label, error: e.message });
+    }
+  }
+
+  if (!created.length) throw new HttpError(400, errors.map((e) => `${e.item}: ${e.error}`).join(' · '));
+  res.status(201).json({ created: created.length, media: created.map(({ image: _i, subtitle: _s, ...m }) => m), jobs, errors });
+}));
+
+function matchSubtitle(files, season, episode) {
+  const sub = files.find((f) => {
+    if (!f.isSubtitle) return false;
+    const p = parseEpisode(f.name);
+    return p.season === season && p.episode === episode;
+  });
+  return sub ? sub.index : null;
+}
+
+
+/* ---------------- Dashboard ---------------- */
+
+r.get('/admin/dashboard', asyncHandler(async (req, res) => {
+  const [[counts]] = await pool.query(`
+    SELECT
+      SUM(type = 'movies') AS movies,
+      COUNT(DISTINCT CASE WHEN type = 'series' THEN name END) AS series,
+      SUM(type = 'series') AS episodes,
+      COALESCE(SUM(hits), 0) AS hits,
+      SUM(image IS NULL) AS no_image,
+      SUM(subtitle IS NULL) AS no_subtitle,
+      SUM(imdbid IS NULL) AS no_imdb
+    FROM media`);
+  const [[{ users }]] = await pool.query('SELECT COUNT(*) AS users FROM users');
+  const [[{ pending }]] = await pool.query("SELECT COUNT(*) AS pending FROM requests WHERE status = 'pending'");
+  const [top] = await pool.query(`
+    SELECT IF(type = 'series', CONCAT('s:', name), CONCAT('m:', id)) AS k, MIN(id) AS id, name, type,
+           SUM(hits) AS hits, MAX(image IS NOT NULL) AS has_image,
+           SUBSTRING_INDEX(GROUP_CONCAT(CASE WHEN image IS NOT NULL THEN id END), ',', 1) AS image_id
+      FROM media GROUP BY k, name, type HAVING hits > 0 ORDER BY hits DESC LIMIT 8`);
+  const [recent] = await pool.query(`
+    SELECT id, name, type, season, episode, year, creation_date, image IS NOT NULL AS has_image
+      FROM media ORDER BY creation_date DESC LIMIT 8`);
+  const [activity] = await pool.query(`
+    SELECT w.updated_at, w.position, w.duration, u.username, u.display_name, u.color,
+           m.id AS media_id, m.name, m.type, m.season, m.episode
+      FROM watch_progress w JOIN users u ON u.id = w.user_id JOIN media m ON m.id = w.media_id
+     ORDER BY w.updated_at DESC LIMIT 10`);
+  const disks = await Promise.all(Object.entries(S.disks).map(async ([name, root]) => {
+    try {
+      const st = await fsp.statfs(root);
+      return { name, root, online: true, total: st.blocks * st.bsize, free: st.bavail * st.bsize };
+    } catch {
+      return { name, root, online: false };
+    }
+  }));
+  let torrents = null;
+  try {
+    const list = await ut().getTorrents();
+    torrents = {
+      online: true,
+      total: list.length,
+      downloading: list.filter((t) => t.state === 'downloading').length,
+      seeding: list.filter((t) => t.state === 'seeding').length,
+      error: list.filter((t) => t.state === 'error').length,
+      ready: list.filter((t) => t.progress >= 100).length,
+      downloadSpeed: list.reduce((a, t) => a + t.downloadSpeed, 0),
+      uploadSpeed: list.reduce((a, t) => a + t.uploadSpeed, 0),
+    };
+  } catch (e) {
+    torrents = { online: false, error: e.message };
+  }
+  const num = (v) => Number(v) || 0;
+  res.json({
+    counts: {
+      movies: num(counts.movies), series: num(counts.series), episodes: num(counts.episodes), hits: num(counts.hits),
+      noImage: num(counts.no_image), noSubtitle: num(counts.no_subtitle), noImdb: num(counts.no_imdb),
+      users: num(users), pendingRequests: num(pending),
+    },
+    top: top.map((t) => ({ ...t, hits: Number(t.hits), has_image: !!t.has_image })),
+    recent: recent.map((x) => ({ ...x, has_image: !!x.has_image })),
+    activity,
+    disks,
+    torrents,
+    omdb: !!S.omdbKey,
+  });
+}));
+
+/* ---------------- Utilizadores ---------------- */
+
+r.get('/admin/users', asyncHandler(async (req, res) => res.json(await listUsers())));
+
+r.post('/admin/users', asyncHandler(async (req, res) => {
+  res.status(201).json(publicUser(await createUser(req.body || {})));
+}));
+
+r.put('/admin/users/:id', asyncHandler(async (req, res) => {
+  res.json(publicUser(await updateUser(req.params.id, req.body || {}, req.user.sub)));
+}));
+
+r.delete('/admin/users/:id', asyncHandler(async (req, res) => {
+  await deleteUser(req.params.id, req.user.sub);
+  res.json({ ok: true });
+}));
+
+/* ---------------- Pedidos ---------------- */
+
+r.get('/admin/requests', asyncHandler(async (req, res) => {
+  const { status } = req.query;
+  const [rows] = await pool.query(
+    `SELECT rq.*, u.username, u.display_name, u.color,
+            (SELECT COUNT(*) FROM media m WHERE m.imdbid = rq.imdbid AND rq.imdbid IS NOT NULL) AS in_library
+       FROM requests rq LEFT JOIN users u ON u.id = rq.user_id
+      ${status ? 'WHERE rq.status = ?' : ''}
+      ORDER BY FIELD(rq.status, 'pending', 'approved', 'done', 'rejected'), rq.created_at DESC`,
+    status ? [status] : []
+  );
+  res.json(rows.map((x) => ({ ...x, in_library: Number(x.in_library) > 0 })));
+}));
+
+r.put('/admin/requests/:id', asyncHandler(async (req, res) => {
+  const { status, admin_note } = req.body || {};
+  if (status && !['pending', 'approved', 'done', 'rejected'].includes(status)) throw new HttpError(400, 'Estado inválido');
+  await pool.query(
+    'UPDATE requests SET status = COALESCE(?, status), admin_note = COALESCE(?, admin_note) WHERE id = ?',
+    [status || null, admin_note ?? null, req.params.id]
+  );
+  res.json({ ok: true });
+}));
+
+r.delete('/admin/requests/:id', asyncHandler(async (req, res) => {
+  await pool.query('DELETE FROM requests WHERE id = ?', [req.params.id]);
+  res.json({ ok: true });
+}));
+
+/* ---------------- Definições ---------------- */
+
+r.get('/admin/settings', (req, res) => res.json(publicSettings()));
+
+r.put('/admin/settings', asyncHandler(async (req, res) => {
+  const body = { ...(req.body || {}) };
+  if (body.disks !== undefined) {
+    const d = typeof body.disks === 'string' ? JSON.parse(body.disks || '{}') : body.disks;
+    for (const [k, v] of Object.entries(d)) {
+      if (!/^[a-z0-9_-]{1,50}$/i.test(k)) throw new HttpError(400, `Nome de disco inválido: "${k}"`);
+      if (!String(v).startsWith('/')) throw new HttpError(400, `O caminho do disco "${k}" tem de ser absoluto (ex.: /media/${k})`);
+    }
+    body.disks = d;
+  }
+  res.json(await saveSettings(body));
+}));
+
+// testa uma ligação ao uTorrent antes de gravar
+r.post('/admin/settings/test-utorrent', asyncHandler(async (req, res) => {
+  const b = req.body || {};
+  const opts = {};
+  if (b.utorrent_host) opts.host = b.utorrent_host;
+  if (b.utorrent_port) opts.port = b.utorrent_port;
+  if (b.utorrent_user !== undefined) opts.user = b.utorrent_user;
+  if (b.utorrent_pass && b.utorrent_pass !== '••••••••') opts.pass = b.utorrent_pass;
+  if (b.utorrent_ssl !== undefined) opts.ssl = !!b.utorrent_ssl;
+  try {
+    res.json({ ok: true, build: await testUTorrent(opts) });
+  } catch (e) {
+    res.json({ ok: false, error: e.message });
+  }
+}));
+
+async function locateTorrentFile(t, file) {
+  const base = mapTorrentPath(t.path);
+  const candidates = [
+    path.join(base, file.name),
+    base, // torrents de 1 ficheiro: path já é o ficheiro
+    path.join(path.dirname(base), file.name),
+  ];
+  for (const c of candidates) {
+    try {
+      const s = await fsp.stat(c);
+      if (s.isFile() && path.basename(c) === path.basename(file.name)) return c;
+    } catch { /* próximo */ }
+  }
+  return null;
+}
+
+export default r;

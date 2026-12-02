@@ -1,0 +1,421 @@
+/**
+ * Cliente para a WebUI do uTorrent (versão revista do utorrent.class.js original).
+ *
+ * Principais melhorias em relação ao original:
+ *  - Token/GUID renovados automaticamente (o token expira ~30 min e o uTorrent responde 400/401)
+ *  - Pedidos concorrentes partilham a mesma renovação de token (sem "tempestade" de token.html)
+ *  - Querystring construída com URLSearchParams (nomes com espaços/& já não partem o URL)
+ *  - Suporta várias hashes por pedido (ações em lote)
+ *  - stop/remove passam a fazer await (no original as promessas ficavam soltas e os erros perdiam-se)
+ *  - getTorrents já não faz um pedido getfiles por torrent (N+1); ficheiros só quando pedidos
+ *  - Estado real derivado da bitmask de estado (a descarregar, a semear, erro, pausado, a verificar…)
+ *  - Novas ações: start, pause, unpause, forcestart, recheck, setprio, setprops, add-file (.torrent), list-dirs
+ *  - Valores numéricos em bruto + formatados (a UI decide como mostrar)
+ *  - formatBytes corrigido (1024 B passava a "1024 B" em vez de "1.00 KB")
+ */
+import axios from 'axios';
+import FormData from 'form-data';
+import path from 'node:path';
+
+export const STATUS = Object.freeze({
+  STARTED: 1,
+  CHECKING: 2,
+  START_AFTER_CHECK: 4,
+  CHECKED: 8,
+  ERROR: 16,
+  PAUSED: 32,
+  QUEUED: 64,
+  LOADED: 128,
+});
+
+const TOKEN_TTL_MS = 20 * 60 * 1000; // renova antes dos ~30 min do uTorrent
+const VIDEO_EXT = new Set(['.mp4', '.mkv', '.avi', '.mov', '.m4v', '.webm', '.ts', '.wmv']);
+const SUB_EXT = new Set(['.srt', '.vtt', '.ass', '.ssa', '.sub']);
+
+export class UTorrentError extends Error {
+  constructor(message, status = 502) {
+    super(message);
+    this.name = 'UTorrentError';
+    this.status = status;
+  }
+}
+
+export class uTorrent {
+  /**
+   * @param {{host:string, port:number|string, user:string, pass:string, ssl?:boolean, timeout?:number}} opts
+   *  (também aceita a assinatura antiga: new uTorrent(host, port, user, pass))
+   */
+  constructor(hostOrOpts, port, user, pass) {
+    const opts = typeof hostOrOpts === 'object' && hostOrOpts !== null
+      ? hostOrOpts
+      : { host: hostOrOpts, port, user, pass };
+
+    this.host = opts.host;
+    this.port = opts.port;
+    this.user = opts.user;
+    this.pass = opts.pass;
+    this.baseURL = `${opts.ssl ? 'https' : 'http'}://${this.host}:${this.port}/gui/`;
+
+    this.http = axios.create({
+      baseURL: this.baseURL,
+      timeout: opts.timeout ?? 10000,
+      auth: { username: this.user, password: this.pass },
+    });
+
+    this.token = null;
+    this.guid = null;
+    this.tokenAt = 0;
+    this._tokenPromise = null;
+  }
+
+  static fromEnv(env = process.env) {
+    return new uTorrent({
+      host: env.UTORRENT_HOST || '127.0.0.1',
+      port: env.UTORRENT_PORT || 8080,
+      user: env.UTORRENT_USER || 'admin',
+      pass: env.UTORRENT_PASS || '',
+      ssl: env.UTORRENT_SSL === 'true',
+    });
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* Token / ligação                                                     */
+  /* ------------------------------------------------------------------ */
+
+  async initialize() {
+    await this.refreshToken();
+    return this;
+  }
+
+  async getToken() {
+    try {
+      const response = await this.http.get('token.html', {
+        headers: { 'Content-Type': 'text/html' },
+        responseType: 'text',
+      });
+      const setCookie = [].concat(response.headers['set-cookie'] || []);
+      const guidMatch = setCookie.join(';').match(/GUID=([^;]+)/);
+      const tokenMatch = String(response.data).match(/<div[^>]*id=['"]token['"][^>]*>([^<]+)<\/div>/);
+      if (!tokenMatch) throw new UTorrentError('Token não encontrado na resposta do uTorrent');
+      // Algumas builds não enviam GUID; o token sozinho continua a funcionar.
+      return { token: tokenMatch[1], guid: guidMatch ? guidMatch[1] : null };
+    } catch (err) {
+      throw this._wrap(err);
+    }
+  }
+
+  refreshToken() {
+    if (!this._tokenPromise) {
+      this._tokenPromise = this.getToken()
+        .then(({ token, guid }) => {
+          this.token = token;
+          this.guid = guid;
+          this.tokenAt = Date.now();
+        })
+        .finally(() => {
+          this._tokenPromise = null;
+        });
+    }
+    return this._tokenPromise;
+  }
+
+  async ensureToken() {
+    if (!this.token || Date.now() - this.tokenAt > TOKEN_TTL_MS) await this.refreshToken();
+  }
+
+  /**
+   * Pedido genérico à WebUI.
+   * @param {Record<string, string|number|Array<string|number>>} params
+   */
+  async request(params = {}, { method = 'get', data, headers = {}, retry = true } = {}) {
+    await this.ensureToken();
+
+    const qs = new URLSearchParams();
+    qs.append('token', this.token);
+    for (const [key, value] of Object.entries(params)) {
+      if (value === undefined || value === null) continue;
+      for (const v of [].concat(value)) qs.append(key, String(v));
+    }
+
+    try {
+      const res = await this.http.request({
+        method,
+        url: `?${qs.toString()}`,
+        data,
+        headers: {
+          ...(this.guid ? { Cookie: `GUID=${this.guid}` } : {}),
+          ...headers,
+        },
+      });
+      let body = res.data;
+      if (typeof body === 'string') {
+        try { body = JSON.parse(body); } catch { /* resposta não-JSON */ }
+      }
+      if (body && typeof body === 'object' && body.error) {
+        throw new UTorrentError(String(body.error), 400);
+      }
+      return body;
+    } catch (err) {
+      const status = err.response?.status;
+      if (retry && (status === 400 || status === 401)) {
+        // token expirado → renova e tenta uma vez
+        this.token = null;
+        await this.refreshToken();
+        return this.request(params, { method, data, headers, retry: false });
+      }
+      throw this._wrap(err);
+    }
+  }
+
+  // compatibilidade com o nome antigo
+  async makeRequest(endpoint) {
+    const params = Object.fromEntries(new URLSearchParams(endpoint.replace(/^\?/, '')));
+    return this.request(params);
+  }
+
+  _wrap(err) {
+    if (err instanceof UTorrentError) return err;
+    if (err.response) {
+      const d = err.response.data;
+      const msg = typeof d === 'string' ? d.replace(/<[^>]+>/g, '').trim() : JSON.stringify(d);
+      if (err.response.status === 401) return new UTorrentError('uTorrent: credenciais inválidas', 401);
+      return new UTorrentError(`uTorrent respondeu ${err.response.status}: ${msg || err.message}`, 502);
+    }
+    if (err.code === 'ECONNREFUSED' || err.code === 'EHOSTUNREACH' || err.code === 'ENOTFOUND') {
+      return new UTorrentError(`Não foi possível ligar ao uTorrent em ${this.host}:${this.port}`, 503);
+    }
+    if (err.code === 'ECONNABORTED') return new UTorrentError('uTorrent não respondeu a tempo', 504);
+    return new UTorrentError(err.message || 'Erro desconhecido no uTorrent', 502);
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* Leitura                                                             */
+  /* ------------------------------------------------------------------ */
+
+  async getBuild() {
+    const data = await this.request({});
+    return data.build;
+  }
+
+  async list() {
+    return this.request({ list: 1 });
+  }
+
+  async getTorrents({ withFiles = false } = {}) {
+    const data = await this.list();
+    const torrents = (data.torrents || []).map(uTorrent.parseTorrent);
+    if (withFiles) {
+      await Promise.all(torrents.map(async (t) => { t.files = await this.getFiles(t.hash); }));
+    }
+    return torrents;
+  }
+
+  async getTorrent(hash, { withFiles = true } = {}) {
+    const torrents = await this.getTorrents();
+    const torrent = torrents.find((t) => t.hash === String(hash).toUpperCase());
+    if (!torrent) return null;
+    if (withFiles) torrent.files = await this.getFiles(torrent.hash);
+    return torrent;
+  }
+
+  async getLabels() {
+    const data = await this.list();
+    return (data.label || []).map(([name, count]) => ({ name, count }));
+  }
+
+  async getFiles(hash) {
+    const data = await this.request({ action: 'getfiles', hash });
+    // formato: { files: [hash, [[nome, tamanho, descarregado, prioridade, ...], ...]] }
+    const list = Array.isArray(data.files) ? data.files[1] || [] : [];
+    return list.map((f, index) => {
+      const ext = path.extname(f[0]).toLowerCase();
+      return {
+        index,
+        name: f[0],
+        basename: path.basename(f[0]),
+        ext,
+        size: f[1],
+        sizeFormatted: uTorrent.formatBytes(f[1]),
+        downloaded: f[2],
+        progress: f[1] ? Math.min(100, Math.round((f[2] / f[1]) * 1000) / 10) : 0,
+        priority: f[3], // 0 não descarregar, 1 baixa, 2 normal, 3 alta
+        isVideo: VIDEO_EXT.has(ext),
+        isSubtitle: SUB_EXT.has(ext),
+      };
+    });
+  }
+
+  async getProperties(hash) {
+    const data = await this.request({ action: 'getprops', hash });
+    return (data.props || [])[0] || null;
+  }
+
+  async getSettings() {
+    const data = await this.request({ action: 'getsettings' });
+    // [[nome, tipo, valor], ...] → { nome: valor }
+    return Object.fromEntries((data.settings || []).map(([name, type, value]) => {
+      if (type === 0) return [name, Number(value)];
+      if (type === 1) return [name, value === 'true' || value === true];
+      return [name, value];
+    }));
+  }
+
+  async getDownloadDirs() {
+    const data = await this.request({ action: 'list-dirs' });
+    return (data['download-dirs'] || []).map((d, i) => ({ id: i, path: d.path, free: d.available * 1024 * 1024 }));
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* Ações (aceitam uma hash ou um array de hashes)                      */
+  /* ------------------------------------------------------------------ */
+
+  start(hash) { return this.request({ action: 'start', hash }); }
+  stop(hash) { return this.request({ action: 'stop', hash }); }
+  pause(hash) { return this.request({ action: 'pause', hash }); }
+  unpause(hash) { return this.request({ action: 'unpause', hash }); }
+  forceStart(hash) { return this.request({ action: 'forcestart', hash }); }
+  recheck(hash) { return this.request({ action: 'recheck', hash }); }
+
+  /** "Retomar" robusto para o estado "Invalid download state, try resuming": stop → recheck → start */
+  async resume(hash) {
+    await this.stop(hash);
+    await this.recheck(hash);
+    return this.start(hash);
+  }
+
+  /**
+   * @param {string|string[]} hash
+   * @param {{data?: boolean, torrent?: boolean}} opts data=true apaga também os ficheiros
+   */
+  remove(hash, opts = {}) {
+    const { data = false, torrent = false } = typeof opts === 'boolean' ? { data: opts } : opts;
+    const action = data && torrent ? 'removedatatorrent' : data ? 'removedata' : torrent ? 'removetorrent' : 'remove';
+    return this.request({ action, hash });
+  }
+
+  /** prioridade: 0 = não descarregar, 1 baixa, 2 normal, 3 alta */
+  setFilePriority(hash, fileIndexes, priority) {
+    return this.request({ action: 'setprio', hash, p: priority, f: [].concat(fileIndexes) });
+  }
+
+  /** ex.: setProperties(hash, { label: 'Filmes', ulrate: 0 }) */
+  async setProperties(hash, props) {
+    for (const [s, v] of Object.entries(props)) {
+      await this.request({ action: 'setprops', hash, s, v });
+    }
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* Adicionar torrents                                                  */
+  /* ------------------------------------------------------------------ */
+
+  /** URL http(s) ou magnet. dirId vem de getDownloadDirs(); subPath é relativo a essa pasta. */
+  async addUrl(url, { dirId, subPath } = {}) {
+    if (!/^(https?:|magnet:)/i.test(url)) throw new UTorrentError('Apenas links http(s) ou magnet', 400);
+    await this.request({ action: 'add-url', s: url, download_dir: dirId, path: subPath });
+    return { added: true, hash: uTorrent.hashFromMagnet(url) };
+  }
+
+  /** Ficheiro .torrent (Buffer) */
+  async addFile(buffer, filename = 'file.torrent', { dirId, subPath } = {}) {
+    const form = new FormData();
+    form.append('torrent_file', buffer, { filename, contentType: 'application/x-bittorrent' });
+    const payload = form.getBuffer(); // buffer reutilizável no retry
+    await this.request(
+      { action: 'add-file', download_dir: dirId, path: subPath },
+      { method: 'post', data: payload, headers: form.getHeaders() }
+    );
+    return { added: true };
+  }
+
+  // compatibilidade com o nome antigo
+  addTorrent(input) {
+    return Buffer.isBuffer(input) ? this.addFile(input) : this.addUrl(input);
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* Utilitários                                                         */
+  /* ------------------------------------------------------------------ */
+
+  static hashFromMagnet(url) {
+    const m = /xt=urn:btih:([a-z0-9]+)/i.exec(url || '');
+    if (!m) return null;
+    let h = m[1];
+    if (h.length === 32) h = base32ToHex(h); // formato base32
+    return h.toUpperCase();
+  }
+
+  static stateOf(code, permille) {
+    const done = permille >= 1000;
+    if (code & STATUS.ERROR) return 'error';
+    if (code & STATUS.CHECKING) return 'checking';
+    if (code & STATUS.PAUSED) return 'paused';
+    if (code & STATUS.STARTED) return done ? 'seeding' : 'downloading';
+    if (code & STATUS.QUEUED) return done ? 'queued_seed' : 'queued';
+    return done ? 'finished' : 'stopped';
+  }
+
+  /*
+    Campos de list=1:
+     0 hash, 1 status, 2 nome, 3 tamanho, 4 progresso (‰), 5 descarregado, 6 enviado, 7 ratio (‰),
+     8 vel. upload, 9 vel. download, 10 ETA (s), 11 label, 12 peers lig., 13 peers swarm,
+     14 seeds lig., 15 seeds swarm, 16 disponibilidade (1/65536), 17 ordem fila, 18 restante,
+     19 url download, 20 rss, 21 mensagem estado, 22 stream id, 23 adicionado, 24 concluído,
+     25 app update url, 26 caminho
+  */
+  static parseTorrent(t) {
+    return {
+      hash: t[0],
+      statusCode: t[1],
+      state: uTorrent.stateOf(t[1], t[4]),
+      status: t[21],
+      name: t[2],
+      size: t[3],
+      sizeFormatted: uTorrent.formatBytes(t[3]),
+      progress: t[4] / 10,
+      downloaded: t[5],
+      uploaded: t[6],
+      ratio: t[7] / 1000,
+      uploadSpeed: t[8],
+      downloadSpeed: t[9],
+      eta: t[10],
+      label: t[11],
+      peersConnected: t[12],
+      peersSwarm: t[13],
+      seedsConnected: t[14],
+      seedsSwarm: t[15],
+      availability: t[16] / 65536,
+      queueOrder: t[17],
+      remaining: t[18],
+      addedOn: t[23] ? new Date(t[23] * 1000).toISOString() : null,
+      completedOn: t[24] ? new Date(t[24] * 1000).toISOString() : null,
+      path: t[26],
+    };
+  }
+
+  static formatBytes(bytes, precision = 2) {
+    const n = Number(bytes) || 0;
+    const units = ['B', 'KB', 'MB', 'GB', 'TB'];
+    let i = 0;
+    let v = n;
+    while (v >= 1024 && i < units.length - 1) { v /= 1024; i++; }
+    return i === 0 ? `${v} B` : `${v.toFixed(precision)} ${units[i]}`;
+  }
+
+  formatBytes(bytes, precision) { return uTorrent.formatBytes(bytes, precision); }
+}
+
+function base32ToHex(b32) {
+  const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
+  let bits = '';
+  for (const c of b32.toUpperCase()) {
+    const v = alphabet.indexOf(c);
+    if (v < 0) return b32;
+    bits += v.toString(2).padStart(5, '0');
+  }
+  let hex = '';
+  for (let i = 0; i + 4 <= bits.length; i += 4) hex += parseInt(bits.slice(i, i + 4), 2).toString(16);
+  return hex;
+}
+
+export default uTorrent;

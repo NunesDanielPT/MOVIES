@@ -1,0 +1,98 @@
+/**
+ * Definições guardadas na base de dados (tabela settings) e editáveis no painel.
+ * `S` é um objeto vivo: o código lê S.disks, S.omdbKey, etc. e é atualizado ao gravar.
+ */
+import { pool } from './db.js';
+import { parseDisks, parsePathMap } from './config.js';
+
+const env = process.env;
+
+// chave na BD → { default, tipo }
+const DEFS = {
+  site_name: { def: env.SITE_NAME || 'MOVIES', type: 'string' },
+  require_login: { def: env.REQUIRE_LOGIN ?? 'true', type: 'bool' },
+  allow_signup: { def: env.ALLOW_SIGNUP ?? 'false', type: 'bool' },
+  utorrent_host: { def: env.UTORRENT_HOST || '127.0.0.1', type: 'string' },
+  utorrent_port: { def: env.UTORRENT_PORT || '8080', type: 'number' },
+  utorrent_user: { def: env.UTORRENT_USER || 'admin', type: 'string' },
+  utorrent_pass: { def: env.UTORRENT_PASS || '', type: 'secret' },
+  utorrent_ssl: { def: env.UTORRENT_SSL ?? 'false', type: 'bool' },
+  omdb_api_key: { def: env.OMDB_API_KEY || '', type: 'secret' },
+  disks: { def: env.DISKS || '{"library":"/media/library"}', type: 'json' },
+  default_disk: { def: env.DEFAULT_DISK || '', type: 'string' },
+  torrent_path_map: { def: env.TORRENT_PATH_MAP || '', type: 'string' },
+  default_import_mode: { def: env.DEFAULT_IMPORT_MODE || 'hardlink', type: 'string' },
+};
+
+export const SECRET_MASK = '••••••••';
+
+const raw = {};
+export const S = {};
+
+function cast(key, value) {
+  const t = DEFS[key].type;
+  if (t === 'bool') return value === true || value === 'true' || value === '1';
+  if (t === 'number') return Number(value);
+  if (t === 'json') return parseDisks(value);
+  return value ?? '';
+}
+
+function rebuild() {
+  for (const k of Object.keys(DEFS)) raw[k] ??= DEFS[k].def;
+  const disks = cast('disks', raw.disks);
+  Object.assign(S, {
+    siteName: raw.site_name,
+    requireLogin: cast('require_login', raw.require_login),
+    allowSignup: cast('allow_signup', raw.allow_signup),
+    utorrent: {
+      host: raw.utorrent_host,
+      port: cast('utorrent_port', raw.utorrent_port),
+      user: raw.utorrent_user,
+      pass: raw.utorrent_pass,
+      ssl: cast('utorrent_ssl', raw.utorrent_ssl),
+    },
+    omdbKey: raw.omdb_api_key,
+    disks,
+    defaultDisk: raw.default_disk && disks[raw.default_disk] ? raw.default_disk : Object.keys(disks)[0] || null,
+    pathMap: parsePathMap(raw.torrent_path_map),
+    defaultImportMode: raw.default_import_mode || 'hardlink',
+  });
+  listeners.forEach((fn) => fn(S));
+}
+
+const listeners = new Set();
+export const onSettingsChange = (fn) => listeners.add(fn);
+
+export async function loadSettings() {
+  const [rows] = await pool.query('SELECT k, v FROM settings');
+  for (const r of rows) if (DEFS[r.k]) raw[r.k] = r.v;
+  rebuild();
+}
+
+/** valores para o painel (segredos mascarados) */
+export function publicSettings() {
+  const out = {};
+  for (const [k, d] of Object.entries(DEFS)) {
+    let v = raw[k];
+    if (d.type === 'secret') v = v ? SECRET_MASK : '';
+    else if (d.type === 'bool') v = cast(k, v);
+    else if (d.type === 'number') v = Number(v);
+    else if (d.type === 'json') v = cast(k, v);
+    out[k] = v;
+  }
+  return out;
+}
+
+export async function saveSettings(patch) {
+  for (const [k, value] of Object.entries(patch || {})) {
+    if (!DEFS[k]) continue;
+    if (DEFS[k].type === 'secret' && value === SECRET_MASK) continue; // não mudou
+    let v = value;
+    if (DEFS[k].type === 'json') v = JSON.stringify(typeof value === 'string' ? parseDisks(value) : value);
+    else v = String(value ?? '');
+    raw[k] = v;
+    await pool.query('INSERT INTO settings (k, v) VALUES (?, ?) ON DUPLICATE KEY UPDATE v = VALUES(v)', [k, v]);
+  }
+  rebuild();
+  return publicSettings();
+}

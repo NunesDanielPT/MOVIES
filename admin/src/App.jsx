@@ -1,0 +1,117 @@
+import { createContext, useContext, useEffect, useState } from 'react';
+import { Navigate, NavLink, Route, Routes } from 'react-router-dom';
+import {
+  LayoutDashboard, Download, Clapperboard, Inbox, Users as UsersIcon, Settings as SettingsIcon,
+  LogOut, Play, ArrowDown, ArrowUp, ExternalLink,
+} from 'lucide-react';
+import { api, auth, setUnauthorizedHandler, formatSpeed } from './api.js';
+import Login from './pages/Login.jsx';
+import Dashboard from './pages/Dashboard.jsx';
+import Torrents from './pages/Torrents.jsx';
+import Library from './pages/Library.jsx';
+import Requests from './pages/Requests.jsx';
+import Users from './pages/Users.jsx';
+import Settings from './pages/Settings.jsx';
+import { Spinner } from './components/ui.jsx';
+
+const SiteCtx = createContext({ siteName: 'MOVIES' });
+export const useSite = () => useContext(SiteCtx);
+
+export default function App() {
+  const [site, setSite] = useState({ siteName: 'MOVIES' });
+  const [me, setMe] = useState(null);
+  const [checking, setChecking] = useState(!!auth.token);
+
+  const refreshSite = () => api('/config').then(setSite).catch(() => {});
+
+  useEffect(() => {
+    refreshSite();
+    setUnauthorizedHandler(() => setMe(null));
+    if (auth.token) {
+      api('/auth/me')
+        .then((u) => (u.role === 'admin' ? setMe(u) : (auth.clear(), setMe(null))))
+        .catch(() => setMe(null))
+        .finally(() => setChecking(false));
+    }
+  }, []);
+
+  useEffect(() => { document.title = `Admin · ${site.siteName}`; }, [site.siteName]);
+
+  if (checking) return <div className="loading-screen"><Spinner size={28} /></div>;
+  if (!me) return <SiteCtx.Provider value={{ ...site, refreshSite }}><Login onLogin={setMe} /></SiteCtx.Provider>;
+
+  return (
+    <SiteCtx.Provider value={{ ...site, refreshSite, me }}>
+      <div className="app">
+        <Sidebar me={me} onLogout={() => { auth.clear(); setMe(null); }} />
+        <main className="main">
+          <Routes>
+            <Route path="/" element={<Dashboard />} />
+            <Route path="/torrents" element={<Torrents />} />
+            <Route path="/biblioteca" element={<Library />} />
+            <Route path="/pedidos" element={<Requests />} />
+            <Route path="/utilizadores" element={<Users />} />
+            <Route path="/definicoes" element={<Settings />} />
+            <Route path="*" element={<Navigate to="/" replace />} />
+          </Routes>
+        </main>
+      </div>
+    </SiteCtx.Provider>
+  );
+}
+
+function Sidebar({ me, onLogout }) {
+  const { siteName } = useSite();
+  const [summary, setSummary] = useState(null);
+  const [pending, setPending] = useState(0);
+
+  useEffect(() => {
+    let alive = true;
+    const tick = () => {
+      if (document.visibilityState !== 'visible') return;
+      api('/admin/torrents').then((d) => alive && setSummary(d.summary)).catch(() => alive && setSummary(null));
+      api('/admin/requests?status=pending').then((d) => alive && setPending(d.length)).catch(() => {});
+    };
+    tick();
+    const id = setInterval(tick, 5000);
+    return () => { alive = false; clearInterval(id); };
+  }, []);
+
+  const active = summary ? (summary.count.downloading || 0) : 0;
+
+  return (
+    <aside className="sidebar">
+      <div className="brand">
+        <div className="brand-mark"><Play size={13} fill="currentColor" /></div>
+        <span className="brand-name">{siteName}</span>
+        <span className="brand-tag">admin</span>
+      </div>
+
+      <nav className="side-nav">
+        <NavLink to="/" end><LayoutDashboard size={18} />Painel</NavLink>
+        <NavLink to="/torrents"><Download size={18} />Torrents{active > 0 && <span className="nav-badge info">{active}</span>}</NavLink>
+        <NavLink to="/biblioteca"><Clapperboard size={18} />Biblioteca</NavLink>
+        <NavLink to="/pedidos"><Inbox size={18} />Pedidos{pending > 0 && <span className="nav-badge">{pending}</span>}</NavLink>
+        <NavLink to="/utilizadores"><UsersIcon size={18} />Utilizadores</NavLink>
+        <NavLink to="/definicoes"><SettingsIcon size={18} />Definições</NavLink>
+      </nav>
+
+      <div className="side-bottom">
+        <div className={`speed-box ${summary ? '' : 'offline'}`}>
+          <div className="speed-box-head"><span className="dot" />{summary ? 'uTorrent ligado' : 'uTorrent desligado'}</div>
+          <div className="speed-box-row"><ArrowDown size={13} /><span className="mono">{summary ? formatSpeed(summary.downloadSpeed) : '—'}</span></div>
+          <div className="speed-box-row"><ArrowUp size={13} /><span className="mono">{summary ? formatSpeed(summary.uploadSpeed) : '—'}</span></div>
+        </div>
+        <a className="side-link" href="/" target="_blank" rel="noreferrer"><ExternalLink size={15} />Abrir o site</a>
+        <div className="me">
+          <div className="avatar" style={{ background: me.color }}>{(me.display_name || me.username).slice(0, 1).toUpperCase()}</div>
+          <div className="me-text">
+            <div className="me-name">{me.display_name}</div>
+            <div className="small muted">@{me.username}</div>
+          </div>
+          <button className="icon-btn" onClick={onLogout} title="Terminar sessão"><LogOut size={16} /></button>
+        </div>
+      </div>
+    </aside>
+  );
+}

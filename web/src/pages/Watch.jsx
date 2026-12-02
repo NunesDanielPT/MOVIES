@@ -1,0 +1,136 @@
+import { useEffect, useRef, useState } from 'react';
+import { useNavigate, useParams } from 'react-router-dom';
+import { ArrowLeft, SkipForward, AlertTriangle } from 'lucide-react';
+import { api, streamUrl, subtitleUrl } from '../api.js';
+import { useStore } from '../store.jsx';
+
+export default function Watch() {
+  const { id } = useParams();
+  const navigate = useNavigate();
+  const { user } = useStore();
+  const video = useRef();
+  const [media, setMedia] = useState(null);
+  const [next, setNext] = useState(null);
+  const [showNext, setShowNext] = useState(false);
+  const [countdown, setCountdown] = useState(10);
+  const [error, setError] = useState('');
+  const [idle, setIdle] = useState(false);
+  const counted = useRef(false);
+  const dismissed = useRef(false);
+  const lastSave = useRef(0);
+
+  useEffect(() => {
+    setMedia(null); setNext(null); setShowNext(false); setError(''); counted.current = false; dismissed.current = false;
+    (async () => {
+      try {
+        const m = await api(`/media/${id}?lite=1`);
+        setMedia(m);
+        if (m.type === 'series') {
+          const s = await api(`/series/${encodeURIComponent(m.name)}`);
+          const eps = s.seasons.flatMap((x) => x.episodes);
+          const idx = eps.findIndex((e) => e.id === m.id);
+          setNext(eps[idx + 1] || null);
+        }
+        if (user) {
+          const p = await api(`/me/progress/${id}`).catch(() => null);
+          if (p && p.position > 20 && (!p.duration || p.position < p.duration * 0.93)) {
+            const v = video.current;
+            const seek = () => { v.currentTime = p.position; };
+            if (v.readyState >= 1) seek(); else v.addEventListener('loadedmetadata', seek, { once: true });
+          }
+        }
+      } catch (e) {
+        setError(e.message);
+      }
+    })();
+  }, [id, user]);
+
+  const save = (force) => {
+    const v = video.current;
+    if (!user || !v || !v.duration || !isFinite(v.duration)) return;
+    const now = Date.now();
+    if (!force && now - lastSave.current < 10000) return;
+    lastSave.current = now;
+    api(`/me/progress/${id}`, { method: 'PUT', body: { position: v.currentTime, duration: v.duration }, keepalive: true }).catch(() => {});
+  };
+
+  useEffect(() => {
+    const onHide = () => save(true);
+    window.addEventListener('pagehide', onHide);
+    return () => { window.removeEventListener('pagehide', onHide); save(true); };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [id]);
+
+  // esconde a barra de topo quando o rato está parado
+  useEffect(() => {
+    let t;
+    const wake = () => { setIdle(false); clearTimeout(t); t = setTimeout(() => setIdle(true), 2800); };
+    wake();
+    window.addEventListener('mousemove', wake);
+    window.addEventListener('touchstart', wake);
+    return () => { clearTimeout(t); window.removeEventListener('mousemove', wake); window.removeEventListener('touchstart', wake); };
+  }, []);
+
+  // contagem para o próximo episódio
+  useEffect(() => {
+    if (!showNext) return;
+    if (countdown <= 0) { navigate(`/ver/${next.id}`, { replace: true }); return; }
+    const t = setTimeout(() => setCountdown((c) => c - 1), 1000);
+    return () => clearTimeout(t);
+  }, [showNext, countdown, next, navigate]);
+
+  const onTime = () => {
+    const v = video.current;
+    save(false);
+    if (next && !dismissed.current && v.duration && v.duration - v.currentTime < 25 && !showNext) { setShowNext(true); setCountdown(10); }
+    if (showNext && v.duration - v.currentTime > 30) setShowNext(false);
+  };
+
+  const onPlay = () => {
+    if (counted.current) return;
+    counted.current = true;
+    api(`/media/${id}/hit`, { method: 'POST' }).catch(() => {});
+  };
+
+  const title = media ? (media.type === 'series' ? `${media.name} · T${media.season}:E${media.episode}` : media.name) : '';
+  const back = () => (window.history.length > 1 ? navigate(-1) : navigate('/'));
+
+  return (
+    <div className={`watch ${idle ? 'idle' : ''}`}>
+      <div className="watch-top">
+        <button className="watch-back" onClick={back}><ArrowLeft size={28} /></button>
+        <div className="watch-title">{title}</div>
+      </div>
+      {error ? (
+        <div className="watch-error"><AlertTriangle size={36} /><p>{error}</p><button className="btn btn-white" onClick={back}>Voltar</button></div>
+      ) : (
+        <video
+          key={id}
+          ref={video}
+          className="watch-video"
+          src={streamUrl(id)}
+          controls
+          autoPlay
+          playsInline
+          onTimeUpdate={onTime}
+          onPause={() => save(true)}
+          onPlay={onPlay}
+          onEnded={() => { save(true); if (next) navigate(`/ver/${next.id}`, { replace: true }); }}
+          onError={() => setError('Não foi possível reproduzir este ficheiro. Se for .mkv/.avi, o browser pode não suportar o formato — converte para .mp4 (H.264/AAC).')}
+        >
+          {media?.has_subtitle && <track kind="subtitles" src={subtitleUrl(id)} srcLang="pt" label="Português" default />}
+        </video>
+      )}
+      {showNext && next && (
+        <div className="next-up">
+          <div className="small muted">A seguir</div>
+          <div className="next-title">T{next.season}:E{next.episode}</div>
+          <div className="next-actions">
+            <button className="btn btn-white" onClick={() => navigate(`/ver/${next.id}`, { replace: true })}><SkipForward size={18} />Próximo episódio ({countdown})</button>
+            <button className="btn btn-glass" onClick={() => { dismissed.current = true; setShowNext(false); }}>Ficar</button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

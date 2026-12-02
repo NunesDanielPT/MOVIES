@@ -1,0 +1,149 @@
+import { pool } from '../db.js';
+import { newId } from './util.js';
+
+export const PUBLIC_FIELDS = ['id', 'name', 'ext', 'imdbid', 'image', 'type', 'disk', 'hits', 'imdbrating', 'creation_date', 'year', 'subtitle', 'season', 'episode'];
+export const LITE_FIELDS = ['id', 'name', 'ext', 'imdbid', 'type', 'disk', 'hits', 'imdbrating', 'creation_date', 'year', 'season', 'episode', 'plot', 'genre'];
+const EDITABLE = ['name', 'ext', 'imdbid', 'image', 'type', 'disk', 'hits', 'imdbrating', 'creation_date', 'year', 'subtitle', 'season', 'episode', 'plot', 'genre', 'file_path', 'torrent_hash'];
+
+/** devolve exatamente o formato pedido (ordem incluída) */
+export function toPublic(row) {
+  const out = {};
+  for (const f of PUBLIC_FIELDS) out[f] = row[f] ?? (f === 'hits' ? 0 : null);
+  return out;
+}
+
+const SORTS = {
+  recent: 'creation_date DESC',
+  hits: 'hits DESC, creation_date DESC',
+  name: 'name ASC, season ASC, episode ASC',
+  year: 'year DESC, name ASC',
+  rating: "CAST(SUBSTRING_INDEX(imdbrating, '/', 1) AS DECIMAL(3,1)) DESC",
+};
+
+/**
+ * lite=true → sem image/subtitle (usa /api/media/:id/image), com has_image/has_subtitle
+ */
+export async function listMedia({ q, type, disk, sort = 'recent', page = 1, limit = 48, lite = false, admin = false } = {}) {
+  const where = [];
+  const args = [];
+  if (q) { where.push('(name LIKE ? OR imdbid = ?)'); args.push(`%${q}%`, q); }
+  if (type) { where.push('type = ?'); args.push(type); }
+  if (disk) { where.push('disk = ?'); args.push(disk); }
+  const whereSql = where.length ? `WHERE ${where.join(' AND ')}` : '';
+
+  const cols = lite
+    ? [...LITE_FIELDS, 'image IS NOT NULL AS has_image', 'subtitle IS NOT NULL AS has_subtitle']
+    : [...PUBLIC_FIELDS];
+  if (admin) cols.push('file_path', 'torrent_hash');
+  if (admin && !lite) cols.push('plot', 'genre');
+
+  limit = Math.min(Math.max(Number(limit) || 48, 1), 500);
+  page = Math.max(Number(page) || 1, 1);
+
+  const [[{ total }]] = await pool.query(`SELECT COUNT(*) AS total FROM media ${whereSql}`, args);
+  const [rows] = await pool.query(
+    `SELECT ${cols.join(', ')} FROM media ${whereSql} ORDER BY ${SORTS[sort] || SORTS.recent} LIMIT ? OFFSET ?`,
+    [...args, limit, (page - 1) * limit]
+  );
+  const items = rows.map((r) => {
+    if (lite) return { ...r, has_image: !!r.has_image, has_subtitle: !!r.has_subtitle };
+    return admin ? { ...toPublic(r), plot: r.plot, genre: r.genre, file_path: r.file_path, torrent_hash: r.torrent_hash } : toPublic(r);
+  });
+  return { items, total, page, limit, pages: Math.ceil(total / limit) };
+}
+
+export async function getMediaLite(id) {
+  const [rows] = await pool.query(
+    `SELECT ${LITE_FIELDS.join(', ')}, image IS NOT NULL AS has_image, subtitle IS NOT NULL AS has_subtitle FROM media WHERE id = ?`, [id]);
+  const r = rows[0];
+  return r ? { ...r, has_image: !!r.has_image, has_subtitle: !!r.has_subtitle } : null;
+}
+
+export async function getMedia(id) {
+  const [rows] = await pool.query('SELECT * FROM media WHERE id = ?', [id]);
+  return rows[0] || null;
+}
+
+export async function createMedia(data) {
+  const row = { id: newId(), hits: 0, creation_date: new Date(), ...pick(data) };
+  const keys = Object.keys(row);
+  await pool.query(`INSERT INTO media (${keys.join(', ')}) VALUES (${keys.map(() => '?').join(', ')})`, keys.map((k) => row[k]));
+  return getMedia(row.id);
+}
+
+export async function updateMedia(id, data) {
+  const patch = pick(data);
+  const keys = Object.keys(patch);
+  if (keys.length) {
+    await pool.query(`UPDATE media SET ${keys.map((k) => `${k} = ?`).join(', ')} WHERE id = ?`, [...keys.map((k) => patch[k]), id]);
+  }
+  return getMedia(id);
+}
+
+export async function deleteMedia(id) {
+  const [r] = await pool.query('DELETE FROM media WHERE id = ?', [id]);
+  return r.affectedRows > 0;
+}
+
+/** séries agrupadas: uma entrada por série (name + imdbid) */
+export async function listSeries({ q, sort = 'recent', limit = 200 } = {}) {
+  const args = [];
+  let where = "WHERE type = 'series'";
+  if (q) { where += ' AND name LIKE ?'; args.push(`%${q}%`); }
+  const order = { recent: 'last_added DESC', hits: 'hits DESC', name: 'name ASC', year: 'year DESC' }[sort] || 'last_added DESC';
+  const [rows] = await pool.query(
+    `SELECT name, MAX(imdbid) AS imdbid, MIN(year) AS year, MAX(imdbrating) AS imdbrating,
+            MAX(plot) AS plot, MAX(genre) AS genre, COUNT(*) AS episodes, COUNT(DISTINCT season) AS seasons, SUM(hits) AS hits,
+            MAX(creation_date) AS last_added,
+            SUBSTRING_INDEX(GROUP_CONCAT(CASE WHEN image IS NOT NULL THEN id END ORDER BY season, episode), ',', 1) AS cover_id,
+            SUBSTRING_INDEX(GROUP_CONCAT(id ORDER BY season, episode), ',', 1) AS first_id
+       FROM media ${where} GROUP BY name ORDER BY ${order} LIMIT ?`,
+    [...args, Math.min(Number(limit) || 200, 1000)]
+  );
+  return rows.map((r) => ({ ...r, slug: encodeURIComponent(r.name), hits: Number(r.hits), episodes: Number(r.episodes), seasons: Number(r.seasons) }));
+}
+
+/** episódios de uma série por nome ou imdbid, agrupados por temporada */
+export async function getSeries(key) {
+  const [rows] = await pool.query(
+    `SELECT ${LITE_FIELDS.join(', ')}, image IS NOT NULL AS has_image, subtitle IS NOT NULL AS has_subtitle
+       FROM media WHERE type = 'series' AND (name = ? OR imdbid = ?) ORDER BY season, episode`,
+    [key, key]
+  );
+  if (!rows.length) return null;
+  const seasons = {};
+  for (const r of rows) {
+    const s = r.season ?? 0;
+    (seasons[s] ||= []).push({ ...r, has_image: !!r.has_image, has_subtitle: !!r.has_subtitle });
+  }
+  const first = rows[0];
+  return {
+    name: first.name,
+    plot: rows.find((r) => r.plot)?.plot || null,
+    genre: rows.find((r) => r.genre)?.genre || null,
+    imdbid: first.imdbid,
+    year: first.year,
+    imdbrating: rows.find((r) => r.imdbrating)?.imdbrating || null,
+    cover_id: rows.find((r) => r.has_image)?.id || null,
+    episodes: rows.length,
+    seasons: Object.entries(seasons).map(([season, episodes]) => ({ season: Number(season), episodes })),
+  };
+}
+
+export async function addHit(id) {
+  await pool.query('UPDATE media SET hits = hits + 1 WHERE id = ?', [id]);
+}
+
+function pick(data) {
+  const out = {};
+  for (const k of EDITABLE) {
+    if (data[k] === undefined) continue;
+    let v = data[k];
+    if (k === 'creation_date' && v) v = new Date(v);
+    if (['year', 'hits', 'season', 'episode'].includes(k)) v = v === '' || v === null ? null : Number(v);
+    if (k === 'ext' && v) v = String(v).replace(/^\./, '').toLowerCase();
+    if (v === '') v = null;
+    out[k] = v;
+  }
+  return out;
+}

@@ -1,0 +1,241 @@
+import { useEffect, useRef, useState } from 'react';
+import { Save, Trash2, Upload, RefreshCw, Captions, X, FileVideo, CheckCircle2, AlertTriangle, Play, Link2 } from 'lucide-react';
+import { api, imageUrl, streamUrl, subtitleUrl } from '../api.js';
+import { Modal, Field, Spinner, useToast, Poster } from '../components/ui.jsx';
+import DeleteModal from '../components/DeleteModal.jsx';
+import ImdbPicker from '../components/ImdbPicker.jsx';
+
+const EMPTY = { name: '', ext: 'mp4', imdbid: '', type: 'movies', disk: '', hits: 0, imdbrating: '', year: '', season: '', episode: '', plot: '', genre: '', file_path: '', creation_date: '' };
+
+export default function MediaEditor({ id, defaultType = 'movies', onClose, onSaved }) {
+  const toast = useToast();
+  const [deleting, setDeleting] = useState(false);
+  const [m, setM] = useState(null);
+  const [form, setForm] = useState(null);
+  const [disks, setDisks] = useState({});
+  const [saving, setSaving] = useState(false);
+  const [showImdb, setShowImdb] = useState(false);
+  const [posterUrl, setPosterUrl] = useState('');
+  const [preview, setPreview] = useState(false);
+  const [bust, setBust] = useState(Date.now());
+  const subRef = useRef();
+  const imgRef = useRef();
+
+  const load = async () => {
+    const s = await api('/admin/settings');
+    setDisks(s.disks || {});
+    if (!id) {
+      setForm({ ...EMPTY, type: defaultType, disk: s.default_disk || Object.keys(s.disks || {})[0] || '' });
+      return;
+    }
+    const d = await api(`/admin/media/${id}`);
+    setM(d);
+    setForm({
+      ...EMPTY,
+      ...Object.fromEntries(Object.keys(EMPTY).map((k) => [k, d[k] ?? ''])),
+      creation_date: d.creation_date ? d.creation_date.slice(0, 16) : '',
+    });
+  };
+
+  useEffect(() => { load().catch((e) => toast(e.message, 'error')); /* eslint-disable-next-line */ }, [id]);
+
+  const set = (k) => (e) => setForm((f) => ({ ...f, [k]: e.target.value }));
+
+  async function save() {
+    setSaving(true);
+    try {
+      const body = { ...form };
+      if (body.type !== 'series') { body.season = null; body.episode = null; }
+      if (posterUrl) body.imageUrl = posterUrl;
+      if (!body.creation_date) delete body.creation_date;
+      if (id) {
+        const r = await api(`/admin/media/${id}`, { method: 'PUT', body });
+        if (r.renamed) toast('Ficheiro renomeado no disco', 'info');
+        toast('Guardado');
+      } else {
+        await api('/admin/media', { method: 'POST', body });
+        toast('Adicionado à biblioteca');
+      }
+      onSaved();
+    } catch (e) {
+      toast(e.message, 'error');
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function remove(withFile) {
+    try {
+      await api(`/admin/media/${id}${withFile ? '?file=1' : ''}`, { method: 'DELETE' });
+      toast(withFile ? 'Registo e ficheiro apagados' : 'Registo apagado');
+      onSaved();
+    } catch (e) {
+      toast(e.message, 'error');
+    }
+  }
+
+  async function uploadSubtitle(file) {
+    const fd = new FormData();
+    fd.append('file', file);
+    try {
+      await api(`/admin/media/${id}/subtitle`, { method: 'POST', form: fd });
+      toast('Legenda guardada (WebVTT)');
+      await load();
+    } catch (e) { toast(e.message, 'error'); }
+  }
+
+  async function removeSubtitle() {
+    try {
+      await api(`/admin/media/${id}/subtitle`, { method: 'DELETE' });
+      toast('Legenda removida');
+      await load();
+    } catch (e) { toast(e.message, 'error'); }
+  }
+
+  async function uploadImage(file) {
+    const fd = new FormData();
+    fd.append('file', file);
+    try {
+      await api(`/admin/media/${id}/image`, { method: 'POST', form: fd });
+      setBust(Date.now());
+      toast('Imagem atualizada');
+      await load();
+    } catch (e) { toast(e.message, 'error'); }
+  }
+
+  async function refreshImdb() {
+    try {
+      await api(`/admin/media/${id}/refresh-imdb`, { method: 'POST', body: { imdbid: form.imdbid } });
+      setBust(Date.now());
+      toast('Dados do IMDb atualizados');
+      await load();
+    } catch (e) { toast(e.message, 'error'); }
+  }
+
+  const pick = (t) => {
+    setForm((f) => ({ ...f, name: f.type === 'series' && f.name ? f.name : t.title, year: t.year || '', imdbid: t.imdbid, imdbrating: t.imdbrating || '', plot: t.plot || '', genre: t.genre || '' }));
+    if (t.poster) setPosterUrl(t.poster);
+    setShowImdb(false);
+  };
+
+  const posterSrc = posterUrl || (m?.image ? imageUrl(id, bust) : null);
+
+  return (
+    <Modal
+      open
+      onClose={onClose}
+      size="lg"
+      title={id ? 'Editar' : 'Adicionar à biblioteca'}
+      subtitle={id ? `${m?.type === 'series' ? 'Episódio' : 'Filme'} · ${id}` : 'Regista um ficheiro que já está num dos discos'}
+      footer={form && <>
+        {id && <button className="btn btn-danger-ghost mr-auto" onClick={() => setDeleting(true)}><Trash2 size={15} />Apagar</button>}
+        <button className="btn btn-ghost" onClick={onClose}>Cancelar</button>
+        <button className="btn btn-primary" disabled={saving || !form.name || !form.disk || !form.ext} onClick={save}>
+          {saving ? <Spinner /> : <Save size={16} />} Guardar
+        </button>
+      </>}
+    >
+      {!form ? <div className="loading-block"><Spinner size={22} /></div> : (
+        <div className="editor">
+          <aside className="editor-side">
+            <div className="editor-poster">
+              <Poster src={posterSrc} alt={form.name} />
+            </div>
+            <div className="btn-col">
+              {id && <button className="btn btn-sm btn-ghost" onClick={() => imgRef.current.click()}><Upload size={14} />Carregar imagem</button>}
+              <input ref={imgRef} type="file" accept="image/*" hidden onChange={(e) => e.target.files[0] && uploadImage(e.target.files[0])} />
+              <div className="inline-input">
+                <Link2 size={14} className="muted" />
+                <input placeholder="ou URL da imagem" value={posterUrl} onChange={(e) => setPosterUrl(e.target.value)} />
+              </div>
+              <button className="btn btn-sm btn-ghost" onClick={() => setShowImdb((v) => !v)}><RefreshCw size={14} />Procurar no IMDb</button>
+              {id && form.imdbid && <button className="btn btn-sm btn-ghost" onClick={refreshImdb}><RefreshCw size={14} />Atualizar do IMDb</button>}
+            </div>
+
+            {id && (
+              <div className="side-block">
+                <div className="section-label">Legenda</div>
+                {m?.subtitle ? (
+                  <div className="sub-ok">
+                    <CheckCircle2 size={15} className="ok" /> WebVTT
+                    <a className="link small" href={subtitleUrl(id)} target="_blank" rel="noreferrer">ver</a>
+                    <button className="icon-btn danger ml-auto" onClick={removeSubtitle} title="Remover"><X size={14} /></button>
+                  </div>
+                ) : <p className="small muted">Sem legenda.</p>}
+                <button className="btn btn-sm btn-ghost" onClick={() => subRef.current.click()}><Captions size={14} />{m?.subtitle ? 'Substituir' : 'Carregar'} .srt / .vtt / .ass</button>
+                <input ref={subRef} type="file" accept=".srt,.vtt,.ass,.ssa" hidden onChange={(e) => { if (e.target.files[0]) uploadSubtitle(e.target.files[0]); e.target.value = ''; }} />
+              </div>
+            )}
+
+            {id && m && (
+              <div className="side-block">
+                <div className="section-label">Ficheiro</div>
+                <div className={`file-status ${m.file_exists ? 'ok' : 'bad'}`}>
+                  {m.file_exists ? <CheckCircle2 size={15} /> : <AlertTriangle size={15} />}
+                  <span className="mono small break">{m.resolved_file || 'disco não configurado'}</span>
+                </div>
+                {m.file_exists && <button className="btn btn-sm btn-ghost" onClick={() => setPreview((v) => !v)}><Play size={14} />Pré-visualizar</button>}
+              </div>
+            )}
+          </aside>
+
+          <div className="editor-main">
+            {showImdb && (
+              <div className="card pad mb">
+                <ImdbPicker initialQuery={form.name} initialYear={form.year} type={form.type} selectedId={form.imdbid} onPick={pick} />
+              </div>
+            )}
+            {preview && (
+              <video className="preview-video" src={streamUrl(id)} controls autoPlay crossOrigin="anonymous">
+                {m?.subtitle && <track kind="subtitles" src={subtitleUrl(id)} srcLang="pt" label="Português" default />}
+              </video>
+            )}
+
+            <div className="form-grid cols-4">
+              <Field label="Nome" span={4} hint={form.type === 'series' ? 'Nome da série (igual em todos os episódios)' : null}>
+                <input className="input" value={form.name} onChange={set('name')} />
+              </Field>
+              <Field label="Tipo">
+                <select className="input" value={form.type} onChange={set('type')}>
+                  <option value="movies">Filme</option>
+                  <option value="series">Série</option>
+                </select>
+              </Field>
+              {form.type === 'series' ? (<>
+                <Field label="Temporada"><input className="input" value={form.season} onChange={set('season')} /></Field>
+                <Field label="Episódio"><input className="input" value={form.episode} onChange={set('episode')} /></Field>
+              </>) : <Field label="Ano"><input className="input" value={form.year} onChange={set('year')} /></Field>}
+              <Field label="Extensão"><input className="input" value={form.ext} onChange={set('ext')} /></Field>
+              {form.type === 'series' && <Field label="Ano"><input className="input" value={form.year} onChange={set('year')} /></Field>}
+              <Field label="IMDb ID"><input className="input" value={form.imdbid} onChange={set('imdbid')} placeholder="tt…" /></Field>
+              <Field label="Rating IMDb"><input className="input" value={form.imdbrating} onChange={set('imdbrating')} placeholder="7.5/10" /></Field>
+              <Field label="Visualizações (hits)"><input className="input" type="number" value={form.hits} onChange={set('hits')} /></Field>
+              <Field label="Disco">
+                <select className="input" value={form.disk} onChange={set('disk')}>
+                  {Object.entries(disks).map(([k, v]) => <option key={k} value={k}>{k} — {v}</option>)}
+                  {form.disk && !disks[form.disk] && <option value={form.disk}>{form.disk} (não configurado)</option>}
+                </select>
+              </Field>
+              <Field label="Géneros" span={2}><input className="input" value={form.genre} onChange={set('genre')} placeholder="Drama, Thriller" /></Field>
+              <Field label="Data de criação" span={2}><input className="input" type="datetime-local" value={form.creation_date} onChange={set('creation_date')} /></Field>
+              <Field label="Sinopse" span={4}><textarea className="input" rows={3} value={form.plot} onChange={set('plot')} /></Field>
+              <Field label="Caminho do ficheiro (opcional)" span={4} hint={`Relativo ao disco. Vazio = ${form.type === 'series' ? 'series/<nome>/Season XX/<nome> SxxEyy' : `${form.type}/<nome>`}.${form.ext}`}>
+                <div className="inline-input">
+                  <FileVideo size={14} className="muted" />
+                  <input value={form.file_path} onChange={set('file_path')} placeholder="automático" />
+                </div>
+              </Field>
+            </div>
+          </div>
+        </div>
+      )}
+      <DeleteModal
+        open={deleting}
+        title="Apagar da biblioteca"
+        name={form?.name}
+        onClose={() => setDeleting(false)}
+        onConfirm={remove}
+      />
+    </Modal>
+  );
+}
