@@ -63,6 +63,8 @@ Tabela `media` com os campos obrigatórios (mais `season`, `episode`, `plot`, `g
 
 ## Instalação passo a passo (Portainer)
 
+> **Versão rápida:** pasta [`portainer/`](portainer/) — stack pronto a copiar e colar + instruções curtas.
+
 ### 0. Antes de começar
 
 Precisas de:
@@ -99,7 +101,7 @@ Cada `push` para `main` corre o GitHub Actions (`.github/workflows/docker.yml`) 
 ### 3. Criar o stack no Portainer
 
 1. Portainer → **Stacks** → **Add stack** → nome: `movies`
-2. Escolhe **Web editor** e cola o conteúdo de [`portainer-stack.yml`](portainer-stack.yml) (tudo num só ficheiro; altera só as linhas marcadas com ⚠️ — passwords, uTorrent e **pastas dos discos**). Em alternativa usa [`docker-compose.yml`](docker-compose.yml) com as variáveis de ambiente abaixo
+2. Escolhe **Web editor** e cola o conteúdo de [`portainer/stack.yml`](portainer/stack.yml) (tudo num só ficheiro; altera só as linhas marcadas com ⚠️ — passwords, uTorrent e **pastas dos discos**). Em alternativa usa [`docker-compose.yml`](docker-compose.yml) com as variáveis de ambiente abaixo
    *(ou escolhe **Repository**: URL `https://github.com/NunesDanielPT/MOVIES`, referência `refs/heads/main`, compose path `docker-compose.yml`)*
 3. Em **Environment variables** → **Advanced mode**, cola e **muda as passwords**:
 
