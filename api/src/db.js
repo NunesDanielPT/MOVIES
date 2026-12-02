@@ -121,6 +121,53 @@ const TABLES = [
     KEY idx_status (status)
   ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
 
+  // logs detalhados dos pedidos recebidos e feitos pela API
+  `CREATE TABLE IF NOT EXISTS api_logs (
+    id            BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+    ts            DATETIME(3)  NOT NULL,
+    direction     VARCHAR(4)   NOT NULL,
+    source        VARCHAR(60)  NULL,
+    method        VARCHAR(10)  NULL,
+    url           TEXT         NULL,
+    host          VARCHAR(255) NULL,
+    port          INT          NULL,
+    path          VARCHAR(1000) NULL,
+    status        INT          NULL,
+    ok            TINYINT(1)   NOT NULL DEFAULT 1,
+    duration_ms   INT          NULL,
+    user_id       CHAR(24)     NULL,
+    username      VARCHAR(100) NULL,
+    ip            VARCHAR(64)  NULL,
+    error_code    VARCHAR(64)  NULL,
+    error_message TEXT         NULL,
+    details       LONGTEXT     NULL,
+    KEY idx_ts (ts),
+    KEY idx_ok (ok, ts),
+    KEY idx_source (source, ts)
+  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
+
+  // auditoria das ações dos administradores
+  `CREATE TABLE IF NOT EXISTS audit_log (
+    id          BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+    ts          DATETIME(3)  NOT NULL,
+    user_id     CHAR(24)     NULL,
+    username    VARCHAR(100) NULL,
+    ip          VARCHAR(64)  NULL,
+    action      VARCHAR(64)  NOT NULL,
+    label       VARCHAR(255) NULL,
+    entity_type VARCHAR(32)  NULL,
+    entity_id   VARCHAR(255) NULL,
+    entity_name VARCHAR(255) NULL,
+    summary     VARCHAR(1000) NULL,
+    ok          TINYINT(1)   NOT NULL DEFAULT 1,
+    status      INT          NULL,
+    changes     LONGTEXT     NULL,
+    meta        LONGTEXT     NULL,
+    KEY idx_ts (ts),
+    KEY idx_action (action),
+    KEY idx_user (username)
+  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
+
   // metadados de torrents adicionados a partir da pesquisa (para pré-preencher a importação)
   `CREATE TABLE IF NOT EXISTS torrent_meta (
     hash       CHAR(40)     NOT NULL PRIMARY KEY,

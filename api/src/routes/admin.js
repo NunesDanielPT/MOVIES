@@ -15,6 +15,10 @@ import { ytsSearch, torznabSearch, torrentsForTitle, mapLimit, ytsConfigured, to
 import { diskReport, listMounts, torrentDirReport } from '../lib/disks.js';
 import { searchSubtitles, fetchSubtitle, bestSubtitle } from '../lib/opensubs.js';
 import { legacyBrowse, legacyPreview, legacyImport, legacyStatus } from '../lib/legacy.js';
+import { queryLogs, getLog, logStats, clearLogs } from '../lib/httplog.js';
+import { auditMiddleware, queryAudit, auditFacets } from '../lib/audit.js';
+import { diagnoseHost, fallbackServers } from '../lib/netfix.js';
+import axios from 'axios';
 import { listJobs, startFileJob, startConvertJob } from '../lib/jobs.js';
 import { ut, testUTorrent } from '../lib/client.js';
 import { listUsers, createUser, updateUser, deleteUser, publicUser } from '../lib/users.js';
@@ -24,7 +28,7 @@ const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 20 
 
 const r = Router();
 
-r.use('/admin', requireAdmin);
+r.use('/admin', requireAdmin, auditMiddleware);
 
 /* ---------------- Sistema ---------------- */
 
@@ -91,7 +95,9 @@ r.post('/admin/media', asyncHandler(async (req, res) => {
   if (!b.name || !b.disk) throw new HttpError(400, 'name e disk são obrigatórios');
   if (!b.file_path && !/^tt\d{5,}$/.test(String(b.imdbid || ''))) throw new HttpError(400, 'IMDb ID obrigatório — o ficheiro é procurado como <imdbid>.mp4');
   if (b.imageUrl && !b.image) b.image = await imageUrlToDataUri(b.imageUrl);
-  res.status(201).json(toPublic(await createMedia(b)));
+  const created = await createMedia(b);
+  res.locals.audit = { entityId: created.id, entityName: created.name, summary: `${created.type} · disco ${created.disk} · ${created.imdbid || ''}` };
+  res.status(201).json(toPublic(created));
 }));
 
 // PUT: se mudar name/type/disk/season/episode e o ficheiro seguir a convenção, renomeia-o no disco
@@ -121,7 +127,14 @@ async function updateWithRename(id, b) {
 r.put('/admin/media/:id', asyncHandler(async (req, res) => {
   const b = req.body || {};
   if (b.imageUrl) b.image = await imageUrlToDataUri(b.imageUrl);
+  const before = await getMedia(req.params.id);
   const { after, renamed } = await updateWithRename(req.params.id, b);
+  const strip = (m) => m && Object.fromEntries(Object.entries(m).filter(([k]) => !['image', 'subtitle'].includes(k)));
+  res.locals.audit = {
+    entityName: after.type === 'series' ? `${after.name} S${String(after.season).padStart(2, '0')}E${String(after.episode).padStart(2, '0')}` : after.name,
+    before: { ...strip(before), image: before?.image ? '(imagem)' : null }, after: { ...strip(after), image: b.image || b.imageUrl ? '(nova imagem)' : (after.image ? '(imagem)' : null) },
+    summary: [before && before.disk !== after.disk ? `disco ${before.disk} → ${after.disk}` : null, renamed ? `ficheiro ${renamed.from} → ${renamed.to}` : null].filter(Boolean).join(' · ') || null,
+  };
   res.json({ ...toPublic(after), renamed });
 }));
 
@@ -134,6 +147,7 @@ r.put('/admin/series/:name', asyncHandler(async (req, res) => {
   const [rows] = await pool.query("SELECT id FROM media WHERE type = 'series' AND name = ?", [req.params.name]);
   if (!rows.length) throw new HttpError(404, 'Série não encontrada');
   for (const row of rows) await updateWithRename(row.id, patch);
+  res.locals.audit = { entityName: req.params.name, summary: `${rows.length} episódio(s)`, before: {}, after: { ...patch, image: patch.image ? '(nova imagem)' : undefined } };
   res.json({ updated: rows.length });
 }));
 
@@ -168,6 +182,7 @@ r.delete('/admin/media/:id', asyncHandler(async (req, res) => {
   if (!m) throw new HttpError(404, 'Não encontrado');
   if (req.query.file === '1') await removeMediaFile(m);
   await deleteMedia(m.id);
+  res.locals.audit = { entityName: m.name, summary: `${req.query.file === '1' ? 'registo e ficheiro' : 'só o registo'} · ${resolveMediaFile(m) || ''}`, before: { name: m.name, type: m.type, disk: m.disk, imdbid: m.imdbid, season: m.season, episode: m.episode } };
   res.json({ ok: true });
 }));
 
@@ -293,6 +308,10 @@ r.post('/admin/media/delete', asyncHandler(async (req, res) => {
     const [[{ c }]] = await pool.query("SELECT COUNT(*) AS c FROM media WHERE type = 'series' AND name = ?", [n]);
     if (!Number(c)) await pool.query('DELETE FROM my_list WHERE item_key = ?', [`s:${n}`]).catch(() => {});
   }
+  res.locals.audit = {
+    summary: `${rows.length} registo(s)${files ? `, ${filesDeleted} ficheiro(s) apagados do disco` : ' (ficheiros mantidos)'}`,
+    result: rows.map((m) => ({ id: m.id, name: m.name, season: m.season, episode: m.episode, path: resolveMediaFile(m) })),
+  };
   res.json({ deleted: rows.length, filesDeleted, errors });
 }));
 
@@ -513,6 +532,7 @@ r.post('/admin/torrents/:hash/import', asyncHandler(async (req, res) => {
     }
   }
 
+  res.locals.audit = { entityName: t.name, summary: `${created.length} criado(s) como "${name}" (${type}) no disco ${disk}${errors.length ? ` · ${errors.length} erro(s)` : ''}`, result: { created: created.map((m) => m.id), errors } };
   if (!created.length) throw new HttpError(400, errors.map((e) => `${e.item}: ${e.error}`).join(' · '));
   res.status(201).json({ created: created.length, media: created.map(({ image: _i, subtitle: _s, ...m }) => m), jobs, errors });
 }));
@@ -630,6 +650,8 @@ r.get('/admin/requests', asyncHandler(async (req, res) => {
 r.put('/admin/requests/:id', asyncHandler(async (req, res) => {
   const { status, admin_note } = req.body || {};
   if (status && !['pending', 'approved', 'done', 'rejected'].includes(status)) throw new HttpError(400, 'Estado inválido');
+  const [[old]] = await pool.query('SELECT title, status, admin_note FROM requests WHERE id = ?', [req.params.id]);
+  res.locals.audit = { entityName: old?.title, before: old ? { status: old.status, admin_note: old.admin_note } : null, after: { status: status || old?.status, admin_note: admin_note ?? old?.admin_note } };
   await pool.query(
     'UPDATE requests SET status = COALESCE(?, status), admin_note = COALESCE(?, admin_note) WHERE id = ?',
     [status || null, admin_note ?? null, req.params.id]
@@ -656,7 +678,10 @@ r.put('/admin/settings', asyncHandler(async (req, res) => {
     }
     body.disks = d;
   }
-  res.json(await saveSettings(body));
+  const before = publicSettings();
+  const after = await saveSettings(body);
+  res.locals.audit = { before, after };
+  res.json(after);
 }));
 
 // testa uma ligação ao uTorrent antes de gravar
@@ -737,7 +762,7 @@ r.get('/admin/discover/search', asyncHandler(async (req, res) => {
   try { hashes = new Set((await ut().getTorrents()).map((t) => t.hash)); } catch { /* uTorrent offline */ }
 
   const results = await mapLimit(titles, 4, async (t) => {
-    const found = await torrentsForTitle({ imdbid: t.imdbid, title: t.title, year: t.year, type: t.type, season, episode });
+    const found = await torrentsForTitle({ imdbid: t.imdbid, title: t.title, year: t.year, type: t.type, season, episode }, { fresh: req.query.fresh === '1' });
     return {
       ...t,
       ...(found.meta || {}),
@@ -748,6 +773,7 @@ r.get('/admin/discover/search', asyncHandler(async (req, res) => {
       errors: [...new Set(found.errors)],
     };
   });
+  res.locals.audit = { summary: `"${q}"${type ? ` (${type})` : ''}${season ? ` T${season}` : ''}${episode ? `E${episode}` : ''} → ${results.length} título(s), ${results.reduce((a, x) => a + x.torrents.length, 0)} torrent(s)` };
   res.json({ results, sources: { yts: ytsConfigured(), torznab: torznabConfigured() } });
 }));
 
@@ -770,6 +796,7 @@ r.post('/admin/requests', asyncHandler(async (req, res) => {
 // verifica se já há torrents para os pedidos (pendentes/aprovados, ou os ids indicados)
 r.post('/admin/requests/check', asyncHandler(async (req, res) => {
   const ids = Array.isArray(req.body?.ids) ? req.body.ids.slice(0, 50) : null;
+  const fresh = !!req.body?.fresh; // botão "Verificar torrents" → ignora a cache
   const [rows] = ids?.length
     ? await pool.query('SELECT * FROM requests WHERE id IN (?)', [ids])
     : await pool.query("SELECT * FROM requests WHERE status IN ('pending','approved') ORDER BY created_at DESC LIMIT 50");
@@ -777,8 +804,10 @@ r.post('/admin/requests/check', asyncHandler(async (req, res) => {
   try { hashes = new Set((await ut().getTorrents()).map((t) => t.hash)); } catch { /* offline */ }
   const out = {};
   await mapLimit(rows, 4, async (rq) => {
-    const found = await torrentsForTitle({ imdbid: rq.imdbid, title: rq.title, year: rq.year, type: rq.type });
+    const found = await torrentsForTitle({ imdbid: rq.imdbid, title: rq.title, year: rq.year, type: rq.type }, { fresh });
     out[rq.id] = {
+      cached: !!found.cached,
+      checkedAt: found.cachedAt || new Date().toISOString(),
       count: found.torrents.length,
       torrents: found.torrents.slice(0, 10).map((x) => ({ ...x, inClient: !!(x.hash && hashes.has(x.hash)) })),
       meta: found.meta,
@@ -798,6 +827,7 @@ r.post('/admin/discover/download', asyncHandler(async (req, res) => {
   if (!link) throw new HttpError(400, 'Sem magnet/URL');
   const added = await ut().addUrl(link);
   const hash = added.hash;
+  res.locals.audit = { entityId: hash, entityName: meta?.title || null, summary: `${meta?.type || ''} ${meta?.imdbid || ''}${requestId ? ' · a partir de um pedido' : ''}` };
   if (hash && meta) {
     await pool.query(
       `REPLACE INTO torrent_meta (hash, type, imdbid, title, year, imdbrating, poster, genre, plot, season)
@@ -855,6 +885,7 @@ r.put('/admin/disks/torrent', asyncHandler(async (req, res) => {
   const { dir = '', clientDir = '', applyToClient = false } = req.body || {};
   const d = String(dir).trim();
   if (d && !d.startsWith('/')) throw new HttpError(400, 'A pasta dos torrents tem de ser um caminho absoluto (ex.: /media/jupiter/torrents)');
+  res.locals.audit = { before: { torrent_dir: S.torrentDir, torrent_dir_client: S.torrentDirClient }, after: { torrent_dir: d, torrent_dir_client: String(clientDir).trim(), applyToClient } };
   await saveSettings({ torrent_dir: d, torrent_dir_client: String(clientDir).trim() });
   let client = null;
   if (applyToClient) {
@@ -900,6 +931,55 @@ r.post('/admin/legacy/import', asyncHandler(async (req, res) => {
   res.status(202).json(legacyImport({ ...legacyBody(b), overwrite: !!b.overwrite, onlyWithFile: !!b.onlyWithFile }));
 }));
 r.get('/admin/legacy/status', (req, res) => res.json(legacyStatus()));
+
+
+/* ---------------- Logs, auditoria e diagnóstico ---------------- */
+
+// contagem leve de pedidos pendentes (para o menu, sem ir às APIs de torrents)
+r.get('/admin/requests/count', asyncHandler(async (req, res) => {
+  const [[{ n }]] = await pool.query("SELECT COUNT(*) AS n FROM requests WHERE status = 'pending'");
+  res.json({ pending: Number(n) });
+}));
+
+r.get('/admin/logs', asyncHandler(async (req, res) => res.json(await queryLogs(req.query))));
+r.get('/admin/logs/stats', asyncHandler(async (req, res) => res.json(await logStats(Number(req.query.hours) || 24))));
+r.get('/admin/logs/:id', asyncHandler(async (req, res) => {
+  const l = await getLog(req.params.id);
+  if (!l) throw new HttpError(404, 'Log não encontrado');
+  res.json(l);
+}));
+r.delete('/admin/logs', asyncHandler(async (req, res) => { await clearLogs(); res.json({ ok: true }); }));
+
+r.get('/admin/audit', asyncHandler(async (req, res) => res.json(await queryAudit(req.query))));
+r.get('/admin/audit/facets', asyncHandler(async (req, res) => res.json(await auditFacets())));
+
+// testa DNS + HTTP para cada serviço externo configurado
+r.post('/admin/diagnostics/network', asyncHandler(async (req, res) => {
+  const targets = [];
+  const add = (name, url) => { if (url) targets.push({ name, url }); };
+  add('IMDb', (S.imdbSuggestUrl || '').replace('{search}', 'matrix'));
+  add('API de filmes (YTS)', S.ytsApiUrl ? `${S.ytsApiUrl.split('?')[0].replace(/\/+$/, '')}${/list_movies/.test(S.ytsApiUrl) ? '' : '/v2/list_movies.json'}?limit=1` : null);
+  add('Torznab', S.torznabUrl ? `${S.torznabUrl.replace(/\/+$/, '').replace(/\/api$/, '')}/api?t=caps${S.torznabApiKey ? `&apikey=${encodeURIComponent(S.torznabApiKey)}` : ''}` : null);
+  add('OpenSubtitles', (S.openSubsUrl || '').replace('{imdbid}', '133093').replace('{imdbid_tt}', 'tt0133093'));
+  add('uTorrent', `${S.utorrent.ssl ? 'https' : 'http'}://${S.utorrent.host}:${S.utorrent.port}/gui/token.html`);
+  if (S.omdbKey) add('OMDb', 'https://www.omdbapi.com/');
+  const results = await mapLimit(targets, 4, async (t) => {
+    let host = '';
+    try { host = new URL(t.url).hostname; } catch { return { ...t, error: 'URL inválido' }; }
+    const dnsRes = /^[\d.]+$/.test(host) ? { host, system: { ok: true, address: [host] }, fallback: null } : await diagnoseHost(host);
+    const t0 = Date.now();
+    let http;
+    try {
+      const r2 = await axios.get(t.url, { timeout: 10000, validateStatus: () => true, responseType: 'text', headers: { 'User-Agent': S.openSubsUserAgent || 'Mozilla/5.0', 'X-User-Agent': S.openSubsUserAgent || 'TemporaryUserAgent' }, auth: t.name === 'uTorrent' ? { username: S.utorrent.user, password: S.utorrent.pass } : undefined });
+      http = { ok: r2.status < 400, status: r2.status, ms: Date.now() - t0, bytes: String(r2.data || '').length, contentType: r2.headers['content-type'] || null };
+    } catch (e) {
+      http = { ok: false, error: e.code || e.message, message: e.message, ms: Date.now() - t0 };
+    }
+    return { name: t.name, url: t.url.replace(/(apikey=)[^&]+/i, '$1•••'), host, dns: dnsRes, http };
+  });
+  res.locals.audit = { summary: results.map((x) => `${x.name}: ${x.http?.ok ? 'ok' : x.http?.error || x.http?.status || x.error}`).join(' · ') };
+  res.json({ fallbackServers, results, proxy: process.env.HTTPS_PROXY || process.env.HTTP_PROXY ? true : false });
+}));
 
 async function locateTorrentFile(t, file) {
   const base = mapTorrentPath(t.path);

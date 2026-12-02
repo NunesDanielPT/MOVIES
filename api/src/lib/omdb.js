@@ -2,7 +2,9 @@ import axios from 'axios';
 import { S } from '../settings.js';
 import { HttpError } from './util.js';
 
-const http = axios.create({ baseURL: 'https://www.omdbapi.com/', timeout: 10000 });
+import { instrumentAxios } from './httplog.js';
+
+const http = instrumentAxios(axios.create({ baseURL: 'https://www.omdbapi.com/', timeout: 10000 }), 'omdb');
 
 function key() {
   if (!S.omdbKey) throw new HttpError(503, 'OMDB_API_KEY não configurada (obtém uma grátis em omdbapi.com)');

@@ -48,6 +48,9 @@ services:
       DB_PASS: "MUDA-password-db"                   # ⚠️ igual a MYSQL_PASSWORD
       DB_NAME: movies
       SITE_NAME: "MOVIES"
+      # Logs (Admin → Logs): dias a guardar e DNS usados se o do sistema falhar (EAI_AGAIN)
+      LOG_RETENTION_DAYS: "7"
+      DNS_SERVERS: "1.1.1.1,8.8.8.8"
 
       # uTorrent (WebUI) — também editável depois em Admin → Definições
       UTORRENT_HOST: "host.docker.internal"         # ⚠️ IP da máquina do uTorrent (host.docker.internal = este servidor)

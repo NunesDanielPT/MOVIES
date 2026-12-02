@@ -209,7 +209,21 @@ const sizeText = (b) => {
  *   séries → Torznab (t=tvsearch&imdbid=…, com temporada/episódio opcionais; recua para o título)
  * Devolve { torrents: [...normalizados, por seeds], meta (dados extra da YTS), errors: [...] }
  */
-export async function torrentsForTitle({ imdbid, title, year, type, season, episode }) {
+const titleCache = new Map(); // chave → { at, value }
+const CACHE_MS = Number(process.env.TORRENT_CACHE_MINUTES || 15) * 60 * 1000;
+
+/** igual a findTorrentsForTitle, mas guarda o resultado 15 min (poupa chamadas às APIs de torrents) */
+export async function torrentsForTitle(args, { fresh = false } = {}) {
+  const key = JSON.stringify([args.imdbid, args.title, args.year, args.type, args.season || null, args.episode || null, S.ytsApiUrl, S.torznabUrl]);
+  const hit = titleCache.get(key);
+  if (!fresh && hit && Date.now() - hit.at < CACHE_MS) return { ...hit.value, cached: true, cachedAt: new Date(hit.at).toISOString() };
+  const value = await findTorrentsForTitle(args);
+  if (!value.errors.length) titleCache.set(key, { at: Date.now(), value });
+  if (titleCache.size > 2000) titleCache.delete(titleCache.keys().next().value);
+  return value;
+}
+
+async function findTorrentsForTitle({ imdbid, title, year, type, season, episode }) {
   const torrents = [];
   const errors = [];
   let meta = null;

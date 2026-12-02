@@ -64,6 +64,7 @@ export default function Discover() {
   async function addRequest(item) {
     try {
       const r = await api('/admin/requests', { method: 'POST', body: { imdbid: item.imdbid, title: item.title, year: item.year, type: item.type, poster: item.poster } });
+      window.dispatchEvent(new Event('movies:requests-changed'));
       update(item.imdbid, { request: { id: r.id, status: 'pending' } });
       toast(r.existing ? 'Já estava nos pedidos' : `${item.title} adicionado aos pedidos`);
     } catch (err) { toast(err.message, 'error'); }

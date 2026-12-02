@@ -1,3 +1,4 @@
+import './lib/netfix.js'; // DNS robusto — tem de ser o primeiro
 import express from 'express';
 import cors from 'cors';
 import { config } from './config.js';
@@ -7,6 +8,7 @@ import path from 'node:path';
 import { loadSettings, onSettingsChange, S } from './settings.js';
 import { ensureAdmin } from './lib/users.js';
 import { startDiskSampler } from './lib/disks.js';
+import { incomingLogger, setLogsReady, setHostSources } from './lib/httplog.js';
 import authRoutes from './routes/auth.js';
 import publicRoutes from './routes/public.js';
 import meRoutes from './routes/me.js';
@@ -22,6 +24,18 @@ app.use(cors({
 }));
 console.log(`[api] CORS: ${config.corsOrigins.join(', ')}`);
 app.use(express.json({ limit: '60mb' })); // imagens/legendas em base64
+app.use(incomingLogger);
+// nomes amigáveis dos hosts nos logs (API de filmes, Torznab, uTorrent)
+setHostSources(() => {
+  const out = {};
+  const add = (url, name) => { try { if (url) out[new URL(url.replace('{imdbid}', 'x').replace('{search}', 'x')).hostname] = name; } catch { /* */ } };
+  add(S.ytsApiUrl, 'yts');
+  add(S.torznabUrl, 'torznab');
+  add(S.openSubsUrl, 'opensubtitles');
+  add(S.imdbSuggestUrl, 'imdb');
+  if (S.utorrent?.host) out[S.utorrent.host] = 'utorrent';
+  return out;
+});
 
 // estado do arranque: a API abre a porta logo e responde com um erro claro enquanto a BD não estiver pronta
 const boot = { ready: false, error: 'A ligar à base de dados…', since: new Date().toISOString(), lastTry: 0, wake: null };
@@ -60,6 +74,7 @@ for (let attempt = 1; ; attempt++) {
     await loadSettings();
     await ensureAdmin();
     boot.ready = true;
+    setLogsReady(true);
     boot.error = null;
     break;
   } catch (err) {

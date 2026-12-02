@@ -16,6 +16,7 @@
 import axios from 'axios';
 import FormData from 'form-data';
 import path from 'node:path';
+import { instrumentAxios } from './httplog.js';
 
 export const STATUS = Object.freeze({
   STARTED: 1,
@@ -61,6 +62,7 @@ export class uTorrent {
       timeout: opts.timeout ?? 10000,
       auth: { username: this.user, password: this.pass },
     });
+    instrumentAxios(this.http, 'utorrent');
 
     this.token = null;
     this.guid = null;

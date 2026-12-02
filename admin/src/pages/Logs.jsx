@@ -1,0 +1,283 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import {
+  ScrollText, ArrowDownLeft, ArrowUpRight, Search, RefreshCw, Trash2, Activity, AlertTriangle, CheckCircle2, Copy, Wifi, Globe, Clock,
+} from 'lucide-react';
+import { api, timeAgo } from '../api.js';
+import { Modal, Segmented, Spinner, Empty, useToast, useConfirm } from '../components/ui.jsx';
+
+const fmtTs = (ts) => {
+  const d = new Date(ts);
+  return { time: d.toLocaleTimeString('pt-PT', { hour12: false }) + '.' + String(d.getMilliseconds()).padStart(3, '0'), date: d.toLocaleDateString('pt-PT') };
+};
+
+export default function Logs() {
+  const toast = useToast();
+  const confirm = useConfirm();
+  const [items, setItems] = useState(null);
+  const [stats, setStats] = useState(null);
+  const [filter, setFilter] = useState({ ok: '', direction: '', source: '', q: '' });
+  const [auto, setAuto] = useState(false);
+  const [more, setMore] = useState(true);
+  const [detail, setDetail] = useState(null);
+  const [diag, setDiag] = useState(null);
+  const [diagLoading, setDiagLoading] = useState(false);
+  const qTimer = useRef();
+
+  const params = useCallback((extra = {}) => {
+    const qs = new URLSearchParams({ limit: '100', ...extra });
+    Object.entries(filter).forEach(([k, v]) => v && qs.set(k, v));
+    return qs;
+  }, [filter]);
+
+  const load = useCallback(async () => {
+    try {
+      const r = await api(`/admin/logs?${params()}`);
+      setItems(r.items);
+      setMore(r.items.length >= 100);
+      api('/admin/logs/stats').then(setStats).catch(() => {});
+    } catch (e) { toast(e.message, 'error'); }
+  }, [params, toast]);
+
+  useEffect(() => {
+    clearTimeout(qTimer.current);
+    qTimer.current = setTimeout(load, filter.q ? 300 : 0);
+  }, [load, filter.q]);
+
+  useEffect(() => {
+    if (!auto) return undefined;
+    const id = setInterval(() => document.visibilityState === 'visible' && load(), 5000);
+    return () => clearInterval(id);
+  }, [auto, load]);
+
+  async function loadMore() {
+    const last = items[items.length - 1];
+    const r = await api(`/admin/logs?${params({ before: last.id })}`);
+    setItems((l) => [...l, ...r.items]);
+    setMore(r.items.length >= 100);
+  }
+
+  async function clear() {
+    if (!(await confirm({ title: 'Limpar todos os logs?', message: 'Os logs dos pedidos são apagados. A auditoria não é afetada.', confirmLabel: 'Limpar', danger: true }))) return;
+    await api('/admin/logs', { method: 'DELETE' });
+    toast('Logs limpos');
+    load();
+  }
+
+  async function runDiag() {
+    setDiagLoading(true);
+    try { setDiag(await api('/admin/diagnostics/network', { method: 'POST' })); } catch (e) { toast(e.message, 'error'); } finally { setDiagLoading(false); }
+  }
+
+  const set = (k) => (v) => setFilter((f) => ({ ...f, [k]: v?.target ? v.target.value : v }));
+  const sources = [...new Set((stats?.bySource || []).map((s) => s.source))];
+
+  return (
+    <div className="page">
+      <div className="page-head">
+        <div>
+          <h1>Logs</h1>
+          <p className="muted">Tudo o que a API recebe e pede a outros serviços (IMDb, API de filmes, Torznab, uTorrent, OpenSubtitles…), com headers, payloads, hosts e erros. Segredos aparecem mascarados.</p>
+        </div>
+        <div className="head-actions">
+          <button className="btn btn-ghost" onClick={runDiag} disabled={diagLoading}>{diagLoading ? <Spinner /> : <Wifi size={16} />}Diagnóstico de rede</button>
+          <button className="btn btn-danger-ghost" onClick={clear}><Trash2 size={15} />Limpar</button>
+        </div>
+      </div>
+
+      {stats && (
+        <div className="stats">
+          <Stat icon={Activity} label="Pedidos (24 h)" value={stats.total} />
+          <Stat icon={AlertTriangle} label="Com erro" value={stats.errors} tone={stats.errors ? 'error' : 'muted'} />
+          <Stat icon={ArrowUpRight} label="Para serviços externos" value={stats.outgoing} tone="info" />
+          <Stat icon={Globe} label="Erros externos" value={stats.outErrors} tone={stats.outErrors ? 'error' : 'muted'} />
+          <Stat icon={Clock} label="Tempo médio" value={`${stats.avgMs} ms`} />
+        </div>
+      )}
+
+      {diag && <DiagCard diag={diag} onClose={() => setDiag(null)} />}
+
+      {stats?.topErrors?.length > 0 && (
+        <div className="card pad top-errors">
+          <div className="section-label">Erros mais frequentes (24 h)</div>
+          {stats.topErrors.map((e, i) => (
+            <button key={i} className="top-error" onClick={() => setFilter((f) => ({ ...f, ok: '0', source: e.source }))}>
+              <span className="pill pill-error"><span className="pill-dot" />{e.code}</span>
+              <span className="tag">{e.source}</span>
+              <span className="grow ellipsis small">{e.message || '—'}</span>
+              <span className="mono small">{e.n}×</span>
+              <span className="small muted">{timeAgo(e.last)}</span>
+            </button>
+          ))}
+        </div>
+      )}
+
+      <div className="toolbar">
+        <Segmented value={filter.ok} onChange={set('ok')} options={[{ value: '', label: 'Todos' }, { value: '0', label: 'Erros' }, { value: '1', label: 'Sucesso' }]} />
+        <Segmented value={filter.direction} onChange={set('direction')} options={[{ value: '', label: 'Entrada e saída' }, { value: 'in', label: 'Recebidos', icon: ArrowDownLeft }, { value: 'out', label: 'Enviados', icon: ArrowUpRight }]} />
+        <select className="input w-sort" value={filter.source} onChange={set('source')}>
+          <option value="">Todas as origens</option>
+          {sources.map((s) => <option key={s} value={s}>{s}</option>)}
+        </select>
+        <div className="search"><Search size={16} /><input placeholder="URL, host, erro, utilizador…" value={filter.q} onChange={set('q')} /></div>
+        <label className="check-inline"><input type="checkbox" checked={auto} onChange={(e) => setAuto(e.target.checked)} /><span>Atualizar a cada 5 s</span></label>
+        <button className="icon-btn" onClick={load} title="Atualizar"><RefreshCw size={16} /></button>
+      </div>
+
+      <div className="card table-card">
+        {!items ? <div className="loading-block"><Spinner size={22} /></div> : items.length === 0 ? (
+          <Empty icon={ScrollText} title="Sem logs">Nada corresponde aos filtros.</Empty>
+        ) : (
+          <table className="table logs-table">
+            <thead>
+              <tr><th className="w-time">Quando</th><th className="w-dir" /><th>Origem</th><th>Pedido</th><th className="w-status-s">Estado</th><th className="w-ms">Duração</th><th>Utilizador</th><th>Erro</th></tr>
+            </thead>
+            <tbody>
+              {items.map((l) => {
+                const t = fmtTs(l.ts);
+                return (
+                  <tr key={l.id} className={l.ok ? '' : 'row-error'} onClick={() => setDetail(l.id)}>
+                    <td className="mono small"><div>{t.time}</div><div className="muted">{t.date}</div></td>
+                    <td>{l.direction === 'out' ? <ArrowUpRight size={16} className="dir-out" title="Enviado" /> : <ArrowDownLeft size={16} className="dir-in" title="Recebido" />}</td>
+                    <td><span className="tag">{l.source}</span></td>
+                    <td className="log-req">
+                      <span className={`method m-${(l.method || '').toLowerCase()}`}>{l.method}</span>
+                      <span className="mono small ellipsis" title={l.url}>{l.direction === 'out' ? `${l.host}${l.port ? `:${l.port}` : ''}` : ''}{l.path}</span>
+                    </td>
+                    <td>{l.status ? <span className={`pill pill-${l.ok ? 'success' : 'error'}`}>{l.status}</span> : <span className="pill pill-error">{l.error_code || 'falhou'}</span>}</td>
+                    <td className="mono small">{l.duration_ms != null ? `${l.duration_ms} ms` : '—'}</td>
+                    <td className="small">{l.username || <span className="muted">—</span>}</td>
+                    <td className="small err ellipsis log-err" title={l.error_message || ''}>{l.error_message || ''}</td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        )}
+      </div>
+      {items && more && <div className="center mt"><button className="btn btn-ghost" onClick={loadMore}>Carregar mais</button></div>}
+
+      {detail && <LogDetail id={detail} onClose={() => setDetail(null)} />}
+    </div>
+  );
+}
+
+function Stat({ icon: Icon, label, value, tone = 'muted' }) {
+  return (
+    <div className={`stat stat-${tone}`}>
+      <div className="stat-icon"><Icon size={17} /></div>
+      <div><div className="stat-value">{value}</div><div className="stat-label">{label}</div></div>
+    </div>
+  );
+}
+
+function DiagCard({ diag, onClose }) {
+  return (
+    <div className="card pad diag">
+      <div className="card-head">
+        <h3><Wifi size={17} />Diagnóstico de rede</h3>
+        <button className="btn btn-sm btn-ghost" onClick={onClose}>Fechar</button>
+      </div>
+      <table className="table">
+        <thead><tr><th>Serviço</th><th>Host</th><th>DNS do sistema</th><th>DNS {diag.fallbackServers.join(' / ')}</th><th>HTTP</th></tr></thead>
+        <tbody>
+          {diag.results.map((r) => (
+            <tr key={r.name}>
+              <td><b>{r.name}</b><div className="mono small muted ellipsis diag-url" title={r.url}>{r.url}</div></td>
+              <td className="mono small">{r.host}</td>
+              <td className="small">{r.dns?.system?.ok ? <span className="ok"><CheckCircle2 size={13} />{r.dns.system.address.join(', ')}</span> : <span className="err"><AlertTriangle size={13} />{r.dns?.system?.error}</span>}</td>
+              <td className="small">{!r.dns?.fallback ? '—' : r.dns.fallback.ok ? <span className="ok"><CheckCircle2 size={13} />{r.dns.fallback.address.join(', ')}</span> : <span className="err"><AlertTriangle size={13} />{r.dns.fallback.error}</span>}</td>
+              <td className="small">{r.http?.ok ? <span className="ok"><CheckCircle2 size={13} />{r.http.status} · {r.http.ms} ms</span> : <span className="err"><AlertTriangle size={13} />{r.http?.status || r.http?.error} · {r.http?.ms} ms</span>}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <p className="small muted mt-s">Se o DNS do sistema falhar mas o DNS {diag.fallbackServers[0]} funcionar, a API já usa o segundo sozinha. Se os dois falharem, o contentor não tem saída para a internet (firewall/rede).</p>
+    </div>
+  );
+}
+
+function LogDetail({ id, onClose }) {
+  const toast = useToast();
+  const [l, setL] = useState(null);
+  const [tab, setTab] = useState('resumo');
+  useEffect(() => { api(`/admin/logs/${id}`).then(setL).catch((e) => { toast(e.message, 'error'); onClose(); }); /* eslint-disable-next-line */ }, [id]);
+
+  const d = l?.details || {};
+  const copy = (text) => navigator.clipboard?.writeText(typeof text === 'string' ? text : JSON.stringify(text, null, 2)).then(() => toast('Copiado', 'info'));
+  const tabs = [
+    { value: 'resumo', label: 'Resumo' },
+    { value: 'request', label: 'Pedido' },
+    { value: 'response', label: 'Resposta' },
+    ...(d.error ? [{ value: 'error', label: 'Erro' }] : []),
+    ...(d.dns ? [{ value: 'dns', label: 'DNS' }] : []),
+    { value: 'json', label: 'JSON' },
+  ];
+
+  return (
+    <Modal open onClose={onClose} size="lg" title={l ? `${l.method} ${l.direction === 'out' ? `${l.host}${l.port ? `:${l.port}` : ''}` : ''}${l.path || ''}` : 'Log'} subtitle={l ? `${new Date(l.ts).toLocaleString('pt-PT')} · ${l.direction === 'out' ? 'enviado pela API' : 'recebido pela API'} · ${l.source}` : ''}>
+      {!l ? <div className="loading-block"><Spinner /></div> : (
+        <>
+          <Segmented value={tab} onChange={setTab} options={tabs} />
+          <div className="mt-s">
+            {tab === 'resumo' && (
+              <div className="kv">
+                <KV k="Estado" v={l.status ? <span className={`pill pill-${l.ok ? 'success' : 'error'}`}>{l.status}</span> : <span className="pill pill-error">sem resposta</span>} />
+                <KV k="Direção" v={l.direction === 'out' ? 'Enviado (API → serviço externo)' : 'Recebido (browser → API)'} />
+                <KV k="Origem" v={l.source} />
+                <KV k="Método" v={l.method} />
+                <KV k="URL" v={<span className="mono break">{l.url}</span>} copy={l.url} onCopy={copy} />
+                <KV k="Host:porta" v={<span className="mono">{l.host}{l.port ? `:${l.port}` : ''}</span>} />
+                <KV k="Duração" v={l.duration_ms != null ? `${l.duration_ms} ms` : '—'} />
+                <KV k="Utilizador" v={l.username || '—'} />
+                <KV k="IP" v={<span className="mono">{l.ip || d.request?.remote || '—'}</span>} />
+                {l.error_code && <KV k="Código de erro" v={<span className="err mono">{l.error_code}</span>} />}
+                {l.error_message && <KV k="Mensagem" v={<span className="err">{l.error_message}</span>} />}
+              </div>
+            )}
+            {tab === 'request' && <Section data={d.request} onCopy={copy} />}
+            {tab === 'response' && (d.response ? <Section data={d.response} onCopy={copy} /> : <p className="muted">Sem resposta (a ligação falhou antes de haver resposta).</p>)}
+            {tab === 'error' && <Section data={d.error} onCopy={copy} />}
+            {tab === 'dns' && <Section data={d.dns} onCopy={copy} />}
+            {tab === 'json' && <Pre value={l} onCopy={copy} />}
+          </div>
+        </>
+      )}
+    </Modal>
+  );
+}
+
+function KV({ k, v, copy, onCopy }) {
+  return (
+    <div className="kv-row">
+      <span className="kv-k">{k}</span>
+      <span className="kv-v">{v}</span>
+      {copy && <button className="icon-btn" onClick={() => onCopy(copy)}><Copy size={13} /></button>}
+    </div>
+  );
+}
+
+function Section({ data, onCopy }) {
+  if (!data) return <p className="muted">Sem dados.</p>;
+  const { headers, body, ...rest } = data;
+  return (
+    <div className="log-section">
+      <div className="kv">
+        {Object.entries(rest).map(([k, v]) => v != null && v !== '' && (
+          <KV key={k} k={k} v={typeof v === 'object' ? <span className="mono small break">{JSON.stringify(v)}</span> : <span className="mono small break">{String(v)}</span>} />
+        ))}
+      </div>
+      {headers && Object.keys(headers).length > 0 && (<><div className="section-label mt-s">Headers</div><Pre value={headers} onCopy={onCopy} /></>)}
+      {body != null && (<><div className="section-label mt-s">Body / payload</div><Pre value={body} onCopy={onCopy} /></>)}
+    </div>
+  );
+}
+
+function Pre({ value, onCopy }) {
+  const text = typeof value === 'string' ? value : JSON.stringify(value, null, 2);
+  return (
+    <div className="pre-wrap">
+      <button className="icon-btn pre-copy" onClick={() => onCopy(text)} title="Copiar"><Copy size={13} /></button>
+      <pre className="pre">{text}</pre>
+    </div>
+  );
+}

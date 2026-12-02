@@ -2,7 +2,7 @@ import { createContext, useContext, useEffect, useState } from 'react';
 import { Navigate, NavLink, Route, Routes } from 'react-router-dom';
 import {
   LayoutDashboard, Download, Clapperboard, Inbox, Users as UsersIcon, Settings as SettingsIcon,
-  LogOut, Play, ArrowDown, ArrowUp, ExternalLink, Search, HardDrive, DatabaseZap,
+  LogOut, Play, ArrowDown, ArrowUp, ExternalLink, Search, HardDrive, DatabaseZap, ScrollText, ShieldCheck,
 } from 'lucide-react';
 import { api, auth, setUnauthorizedHandler, formatSpeed, SITE_URL } from './api.js';
 import Login from './pages/Login.jsx';
@@ -15,6 +15,8 @@ import Settings from './pages/Settings.jsx';
 import Discover from './pages/Discover.jsx';
 import Disks from './pages/Disks.jsx';
 import Migration from './pages/Migration.jsx';
+import Logs from './pages/Logs.jsx';
+import Audit from './pages/Audit.jsx';
 import { Spinner } from './components/ui.jsx';
 
 const SiteCtx = createContext({ siteName: 'MOVIES' });
@@ -54,6 +56,8 @@ export default function App() {
             <Route path="/procurar" element={<Discover />} />
             <Route path="/discos" element={<Disks />} />
             <Route path="/migracao" element={<Migration />} />
+            <Route path="/logs" element={<Logs />} />
+            <Route path="/auditoria" element={<Audit />} />
             <Route path="/biblioteca" element={<Library />} />
             <Route path="/pedidos" element={<Requests />} />
             <Route path="/utilizadores" element={<Users />} />
@@ -71,16 +75,20 @@ function Sidebar({ me, onLogout }) {
   const [summary, setSummary] = useState(null);
   const [pending, setPending] = useState(0);
 
+  // velocidades do uTorrent a cada 10 s; pedidos pendentes só a cada 2 min e por uma contagem leve
+  // (nunca vai às APIs de torrents)
   useEffect(() => {
     let alive = true;
-    const tick = () => {
-      if (document.visibilityState !== 'visible') return;
-      api('/admin/torrents').then((d) => alive && setSummary(d.summary)).catch(() => alive && setSummary(null));
-      api('/admin/requests?status=pending').then((d) => alive && setPending(d.length)).catch(() => {});
-    };
-    tick();
-    const id = setInterval(tick, 5000);
-    return () => { alive = false; clearInterval(id); };
+    const torrents = () => document.visibilityState === 'visible'
+      && api('/admin/torrents').then((d) => alive && setSummary(d.summary)).catch(() => alive && setSummary(null));
+    const requests = () => document.visibilityState === 'visible'
+      && api('/admin/requests/count').then((d) => alive && setPending(d.pending)).catch(() => {});
+    torrents();
+    requests();
+    const a = setInterval(torrents, 10000);
+    const b = setInterval(requests, 120000);
+    window.addEventListener('movies:requests-changed', requests);
+    return () => { alive = false; clearInterval(a); clearInterval(b); window.removeEventListener('movies:requests-changed', requests); };
   }, []);
 
   const active = summary ? (summary.count.downloading || 0) : 0;
@@ -103,6 +111,9 @@ function Sidebar({ me, onLogout }) {
         <NavLink to="/utilizadores"><UsersIcon size={18} />Utilizadores</NavLink>
         <NavLink to="/definicoes"><SettingsIcon size={18} />Definições</NavLink>
         <NavLink to="/migracao"><DatabaseZap size={18} />Migração</NavLink>
+        <div className="nav-sep" />
+        <NavLink to="/logs"><ScrollText size={18} />Logs</NavLink>
+        <NavLink to="/auditoria"><ShieldCheck size={18} />Auditoria</NavLink>
       </nav>
 
       <div className="side-bottom">

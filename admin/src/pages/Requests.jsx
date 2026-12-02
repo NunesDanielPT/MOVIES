@@ -20,12 +20,12 @@ export default function Requests() {
   const [open, setOpen] = useState(null);
 
   // sempre que a página carrega: verifica se já há torrents para os pedidos em aberto
-  const check = useCallback(async (list) => {
+  const check = useCallback(async (list, fresh = false) => {
     const ids = (list || []).filter((r) => r.status === 'pending' || r.status === 'approved').map((r) => r.id);
     if (!ids.length) return;
     setChecking(true);
     try {
-      const r = await api('/admin/requests/check', { method: 'POST', body: { ids } });
+      const r = await api('/admin/requests/check', { method: 'POST', body: { ids, fresh } });
       setChecks((c) => ({ ...c, ...r.results }));
     } catch (e) {
       toast(`Verificação de torrents: ${e.message}`, 'error');
@@ -61,6 +61,7 @@ export default function Requests() {
   async function setStatus(r, status) {
     try {
       await api(`/admin/requests/${r.id}`, { method: 'PUT', body: { status } });
+      window.dispatchEvent(new Event('movies:requests-changed'));
       toast(`"${r.title}" → ${STATUS[status].label.toLowerCase()}`);
       load();
     } catch (e) { toast(e.message, 'error'); }
@@ -83,7 +84,7 @@ export default function Requests() {
       </div>
 
       <div className="toolbar">
-        <button className="btn btn-ghost btn-sm" onClick={() => check(items)} disabled={checking || !items}>{checking ? <Spinner size={14} /> : <RefreshCw size={14} />}Verificar torrents</button>
+        <button className="btn btn-ghost btn-sm" onClick={() => check(items, true)} disabled={checking || !items} title="Ao abrir a página usa resultados com até 15 min; este botão pergunta de novo às APIs">{checking ? <Spinner size={14} /> : <RefreshCw size={14} />}Verificar torrents</button>
         <Segmented
           value={filter}
           onChange={setFilter}
@@ -145,6 +146,7 @@ function TorrentCheck({ r, c, checking, open, onToggle, onDownload }) {
     return (
       <div className="req-check small muted">
         <span className="dot-grey" />Ainda sem torrents{c.errors?.length ? '' : ' nas fontes configuradas'}
+        {c.cached && <span className="muted">· verificado {timeAgo(c.checkedAt)}</span>}
         {c.errors?.length > 0 && <span className="err"><AlertTriangle size={12} />{c.errors.join(' · ')}</span>}
       </div>
     );
@@ -154,6 +156,7 @@ function TorrentCheck({ r, c, checking, open, onToggle, onDownload }) {
       <button className="req-check found small" onClick={onToggle}>
         <span className="dot-green" /><b>{c.count} torrent(s) disponíve{c.count === 1 ? 'l' : 'is'}</b>
         {c.torrents[0]?.quality && <span className="muted">· melhor: {c.torrents[0].quality}, {c.torrents[0].seeds} seeds</span>}
+        {c.cached && <span className="muted">· {timeAgo(c.checkedAt)}</span>}
         {open ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
       </button>
       {open && (

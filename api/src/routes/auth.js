@@ -3,6 +3,7 @@ import { pool } from '../db.js';
 import { S } from '../settings.js';
 import { asyncHandler, HttpError } from '../lib/util.js';
 import { verifyPassword, signToken, requireUser } from '../middleware/auth.js';
+import { writeAudit } from '../lib/audit.js';
 import { findUserByName, createUser, getUser, publicUser, updateUser } from '../lib/users.js';
 
 const r = Router();
@@ -17,9 +18,14 @@ r.post('/auth/login', asyncHandler(async (req, res) => {
   const { username, password, remember = true } = req.body || {};
   const user = await findUserByName(username);
   if (!user || !(await verifyPassword(password, user.password_hash))) {
+    writeAudit({ req, action: 'auth.login_failed', label: 'Tentativa de login falhada', entityType: 'user', entityName: String(username || '').slice(0, 100), ok: false, status: 401 });
     throw new HttpError(401, 'Utilizador ou palavra-passe incorretos');
   }
   if (!user.active) throw new HttpError(403, 'Conta desativada');
+  if (user.role === 'admin') {
+    req.user = { sub: user.id, name: user.display_name || user.username, role: user.role };
+    writeAudit({ req, action: 'auth.login', label: 'Entrou', entityType: 'user', entityId: user.id, entityName: user.username, summary: remember !== false ? 'lembrar sessão' : 'sessão temporária' });
+  }
   await pool.query('UPDATE users SET last_login = NOW() WHERE id = ?', [user.id]);
   res.json({ token: signToken(user, remember !== false), user: publicUser(user) });
 }));
