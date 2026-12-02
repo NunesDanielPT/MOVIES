@@ -15,10 +15,17 @@ export const SITE_URL = RUNTIME.siteUrl || '/';
 export const ADMIN_URL = RUNTIME.adminUrl || '/admin/';
 const KEY = 'movies.admin.token';
 
+// "Lembrar sessão": localStorage (fica depois de fechar o browser) ou sessionStorage (só esta janela)
+const store = (s) => { try { return window[s]; } catch { return null; } };
 export const auth = {
-  get token() { return localStorage.getItem(KEY); },
-  set(token) { localStorage.setItem(KEY, token); },
-  clear() { localStorage.removeItem(KEY); },
+  get token() { return store('localStorage')?.getItem(KEY) || store('sessionStorage')?.getItem(KEY) || null; },
+  get remembered() { return !!store('localStorage')?.getItem(KEY); },
+  set(token, remember = true) {
+    store('localStorage')?.removeItem(KEY);
+    store('sessionStorage')?.removeItem(KEY);
+    store(remember ? 'localStorage' : 'sessionStorage')?.setItem(KEY, token);
+  },
+  clear() { store('localStorage')?.removeItem(KEY); store('sessionStorage')?.removeItem(KEY); },
 };
 
 let onUnauthorized = () => {};

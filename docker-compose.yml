@@ -44,6 +44,11 @@ services:
       # Montada no MESMO caminho → a API vê os ficheiros com o caminho que o uTorrent reporta,
       # e como é o mesmo disco os hardlinks funcionam (sem ocupar espaço a dobrar).
       - ${MEDIA_PATH:-/srv/media}:${MEDIA_PATH:-/srv/media}
+    # DNS público para o contentor conseguir resolver a API de filmes, o IMDb, etc.
+    # (resolve o erro EAI_AGAIN; os nomes dos outros contentores continuam a funcionar)
+    dns:
+      - 1.1.1.1
+      - 8.8.8.8
     extra_hosts:
       - "host.docker.internal:host-gateway"
     networks: [movies]

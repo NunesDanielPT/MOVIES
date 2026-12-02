@@ -44,6 +44,11 @@ services:
       - ${DISK2_PATH}:${DISK2_PATH}
     ports:
       - "${API_PORT:-4000}:4000"
+    # DNS público para o contentor conseguir resolver a API de filmes, o IMDb, etc.
+    # (resolve o erro EAI_AGAIN; os nomes dos outros contentores continuam a funcionar)
+    dns:
+      - 1.1.1.1
+      - 8.8.8.8
     extra_hosts:
       - "host.docker.internal:host-gateway"
     networks: [movies]

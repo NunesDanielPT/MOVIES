@@ -11,13 +11,14 @@ import { listMedia, getMedia, createMedia, updateMedia, deleteMedia, toPublic, l
 import { toVttDataUri } from '../lib/subtitles.js';
 import { imageUrlToDataUri } from '../lib/omdb.js';
 import { searchTitles, getTitle } from '../lib/imdb.js';
-import { ytsSearch, torznabSearch } from '../lib/providers.js';
+import { ytsSearch, torznabSearch, torrentsForTitle, mapLimit, ytsConfigured, torznabConfigured } from '../lib/providers.js';
 import { diskReport, listMounts, torrentDirReport } from '../lib/disks.js';
 import { searchSubtitles, fetchSubtitle, bestSubtitle } from '../lib/opensubs.js';
 import { legacyBrowse, legacyPreview, legacyImport, legacyStatus } from '../lib/legacy.js';
 import { listJobs, startFileJob, startConvertJob } from '../lib/jobs.js';
 import { ut, testUTorrent } from '../lib/client.js';
 import { listUsers, createUser, updateUser, deleteUser, publicUser } from '../lib/users.js';
+import { newId } from '../lib/util.js';
 
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 20 * 1024 * 1024 } });
 
@@ -234,6 +235,65 @@ r.post('/admin/media/:id/refresh-imdb', asyncHandler(async (req, res) => {
   const patch = { imdbid, imdbrating: t.imdbrating, year: t.year, plot: t.plot, genre: t.genre };
   if (t.poster && (req.body?.poster !== false)) patch.image = await imageUrlToDataUri(t.poster);
   res.json(toPublic(await updateMedia(m.id, patch)));
+}));
+
+
+/* ---------------- apagar em lote ---------------- */
+
+async function expandSelection({ ids = [], series = [] }) {
+  const rows = [];
+  if (ids.length) {
+    const [r1] = await pool.query('SELECT id, name, type, season, episode, disk, imdbid, ext, year, file_path FROM media WHERE id IN (?)', [ids.slice(0, 2000)]);
+    rows.push(...r1);
+  }
+  if (series.length) {
+    const [r2] = await pool.query("SELECT id, name, type, season, episode, disk, imdbid, ext, year, file_path FROM media WHERE type = 'series' AND name IN (?) ORDER BY name, season, episode", [series.slice(0, 500)]);
+    rows.push(...r2.filter((r) => !rows.some((x) => x.id === r.id)));
+  }
+  return rows;
+}
+
+// pré-visualização: o que vai ser apagado, com os caminhos e se o ficheiro existe
+r.post('/admin/media/delete-preview', asyncHandler(async (req, res) => {
+  const rows = await expandSelection(req.body || {});
+  const items = await Promise.all(rows.map(async (m) => {
+    const file = resolveMediaFile(m);
+    const st = file ? await fsp.stat(file).catch(() => null) : null;
+    return { id: m.id, name: m.name, type: m.type, season: m.season, episode: m.episode, disk: m.disk, imdbid: m.imdbid, year: m.year, path: file, exists: !!st, size: st?.size || 0 };
+  }));
+  res.json({
+    items,
+    total: items.length,
+    files: items.filter((i) => i.exists).length,
+    bytes: items.reduce((a, i) => a + i.size, 0),
+  });
+}));
+
+// apaga os registos (e, se files=true, os ficheiros de vídeo)
+r.post('/admin/media/delete', asyncHandler(async (req, res) => {
+  const { files = false } = req.body || {};
+  const rows = await expandSelection(req.body || {});
+  if (!rows.length) throw new HttpError(400, 'Nada selecionado');
+  let filesDeleted = 0;
+  const errors = [];
+  for (const m of rows) {
+    if (files) {
+      const f = resolveMediaFile(m);
+      if (f) {
+        try { await fsp.unlink(f); filesDeleted++; } catch (e) { if (e.code !== 'ENOENT') errors.push(`${path.basename(f)}: ${e.message}`); }
+      }
+    }
+    await deleteMedia(m.id);
+    await pool.query('DELETE FROM watch_progress WHERE media_id = ?', [m.id]).catch(() => {});
+    await pool.query('DELETE FROM my_list WHERE item_key = ?', [`m:${m.id}`]).catch(() => {});
+  }
+  // séries que ficaram sem episódios saem também das listas
+  const names = [...new Set(rows.filter((m) => m.type === 'series').map((m) => m.name))];
+  for (const n of names) {
+    const [[{ c }]] = await pool.query("SELECT COUNT(*) AS c FROM media WHERE type = 'series' AND name = ?", [n]);
+    if (!Number(c)) await pool.query('DELETE FROM my_list WHERE item_key = ?', [`s:${n}`]).catch(() => {});
+  }
+  res.json({ deleted: rows.length, filesDeleted, errors });
 }));
 
 /* ---------------- Torrents ---------------- */
@@ -651,12 +711,89 @@ r.get('/admin/discover/torznab', asyncHandler(async (req, res) => {
   res.json(items.map((x) => ({ ...x, inClient: !!(x.hash && hashes.has(x.hash)) })));
 }));
 
+
+/**
+ * Pesquisa unificada: 1) IMDb  2) para cada título, torrents nas fontes certas
+ * GET /admin/discover/search?q=&type=all|movies|series&season=&episode=
+ */
+r.get('/admin/discover/search', asyncHandler(async (req, res) => {
+  const q = String(req.query.q || '').trim();
+  if (!q) throw new HttpError(400, 'Escreve o que procurar');
+  const type = ['movies', 'series'].includes(req.query.type) ? req.query.type : undefined;
+  const season = req.query.season ? Number(req.query.season) : undefined;
+  const episode = req.query.episode ? Number(req.query.episode) : undefined;
+
+  const titles = (await searchTitles(q, { type })).filter((t) => t.type === 'movies' || t.type === 'series').slice(0, 8);
+  const ids = titles.map((t) => t.imdbid);
+  const have = new Set();
+  const reqs = {};
+  if (ids.length) {
+    const [rows] = await pool.query('SELECT DISTINCT imdbid FROM media WHERE imdbid IN (?)', [ids]);
+    rows.forEach((x) => have.add(x.imdbid));
+    const [rq] = await pool.query('SELECT id, imdbid, status FROM requests WHERE imdbid IN (?)', [ids]);
+    rq.forEach((x) => { reqs[x.imdbid] = { id: x.id, status: x.status }; });
+  }
+  let hashes = new Set();
+  try { hashes = new Set((await ut().getTorrents()).map((t) => t.hash)); } catch { /* uTorrent offline */ }
+
+  const results = await mapLimit(titles, 4, async (t) => {
+    const found = await torrentsForTitle({ imdbid: t.imdbid, title: t.title, year: t.year, type: t.type, season, episode });
+    return {
+      ...t,
+      ...(found.meta || {}),
+      poster: t.poster || found.meta?.poster || null,
+      inLibrary: have.has(t.imdbid),
+      request: reqs[t.imdbid] || null,
+      torrents: found.torrents.map((x) => ({ ...x, inClient: !!(x.hash && hashes.has(x.hash)) })),
+      errors: [...new Set(found.errors)],
+    };
+  });
+  res.json({ results, sources: { yts: ytsConfigured(), torznab: torznabConfigured() } });
+}));
+
+// o administrador adiciona um título aos pedidos (ex.: pesquisa sem torrents)
+r.post('/admin/requests', asyncHandler(async (req, res) => {
+  const { imdbid, title, year, type, poster, note } = req.body || {};
+  if (!title) throw new HttpError(400, 'Título em falta');
+  if (imdbid) {
+    const [ex] = await pool.query("SELECT id, status FROM requests WHERE imdbid = ? AND status IN ('pending','approved')", [imdbid]);
+    if (ex.length) return res.json({ id: ex[0].id, existing: true });
+  }
+  const id = newId();
+  await pool.query(
+    'INSERT INTO requests (id, user_id, imdbid, title, year, type, poster, note) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+    [id, req.user.sub, imdbid || null, title, year || null, type === 'series' ? 'series' : 'movies', poster || null, note || 'Adicionado pelo administrador (sem torrents na pesquisa)']
+  );
+  res.status(201).json({ id });
+}));
+
+// verifica se já há torrents para os pedidos (pendentes/aprovados, ou os ids indicados)
+r.post('/admin/requests/check', asyncHandler(async (req, res) => {
+  const ids = Array.isArray(req.body?.ids) ? req.body.ids.slice(0, 50) : null;
+  const [rows] = ids?.length
+    ? await pool.query('SELECT * FROM requests WHERE id IN (?)', [ids])
+    : await pool.query("SELECT * FROM requests WHERE status IN ('pending','approved') ORDER BY created_at DESC LIMIT 50");
+  let hashes = new Set();
+  try { hashes = new Set((await ut().getTorrents()).map((t) => t.hash)); } catch { /* offline */ }
+  const out = {};
+  await mapLimit(rows, 4, async (rq) => {
+    const found = await torrentsForTitle({ imdbid: rq.imdbid, title: rq.title, year: rq.year, type: rq.type });
+    out[rq.id] = {
+      count: found.torrents.length,
+      torrents: found.torrents.slice(0, 10).map((x) => ({ ...x, inClient: !!(x.hash && hashes.has(x.hash)) })),
+      meta: found.meta,
+      errors: [...new Set(found.errors)],
+    };
+  });
+  res.json({ results: out, sources: { yts: ytsConfigured(), torznab: torznabConfigured() } });
+}));
+
 /**
  * envia um resultado para o uTorrent e guarda os metadados para a importação
  * body: { magnet?, url?, label?, meta?: { type, imdbid, title, year, imdbrating, poster, genre, plot, season } }
  */
 r.post('/admin/discover/download', asyncHandler(async (req, res) => {
-  const { magnet, url, label, meta } = req.body || {};
+  const { magnet, url, label, meta, requestId } = req.body || {};
   const link = magnet || url;
   if (!link) throw new HttpError(400, 'Sem magnet/URL');
   const added = await ut().addUrl(link);
@@ -672,6 +809,8 @@ r.post('/admin/discover/download', asyncHandler(async (req, res) => {
   if (hash && label) {
     setTimeout(() => ut().setProperties(hash, { label }).catch(() => {}), 1500);
   }
+  // descarregado a partir de um pedido → passa a "aprovado"
+  if (requestId) await pool.query("UPDATE requests SET status = 'approved' WHERE id = ? AND status = 'pending'", [requestId]);
   res.status(201).json({ ok: true, hash });
 }));
 

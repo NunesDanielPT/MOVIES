@@ -83,7 +83,8 @@ services:
 
       # Opcional (também se configuram em Admin → Definições)
       OMDB_API_KEY: ""
-      YTS_API_URL: ""
+      # API de filmes (formato YTS). A pesquisa usa ?query_term=<imdbid> sozinha.
+      YTS_API_URL: "https://movies-api.accel.li/api/v2/list_movies.json"
       TORZNAB_URL: ""
       TORZNAB_API_KEY: ""
     volumes:
@@ -100,6 +101,11 @@ services:
     #    (ex.: api.dominio.pt → IP:4000). Se usares o mesmo domínio, deixa comentado.
     # ports:
     #   - "4000:4000"
+    # DNS público para o contentor conseguir resolver a API de filmes, o IMDb, etc.
+    # (resolve o erro EAI_AGAIN; os nomes dos outros contentores continuam a funcionar)
+    dns:
+      - 1.1.1.1
+      - 8.8.8.8
     extra_hosts:
       - "host.docker.internal:host-gateway"
     networks: [movies]

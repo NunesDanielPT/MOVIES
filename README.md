@@ -11,22 +11,23 @@ Plataforma de streaming self-hosted **tipo Netflix** para filmes e séries, com 
 ## Funcionalidades
 
 **Site**
-- Login, contas por utilizador (cada um com a sua cor/avatar)
+- Login com **Lembrar sessão**, contas por utilizador (cada um com a sua cor/avatar)
 - Destaque rotativo, filas *Continuar a ver*, *A minha lista*, *Adicionados recentemente*, *Mais vistos* (top 10), *Filmes*, *Séries*, *Melhor avaliados* e filas por género
 - Página de detalhe com sinopse, rating IMDb, géneros; nas séries: temporadas, episódios e progresso de cada um
 - Player com **escolha de legendas** durante a reprodução: a legenda guardada na biblioteca ou qualquer uma do **OpenSubtitles** nas línguas configuradas (a última língua escolhida fica memorizada); retomar onde ficaste, contagem para o **próximo episódio**
 - Pesquisa instantânea, páginas Filmes/Séries com filtros e ordenação
+- No telemóvel: barra de navegação em baixo (Início, Séries, Filmes, Lista, Pedidos)
 - **Pedidos**: o utilizador procura no IMDb e pede um título; vê o estado do pedido
 
 **Admin**
 - **Painel**: contagens, visualizações, downloads em curso, espaço em disco, mais vistos, atividade recente, títulos sem imagem/legenda/IMDb
-- **Procurar**: filmes a partir de uma API em formato YTS (URL configurável) com as várias qualidades e um clique para descarregar; séries através de um indexador **Torznab** (Jackett/Prowlarr) com temporada/episódio, sugestões do IMDb enquanto escreves e cópia do magnet. Os dados do IMDb ficam guardados com o torrent e pré-preenchem a importação
+- **Procurar**: pesquisa no IMDb e, para cada título encontrado, vai buscar os torrents às fontes certas — filmes à API YTS pelo IMDb ID (`?query_term=tt…`) e ao Torznab; séries ao Torznab (Jackett/Prowlarr), com temporada/episódio. Um clique envia para o uTorrent com os dados do IMDb guardados para a importação; sem torrents → **Adicionar aos pedidos**
 - **Torrents**: adicionar magnet/URL (vários de uma vez) ou ficheiros `.torrent` (arrastar e largar), iniciar/pausar/parar/verificar, **Retomar** (resolve o *“Invalid download state, try resuming”*), apagar com ou sem ficheiros, ações em lote, ficheiros de cada torrent, velocidades e ETA ao vivo
 - **Enviar para a biblioteca**: escolhe filme ou série, procura no IMDb (poster, rating, ano, géneros, sinopse; o IMDb ID é obrigatório porque dá o nome ao ficheiro), escolhe o disco e como tratar o ficheiro (hardlink / copiar / mover; não-MP4 é convertido). Em séries deteta `S01E02`/`1x02` e importa a temporada inteira de uma vez, associando as legendas certas
-- **Biblioteca**: editar tudo (nome, ano, rating, hits, data, disco, temporada/episódio…), poster por upload/URL/IMDb, legendas `.srt`/`.vtt`/`.ass` (convertidas para WebVTT em base64), pré-visualizar o vídeo, renomeia o ficheiro no disco quando mudas o nome, apagar com ou sem ficheiro. Séries editáveis em bloco
+- **Biblioteca**: vista em posters ou **tabela** com seleção múltipla e apagar em lote (confirmação com a lista de títulos e os caminhos dos ficheiros que vão ser apagados); editar tudo (nome, ano, rating, hits, data, disco, temporada/episódio…), poster por upload/URL/IMDb, legendas `.srt`/`.vtt`/`.ass` (convertidas para WebVTT em base64), pré-visualizar o vídeo, renomeia o ficheiro no disco quando mudas o nome, apagar com ou sem ficheiro. Séries editáveis em bloco
 - **Discos**: pasta dos **torrents descarregados** (espaço, leitura/escrita, se dá hardlink para cada disco, e botão para aplicar a pasta no uTorrent); espaço usado/livre/total, **leitura e escrita em tempo real** (gráfico dos últimos 2 min), ocupação do disco, quantos filmes/séries há em cada um, e página para **configurar os caminhos** (com teste da pasta e lista das pastas montadas no contentor)
 - **Migração**: importa tudo do sistema antigo em MongoDB (coleção `files`): liga, analisa (quantos filmes/séries, quantos vídeos encontra no disco, exemplos) e importa mantendo o `_id`, posters, legendas e hits
-- **Pedidos**: aprovar, marcar como disponível, recusar
+- **Pedidos**: ao abrir a página verifica se já há torrents para cada pedido (com botão Descarregar, que aprova o pedido); aprovar, marcar como disponível, recusar
 - **Utilizadores**: criar, editar, promover a admin, desativar, apagar
 - **Definições** (guardadas na base de dados, aplicadas na hora): nome do site, login obrigatório, registo aberto, ligação ao uTorrent (com botão *Testar*), URL de pesquisa do IMDb, URL/User-Agent/línguas do OpenSubtitles, API de filmes, indexador Torznab, trackers dos magnets, chave OMDb (opcional), modo de importação, mapeamento de caminhos
 

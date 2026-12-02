@@ -9,6 +9,7 @@ export default function Login({ onLogin }) {
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
+  const [remember, setRemember] = useState(true);
   const [loading, setLoading] = useState(false);
 
   async function submit(e) {
@@ -16,9 +17,9 @@ export default function Login({ onLogin }) {
     setLoading(true);
     setError('');
     try {
-      const { token, user } = await api('/auth/login', { method: 'POST', body: { username, password } });
+      const { token, user } = await api('/auth/login', { method: 'POST', body: { username, password, remember } });
       if (user.role !== 'admin') throw new Error('Esta conta não tem acesso de administrador');
-      auth.set(token);
+      auth.set(token, remember);
       onLogin(user);
     } catch (err) {
       setError(err.message);
@@ -43,6 +44,10 @@ export default function Login({ onLogin }) {
         <label className="field">
           <span className="field-label">Palavra-passe</span>
           <input className="input" type="password" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="current-password" />
+        </label>
+        <label className="check-inline">
+          <input type="checkbox" checked={remember} onChange={(e) => setRemember(e.target.checked)} />
+          <span>Lembrar sessão</span>
         </label>
         {error && <div className="alert alert-error">{error}</div>}
         <button className="btn btn-primary btn-block" disabled={loading || !username || !password}>

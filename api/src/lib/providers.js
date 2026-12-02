@@ -10,6 +10,20 @@ import { HttpError } from './util.js';
 
 const UA = { 'User-Agent': 'Mozilla/5.0 (MOVIES media server)' };
 
+/** mensagem legível para erros de rede (EAI_AGAIN/ENOTFOUND = DNS) */
+export function netError(label, e, url) {
+  let host = '';
+  try { host = new URL(url).host; } catch { /* */ }
+  const code = e.response?.status || e.code || e.message;
+  if (e.code === 'EAI_AGAIN' || e.code === 'ENOTFOUND') {
+    return new HttpError(502, `${label}: o contentor não consegue resolver o endereço "${host}" (DNS, ${e.code}). Confirma o URL e o DNS do contentor movies-api (no stack: dns: [1.1.1.1, 8.8.8.8]).`);
+  }
+  if (e.code === 'ECONNREFUSED' || e.code === 'EHOSTUNREACH' || e.code === 'ETIMEDOUT' || e.code === 'ECONNABORTED') {
+    return new HttpError(502, `${label}: sem ligação a "${host}" (${e.code})`);
+  }
+  return new HttpError(502, `${label} não respondeu (${code})`);
+}
+
 /* ---------------- magnets ---------------- */
 
 export function buildMagnet(hash, name) {
@@ -21,9 +35,12 @@ export function buildMagnet(hash, name) {
 
 /* ---------------- API tipo YTS (filmes) ---------------- */
 
+export const ytsConfigured = () => !!(S.ytsApiUrl || '').trim();
+
 function ytsEndpoint() {
   const raw = (S.ytsApiUrl || '').trim();
   if (!raw) throw new HttpError(400, 'Configura o URL da API de filmes em Definições → Fontes');
+  // aceita "https://…/api/v2/list_movies.json?query_term={imdbid}" — os parâmetros são acrescentados pela API
   if (/list_movies(\.json)?/i.test(raw)) return raw.split('?')[0];
   let base = raw.replace(/\/+$/, '');
   if (!/\/v2$/i.test(base)) base += '/v2';
@@ -48,7 +65,7 @@ export async function ytsSearch(o = {}) {
   try {
     ({ data } = await axios.get(url, { params, timeout: 15000, headers: UA }));
   } catch (e) {
-    throw new HttpError(502, `A API de filmes não respondeu (${e.response?.status || e.code || e.message})`);
+    throw netError('A API de filmes', e, url);
   }
   if (typeof data !== 'object' || data.status !== 'ok') throw new HttpError(502, 'Resposta inesperada da API de filmes (não é formato YTS)');
   const movies = data.data?.movies || [];
@@ -84,6 +101,8 @@ export async function ytsSearch(o = {}) {
 }
 
 /* ---------------- Torznab (séries e pesquisa geral) ---------------- */
+
+export const torznabConfigured = () => !!(S.torznabUrl || '').trim();
 
 function torznabEndpoint() {
   const raw = (S.torznabUrl || '').trim().replace(/\/+$/, '');
@@ -141,10 +160,12 @@ export function parseTorznab(xml) {
 export async function torznabSearch(o) {
   const url = torznabEndpoint();
   const isTv = o.type !== 'movies' && o.type !== 'all';
+  const imdbDigits = o.imdbid ? String(o.imdbid).replace(/^tt/i, '') : undefined;
   const params = {
     apikey: S.torznabApiKey || undefined,
-    t: isTv && (o.season || o.episode) ? 'tvsearch' : 'search',
+    t: o.type === 'movies' && imdbDigits ? 'movie' : isTv && (o.season || o.episode || imdbDigits) ? 'tvsearch' : 'search',
     q: o.q || undefined,
+    imdbid: imdbDigits,
     season: o.season || undefined,
     ep: o.episode || undefined,
     cat: o.type === 'series' ? '5000' : o.type === 'movies' ? '2000' : undefined,
@@ -156,14 +177,81 @@ export async function torznabSearch(o) {
       return parseTorznab(data);
     } catch (e) {
       if (e instanceof HttpError) throw e;
-      throw new HttpError(502, `O indexador Torznab não respondeu (${e.response?.status || e.code || e.message})`);
+      throw netError('O indexador Torznab', e, url);
     }
   };
   let items = await get(params);
+  // pesquisa por imdbid sem resultados (nem todos os indexadores suportam) → tenta só pelo título
+  if (!items.length && imdbDigits && o.q) {
+    items = await get({ ...params, imdbid: undefined });
+  }
   // alguns indexadores não suportam tvsearch → tenta pesquisa normal com "S01E02" no texto
   if (!items.length && params.t === 'tvsearch') {
     const se = `${o.season ? `S${String(o.season).padStart(2, '0')}` : ''}${o.episode ? `E${String(o.episode).padStart(2, '0')}` : ''}`;
-    items = await get({ ...params, t: 'search', season: undefined, ep: undefined, q: `${o.q} ${se}`.trim() });
+    items = await get({ ...params, t: 'search', imdbid: undefined, season: undefined, ep: undefined, q: `${o.q} ${se}`.trim() });
   }
   return items.sort((a, b) => b.seeders - a.seeders);
+}
+
+/* ---------------- torrents para um título do IMDb (escolhe as fontes certas) ---------------- */
+
+const QUALITY_RE = /\b(2160p|4k|1080p|720p|480p|3d)\b/i;
+const sizeText = (b) => {
+  if (!b) return '—';
+  const u = ['B', 'KB', 'MB', 'GB', 'TB']; let i = 0; let n = Number(b);
+  while (n >= 1024 && i < u.length - 1) { n /= 1024; i++; }
+  return `${n.toFixed(i >= 3 ? 2 : 0)} ${u[i]}`;
+};
+
+/**
+ * Procura torrents para um título:
+ *   filmes → API YTS por imdbid (query_term=tt…) + Torznab (t=movie&imdbid=…)
+ *   séries → Torznab (t=tvsearch&imdbid=…, com temporada/episódio opcionais; recua para o título)
+ * Devolve { torrents: [...normalizados, por seeds], meta (dados extra da YTS), errors: [...] }
+ */
+export async function torrentsForTitle({ imdbid, title, year, type, season, episode }) {
+  const torrents = [];
+  const errors = [];
+  let meta = null;
+  const jobs = [];
+
+  if (type !== 'series' && ytsConfigured() && imdbid) {
+    jobs.push(ytsSearch({ q: imdbid, limit: 5 }).then((r) => {
+      const m = r.items.find((x) => x.imdbid === imdbid) || (r.items.length === 1 ? r.items[0] : null);
+      if (!m) return;
+      meta = { imdbrating: m.imdbrating, genre: m.genres.join(', '), plot: m.plot, poster: m.poster, runtime: m.runtime };
+      m.torrents.forEach((t) => torrents.push({
+        source: 'YTS', title: `${m.title} (${m.year})`, quality: t.quality, kind: t.type, codec: t.codec,
+        size: t.sizeBytes, sizeText: t.size, seeds: t.seeds, peers: t.peers, hash: String(t.hash).toUpperCase(), magnet: t.magnet, download: null,
+      }));
+    }).catch((e) => errors.push(e.message)));
+  }
+
+  if (torznabConfigured() && (title || imdbid)) {
+    const q = type === 'series' ? title : [title, year].filter(Boolean).join(' ');
+    jobs.push(torznabSearch({ q, imdbid, type: type === 'series' ? 'series' : 'movies', season, episode }).then((items) => {
+      items.slice(0, 40).forEach((x) => torrents.push({
+        source: x.indexer || 'Torznab', title: x.title, quality: (x.title.match(QUALITY_RE) || [])[1]?.toLowerCase() || null,
+        kind: null, codec: (x.title.match(/\b(x265|hevc|x264|h\.?264|av1)\b/i) || [])[1] || null,
+        size: x.size, sizeText: sizeText(x.size), seeds: x.seeders, peers: x.peers, hash: x.hash, magnet: x.magnet, download: x.download,
+      }));
+    }).catch((e) => errors.push(e.message)));
+  }
+
+  await Promise.all(jobs);
+  // remove duplicados (mesma hash) e ordena por seeds
+  const seen = new Set();
+  const unique = torrents.filter((t) => !t.hash || (!seen.has(t.hash) && seen.add(t.hash)));
+  unique.sort((a, b) => (b.seeds ?? -1) - (a.seeds ?? -1));
+  return { torrents: unique, meta, errors };
+}
+
+/** corre fn sobre a lista com no máximo n em paralelo */
+export async function mapLimit(list, n, fn) {
+  const out = new Array(list.length);
+  let i = 0;
+  await Promise.all(Array.from({ length: Math.min(n, list.length) }, async () => {
+    while (i < list.length) { const k = i++; out[k] = await fn(list[k], k); }
+  }));
+  return out;
 }

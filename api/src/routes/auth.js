@@ -14,22 +14,22 @@ r.get('/config', (req, res) => {
 
 // login (utilizadores e administradores)
 r.post('/auth/login', asyncHandler(async (req, res) => {
-  const { username, password } = req.body || {};
+  const { username, password, remember = true } = req.body || {};
   const user = await findUserByName(username);
   if (!user || !(await verifyPassword(password, user.password_hash))) {
     throw new HttpError(401, 'Utilizador ou palavra-passe incorretos');
   }
   if (!user.active) throw new HttpError(403, 'Conta desativada');
   await pool.query('UPDATE users SET last_login = NOW() WHERE id = ?', [user.id]);
-  res.json({ token: signToken(user), user: publicUser(user) });
+  res.json({ token: signToken(user, remember !== false), user: publicUser(user) });
 }));
 
 // registo (só se "allow_signup" estiver ligado nas definições)
 r.post('/auth/register', asyncHandler(async (req, res) => {
   if (!S.allowSignup) throw new HttpError(403, 'O registo está desativado');
-  const { username, password, display_name } = req.body || {};
+  const { username, password, display_name, remember = true } = req.body || {};
   const user = await createUser({ username, password, display_name, role: 'user' });
-  res.status(201).json({ token: signToken(user), user: publicUser(user) });
+  res.status(201).json({ token: signToken(user, remember !== false), user: publicUser(user) });
 }));
 
 r.get('/auth/me', requireUser, asyncHandler(async (req, res) => {

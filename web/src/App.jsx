@@ -3,6 +3,7 @@ import { Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { api, auth, setUnauthorizedHandler } from './api.js';
 import { StoreProvider, useStore } from './store.jsx';
 import Navbar from './components/Navbar.jsx';
+import MobileNav from './components/MobileNav.jsx';
 import DetailModal from './components/DetailModal.jsx';
 import Login from './pages/Login.jsx';
 import Home from './pages/Home.jsx';
@@ -61,6 +62,7 @@ function Shell({ onLogin }) {
         <Route path="/entrar" element={user ? <Navigate to="/" /> : <Login site={site} onLogin={onLogin} embedded />} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
+      {!watching && <MobileNav />}
       {detail && <DetailModal />}
     </>
   );

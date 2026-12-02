@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Inbox, Check, X, CheckCheck, Trash2, ExternalLink, Library, Clock } from 'lucide-react';
+import { Inbox, Check, X, CheckCheck, Trash2, ExternalLink, Library, Clock, Download, Magnet, Users, AlertTriangle, ChevronDown, ChevronUp, RefreshCw } from 'lucide-react';
 import { api, timeAgo } from '../api.js';
 import { Segmented, Spinner, Empty, useToast, Poster } from '../components/ui.jsx';
 
@@ -15,10 +15,46 @@ export default function Requests() {
   const toast = useToast();
   const [filter, setFilter] = useState('pending');
   const [items, setItems] = useState(null);
+  const [checks, setChecks] = useState({}); // id → resultado da verificação de torrents
+  const [checking, setChecking] = useState(false);
+  const [open, setOpen] = useState(null);
+
+  // sempre que a página carrega: verifica se já há torrents para os pedidos em aberto
+  const check = useCallback(async (list) => {
+    const ids = (list || []).filter((r) => r.status === 'pending' || r.status === 'approved').map((r) => r.id);
+    if (!ids.length) return;
+    setChecking(true);
+    try {
+      const r = await api('/admin/requests/check', { method: 'POST', body: { ids } });
+      setChecks((c) => ({ ...c, ...r.results }));
+    } catch (e) {
+      toast(`Verificação de torrents: ${e.message}`, 'error');
+    } finally {
+      setChecking(false);
+    }
+  }, [toast]);
 
   const load = useCallback(() => {
-    api(`/admin/requests${filter === 'all' ? '' : `?status=${filter}`}`).then(setItems).catch((e) => toast(e.message, 'error'));
-  }, [filter, toast]);
+    api(`/admin/requests${filter === 'all' ? '' : `?status=${filter}`}`)
+      .then((list) => { setItems(list); check(list); })
+      .catch((e) => toast(e.message, 'error'));
+  }, [filter, toast, check]);
+
+  async function download(rq, t) {
+    try {
+      await api('/admin/discover/download', {
+        method: 'POST',
+        body: {
+          magnet: t.magnet || undefined, url: t.magnet ? undefined : t.download,
+          label: rq.type === 'series' ? 'Séries' : 'Filmes', requestId: rq.id,
+          meta: { type: rq.type, imdbid: rq.imdbid, title: rq.title, year: rq.year, poster: rq.poster, ...(checks[rq.id]?.meta || {}) },
+        },
+      });
+      toast(`${rq.title}${t.quality ? ` (${t.quality})` : ''} enviado para o uTorrent — pedido aprovado`);
+      setChecks((c) => ({ ...c, [rq.id]: { ...c[rq.id], torrents: c[rq.id].torrents.map((x) => (x === t ? { ...x, inClient: true } : x)) } }));
+      setItems((l) => l.map((x) => (x.id === rq.id && x.status === 'pending' ? { ...x, status: 'approved' } : x)));
+    } catch (e) { toast(e.message, 'error'); }
+  }
 
   useEffect(() => { setItems(null); load(); }, [load]);
 
@@ -47,6 +83,7 @@ export default function Requests() {
       </div>
 
       <div className="toolbar">
+        <button className="btn btn-ghost btn-sm" onClick={() => check(items)} disabled={checking || !items}>{checking ? <Spinner size={14} /> : <RefreshCw size={14} />}Verificar torrents</button>
         <Segmented
           value={filter}
           onChange={setFilter}
@@ -82,6 +119,9 @@ export default function Requests() {
                     {r.imdbid && <a className="link" href={`https://www.imdb.com/title/${r.imdbid}/`} target="_blank" rel="noreferrer">{r.imdbid} <ExternalLink size={11} /></a>}
                   </div>
                   {r.note && <p className="small request-note">“{r.note}”</p>}
+                  {(r.status === 'pending' || r.status === 'approved') && (
+                    <TorrentCheck r={r} c={checks[r.id]} checking={checking} open={open === r.id} onToggle={() => setOpen(open === r.id ? null : r.id)} onDownload={download} />
+                  )}
                 </div>
                 <div className="row-actions">
                   {r.status === 'pending' && <button className="btn btn-sm btn-ghost" onClick={() => setStatus(r, 'approved')}><Check size={14} />Aprovar</button>}
@@ -93,6 +133,43 @@ export default function Requests() {
               </div>
             );
           })}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function TorrentCheck({ r, c, checking, open, onToggle, onDownload }) {
+  if (!c) return <div className="req-check small muted">{checking ? <><Spinner size={12} />A procurar torrents…</> : null}</div>;
+  if (!c.count) {
+    return (
+      <div className="req-check small muted">
+        <span className="dot-grey" />Ainda sem torrents{c.errors?.length ? '' : ' nas fontes configuradas'}
+        {c.errors?.length > 0 && <span className="err"><AlertTriangle size={12} />{c.errors.join(' · ')}</span>}
+      </div>
+    );
+  }
+  return (
+    <div className="req-check-wrap">
+      <button className="req-check found small" onClick={onToggle}>
+        <span className="dot-green" /><b>{c.count} torrent(s) disponíve{c.count === 1 ? 'l' : 'is'}</b>
+        {c.torrents[0]?.quality && <span className="muted">· melhor: {c.torrents[0].quality}, {c.torrents[0].seeds} seeds</span>}
+        {open ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
+      </button>
+      {open && (
+        <div className="torrent-list">
+          {c.torrents.map((t, i) => (
+            <div key={(t.hash || t.title) + i} className="torrent-row">
+              <span className="tag">{t.source}</span>
+              {t.quality && <span className="q-badge">{t.quality}</span>}
+              <span className="grow ellipsis small" title={t.title}>{t.title}</span>
+              <span className="mono small muted">{t.sizeText}</span>
+              <span className="mono small"><Users size={12} />{t.seeds >= 0 ? t.seeds : '?'}</span>
+              {t.inClient
+                ? <span className="pill pill-success"><Check size={12} />No uTorrent</span>
+                : <button className="btn btn-sm btn-primary" onClick={() => onDownload(r, t)}>{t.magnet ? <Magnet size={13} /> : <Download size={13} />}Descarregar</button>}
+            </div>
+          ))}
         </div>
       )}
     </div>

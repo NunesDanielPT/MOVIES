@@ -6,6 +6,7 @@ export default function Login({ site, onLogin, embedded }) {
   const navigate = useNavigate();
   const [mode, setMode] = useState('login');
   const [f, setF] = useState({ username: '', password: '', display_name: '' });
+  const [remember, setRemember] = useState(true);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
 
@@ -14,8 +15,8 @@ export default function Login({ site, onLogin, embedded }) {
     setLoading(true);
     setError('');
     try {
-      const r = await api(mode === 'login' ? '/auth/login' : '/auth/register', { method: 'POST', body: f });
-      auth.set(r.token);
+      const r = await api(mode === 'login' ? '/auth/login' : '/auth/register', { method: 'POST', body: { ...f, remember } });
+      auth.set(r.token, remember);
       onLogin(r.user);
       if (embedded) navigate('/');
     } catch (err) {
@@ -38,6 +39,10 @@ export default function Login({ site, onLogin, embedded }) {
         <input className="login-input" placeholder="Utilizador" autoComplete="username" value={f.username} onChange={(e) => setF({ ...f, username: e.target.value })} autoFocus />
         <input className="login-input" placeholder="Palavra-passe" type="password" autoComplete={mode === 'login' ? 'current-password' : 'new-password'} value={f.password} onChange={(e) => setF({ ...f, password: e.target.value })} />
         {error && <div className="login-error">{error}</div>}
+        <label className="remember">
+          <input type="checkbox" checked={remember} onChange={(e) => setRemember(e.target.checked)} />
+          <span>Lembrar sessão</span>
+        </label>
         <button className="btn btn-red btn-lg" disabled={loading || !f.username || !f.password}>{loading ? 'A entrar…' : mode === 'login' ? 'Entrar' : 'Criar conta'}</button>
         {site.allowSignup && (
           <p className="login-switch">

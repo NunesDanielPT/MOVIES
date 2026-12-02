@@ -47,6 +47,10 @@ services:
 
       SITE_NAME: "MOVIES"
 
+      # API de filmes (formato YTS) — a pesquisa usa ?query_term=<imdbid> sozinha.
+      # (valor inicial; depois muda-se em Admin → Definições → Fontes de torrents)
+      YTS_API_URL: "https://movies-api.accel.li/api/v2/list_movies.json"
+
       # uTorrent (WebUI) — também editável depois em Admin → Definições
       UTORRENT_HOST: "host.docker.internal"         # ⚠️ IP da máquina do uTorrent
       UTORRENT_PORT: "8080"                         # ⚠️
@@ -88,6 +92,11 @@ services:
     #    (ex.: api.dominio.pt → IP:4000). Se usares o mesmo domínio, deixa comentado.
     # ports:
     #   - "4000:4000"
+    # DNS público para o contentor conseguir resolver a API de filmes, o IMDb, etc.
+    # (resolve o erro EAI_AGAIN; os nomes dos outros contentores continuam a funcionar)
+    dns:
+      - 1.1.1.1
+      - 8.8.8.8
     extra_hosts:
       - "host.docker.internal:host-gateway"
     networks:

@@ -20,11 +20,12 @@ export async function verifyPassword(pass, stored) {
   return expected.length === key.length && crypto.timingSafeEqual(expected, key);
 }
 
-export function signToken(user) {
+/** remember=true → sessão de 30 dias; senão 12 horas (e o browser guarda só até fechar) */
+export function signToken(user, remember = true) {
   return jwt.sign(
     { sub: user.id, role: user.role, name: user.display_name || user.username },
     config.jwtSecret,
-    { expiresIn: '30d' }
+    { expiresIn: remember ? '30d' : '12h' }
   );
 }
 
