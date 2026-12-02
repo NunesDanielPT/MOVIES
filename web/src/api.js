@@ -1,4 +1,15 @@
-const BASE = import.meta.env.VITE_API_URL || '/api';
+// endereço da API: config.js (gerado no contentor a partir de API_URL) → VITE_API_URL → mesmo domínio
+const RUNTIME = (typeof window !== 'undefined' && window.__MOVIES_CONFIG__) || {};
+function apiBase() {
+  const raw = String(RUNTIME.apiUrl || import.meta.env.VITE_API_URL || '').trim().replace(/\/+$/, '');
+  if (!raw) return '/api';
+  return /\/api$/.test(raw) ? raw : `${raw}/api`;
+}
+const BASE = apiBase();
+/** a API está noutro domínio/subdomínio? (o <video> precisa de crossOrigin para as legendas) */
+export const API_IS_CROSS_ORIGIN = /^https?:\/\//.test(BASE) && new URL(BASE).origin !== window.location.origin;
+export const SITE_URL = RUNTIME.siteUrl || '/';
+export const ADMIN_URL = RUNTIME.adminUrl || '/admin/';
 const KEY = 'movies.token';
 
 export const auth = {

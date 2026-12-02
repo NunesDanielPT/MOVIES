@@ -4,7 +4,7 @@ import {
   LayoutDashboard, Download, Clapperboard, Inbox, Users as UsersIcon, Settings as SettingsIcon,
   LogOut, Play, ArrowDown, ArrowUp, ExternalLink, Search, HardDrive,
 } from 'lucide-react';
-import { api, auth, setUnauthorizedHandler, formatSpeed } from './api.js';
+import { api, auth, setUnauthorizedHandler, formatSpeed, SITE_URL } from './api.js';
 import Login from './pages/Login.jsx';
 import Dashboard from './pages/Dashboard.jsx';
 import Torrents from './pages/Torrents.jsx';
@@ -108,7 +108,7 @@ function Sidebar({ me, onLogout }) {
           <div className="speed-box-row"><ArrowDown size={13} /><span className="mono">{summary ? formatSpeed(summary.downloadSpeed) : '—'}</span></div>
           <div className="speed-box-row"><ArrowUp size={13} /><span className="mono">{summary ? formatSpeed(summary.uploadSpeed) : '—'}</span></div>
         </div>
-        <a className="side-link" href="/" target="_blank" rel="noreferrer"><ExternalLink size={15} />Abrir o site</a>
+        <a className="side-link" href={SITE_URL} target="_blank" rel="noreferrer"><ExternalLink size={15} />Abrir o site</a>
         <div className="me">
           <div className="avatar" style={{ background: me.color }}>{(me.display_name || me.username).slice(0, 1).toUpperCase()}</div>
           <div className="me-text">

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Save, Trash2, Upload, RefreshCw, Captions, X, FileVideo, CheckCircle2, AlertTriangle, Play, Link2, Search } from 'lucide-react';
-import { api, imageUrl, streamUrl, subtitleUrl } from '../api.js';
+import { api, imageUrl, streamUrl, subtitleUrl, API_IS_CROSS_ORIGIN } from '../api.js';
 import { Modal, Field, Spinner, useToast, Poster } from '../components/ui.jsx';
 import DeleteModal from '../components/DeleteModal.jsx';
 import ImdbPicker from '../components/ImdbPicker.jsx';
@@ -225,7 +225,7 @@ export default function MediaEditor({ id, defaultType = 'movies', onClose, onSav
               </div>
             )}
             {preview && (
-              <video className="preview-video" src={streamUrl(id)} controls autoPlay crossOrigin="anonymous">
+              <video className="preview-video" src={streamUrl(id)} controls autoPlay crossOrigin={API_IS_CROSS_ORIGIN ? 'anonymous' : undefined}>
                 {m?.subtitle && <track kind="subtitles" src={subtitleUrl(id)} srcLang="pt" label="Português" default />}
               </video>
             )}

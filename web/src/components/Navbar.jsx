@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom';
 import { Search, X, ChevronDown, LogOut, Shield, Inbox, LogIn } from 'lucide-react';
 import { useStore } from '../store.jsx';
+import { ADMIN_URL } from '../api.js';
 
 export default function Navbar() {
   const { site, user, onLogout } = useStore();
@@ -73,7 +74,7 @@ export default function Navbar() {
                   <div><b>{user.display_name}</b><div className="muted small">@{user.username}</div></div>
                 </div>
                 <Link to="/pedidos" onClick={() => setMenu(false)}><Inbox size={16} />Pedir um título</Link>
-                {user.role === 'admin' && <a href="/admin/"><Shield size={16} />Administração</a>}
+                {user.role === 'admin' && <a href={ADMIN_URL}><Shield size={16} />Administração</a>}
                 <button onClick={onLogout}><LogOut size={16} />Terminar sessão</button>
               </div>
             )}

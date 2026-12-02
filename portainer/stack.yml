@@ -35,6 +35,9 @@ services:
     environment:
       PORT: 4000
       TZ: Europe/Lisbon
+      # ⚠️ Domínios que podem usar a API (se a API estiver num subdomínio diferente do site).
+      #    "*" = qualquer um. Ex.: "https://filmes.dominio.pt,https://admin.dominio.pt"
+      CORS_ORIGINS: "*"
       JWT_SECRET: "MUDA-string-longa-aleatoria-32-caracteres-ou-mais"   # ⚠️ gera com: openssl rand -hex 32
       ADMIN_USER: "admin"                           # ⚠️ login do painel /admin (só no primeiro arranque)
       ADMIN_PASS: "MUDA-password-admin"             # ⚠️
@@ -81,6 +84,10 @@ services:
       # ─────────────────────────────────────────────────────────────
       - /media/earth:/media/earth          # ⚠️ disco "earth"
       - /media/jupiter:/media/jupiter      # ⚠️ disco "jupiter" (apaga se não tiveres)
+    # ⚠️ Só se a API tiver subdomínio próprio: expõe a porta para o teu reverse proxy
+    #    (ex.: api.dominio.pt → IP:4000). Se usares o mesmo domínio, deixa comentado.
+    # ports:
+    #   - "4000:4000"
     extra_hosts:
       - "host.docker.internal:host-gateway"
     networks: [movies]
@@ -90,6 +97,18 @@ services:
     container_name: movies-web
     restart: unless-stopped
     depends_on: [movies-api]
+    environment:
+      # ─────────────────────────────────────────────────────────────
+      # ⚠️⚠️⚠️  SUBDOMÍNIOS  ⚠️⚠️⚠️
+      # API_URL: onde o site e o admin vão buscar a API.
+      #   vazio            → mesmo domínio (o nginx deste contentor reencaminha /api)
+      #   https://api.dominio.pt → API noutro subdomínio (o /api é acrescentado sozinho)
+      # SITE_URL / ADMIN_URL: links entre o site e o admin (vazio = mesmo domínio)
+      # Muda-se aqui e faz "Update the stack" — não é preciso reconstruir nada.
+      # ─────────────────────────────────────────────────────────────
+      API_URL: ""                          # ⚠️ ex.: https://api.dominio.pt
+      SITE_URL: ""                         # ⚠️ ex.: https://filmes.dominio.pt
+      ADMIN_URL: ""                        # ⚠️ ex.: https://admin.dominio.pt/admin/
     ports:
       - "8095:80"                          # ⚠️ porta do site: http://IP:8095  e admin: http://IP:8095/admin
     networks: [movies]

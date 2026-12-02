@@ -58,6 +58,22 @@ Se o MySQL está instalado no próprio servidor (fora do Docker), confirma em `/
 
 **Séries:** cada episódio é uma linha com `type = 'series'`, o mesmo `name`/`imdbid` da série e as colunas novas `season`/`episode` preenchidas.
 
+## 3c. Subdomínios diferentes (site, admin e API)
+
+Por defeito tudo funciona num só endereço (`http://IP:8095`, `/admin`, `/api`). Para usar subdomínios, no teu reverse proxy (Nginx Proxy Manager, Traefik, Cloudflare Tunnel…):
+
+| Subdomínio | Aponta para |
+|---|---|
+| `filmes.dominio.pt` | `IP:8095` (contentor `movies-web`) |
+| `admin.dominio.pt` | `IP:8095` (abre em `/admin/`) |
+| `api.dominio.pt` | `IP:4000` (descomenta `ports: "4000:4000"` no `movies-api`) |
+
+E no stack:
+- `movies-web` → `API_URL: "https://api.dominio.pt"`, `SITE_URL: "https://filmes.dominio.pt"`, `ADMIN_URL: "https://admin.dominio.pt/admin/"`
+- `movies-api` → `CORS_ORIGINS: "https://filmes.dominio.pt,https://admin.dominio.pt"`
+
+Depois **Update the stack**. O `API_URL` é lido quando o contentor arranca (gera `/config.js`), por isso não é preciso reconstruir imagens. Vídeo, imagens e legendas funcionam entre subdomínios.
+
 ## 4. Entrar
 
 - Site: `http://IP-DO-SERVIDOR:8095`

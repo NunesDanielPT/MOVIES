@@ -32,6 +32,7 @@ services:
     environment:
       PORT: 4000
       TZ: ${TZ:-Europe/Lisbon}
+      CORS_ORIGINS: ${CORS_ORIGINS:-*}
       JWT_SECRET: ${JWT_SECRET:-muda-isto-para-uma-string-longa-e-aleatoria}
       ADMIN_USER: ${ADMIN_USER:-admin}
       ADMIN_PASS: ${ADMIN_PASS:-admin}
@@ -68,6 +69,10 @@ services:
     container_name: movies-web
     restart: unless-stopped
     depends_on: [movies-api]
+    environment:
+      API_URL: ${API_URL:-}        # vazio = mesmo domínio; ex.: https://api.dominio.pt
+      SITE_URL: ${SITE_URL:-}
+      ADMIN_URL: ${ADMIN_URL:-}
     ports:
       - "${WEB_PORT:-8095}:80"
     networks: [movies]

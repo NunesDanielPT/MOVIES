@@ -195,6 +195,9 @@ D:\Torrents=>/mnt/torrents
 ### Formatos de vídeo
 O player usa o `<video>` do browser: **MP4 (H.264 + AAC)** funciona em todo o lado. `.mkv` funciona no Chrome/Edge na maioria dos casos; `.avi` não. Se um ficheiro não tocar, converte-o para MP4.
 
+### API noutro subdomínio
+O endereço da API é configurável no contentor `movies-web` com `API_URL` (ex.: `https://api.dominio.pt`), sem reconstruir imagens — ver [`portainer/README.md`](portainer/README.md#3c-subdomínios-diferentes-site-admin-e-api). Na API, `CORS_ORIGINS` limita que domínios a podem usar.
+
 ### Acesso de fora de casa
 Põe o `movies-web` atrás de um reverse proxy com HTTPS (Nginx Proxy Manager, Traefik, Caddy, Cloudflare Tunnel…) apontado para a porta `WEB_PORT`.
 

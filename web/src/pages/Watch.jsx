@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { ArrowLeft, SkipForward, AlertTriangle, Captions, Check } from 'lucide-react';
-import { api, streamUrl, subtitleUrl, onlineSubtitleUrl } from '../api.js';
+import { api, streamUrl, subtitleUrl, onlineSubtitleUrl, API_IS_CROSS_ORIGIN } from '../api.js';
 import { useStore } from '../store.jsx';
 
 export default function Watch() {
@@ -163,6 +163,7 @@ export default function Watch() {
           src={streamUrl(id)}
           controls
           autoPlay
+          crossOrigin={API_IS_CROSS_ORIGIN ? 'anonymous' : undefined}
           playsInline
           onTimeUpdate={onTime}
           onPause={() => save(true)}
