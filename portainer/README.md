@@ -97,6 +97,7 @@ No admin: **Definições** → *Testar ligação* ao uTorrent; **Discos** → co
 | `movies-api` reinicia em loop | Vê o log: normalmente `DB_HOST`/`DB_USER`/`DB_PASS` errados |
 | Disco vermelho em **Discos** | A pasta está em `DISKS` mas falta a linha em `volumes` (ou o caminho está errado) |
 | `movies-api` para com *A tabela … não existe* | `MEDIA_TABLE` errado — põe o nome exato da tabela |
+| `PUBLIC_KEY_RETRIEVAL_NOT_ALLOWED` / `caching_sha2_password` | Atualiza a imagem (passa a TLS sozinha) ou põe `DB_SSL: "true"`. Se o MySQL não tiver TLS: `DB_SSL: "false"` + `DB_ALLOW_PUBLIC_KEY_RETRIEVAL: "true"` |
 | `Access denied … to database` | Falta o `GRANT ALL ON movies.* TO 'user'@'%'` |
 | `ECONNREFUSED` / `Access denied` no log do `movies-api` | `DB_HOST`/utilizador/password, `bind-address` do MySQL ou o utilizador não aceita ligações de `%` |
 | uTorrent desligado | `UTORRENT_HOST`: usa o IP da máquina; confirma que a WebUI está ligada |

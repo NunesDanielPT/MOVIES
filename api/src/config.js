@@ -20,6 +20,14 @@ export const config = {
     password: process.env.DB_PASS || 'movies',
     database: process.env.DB_NAME || 'movies',
   },
+  // ligação ao MySQL:
+  //   DB_SSL=true    → TLS sem verificar o certificado (MySQL 8 traz certificados próprios por defeito)
+  //   DB_SSL=verify  → TLS com verificação do certificado
+  //   DB_SSL=false   → nunca TLS
+  //   (vazio)        → sem TLS; passa sozinho a TLS se o MySQL exigir (caching_sha2_password)
+  dbSsl: (process.env.DB_SSL || '').trim().toLowerCase(),
+  // alternativa a TLS: deixa o mysql2 pedir a chave pública ao servidor (só em redes de confiança)
+  dbAllowPublicKeyRetrieval: process.env.DB_ALLOW_PUBLIC_KEY_RETRIEVAL === 'true',
   // nome da tabela de filmes/séries numa base de dados já existente (por defeito "media").
   // Se for outro, a API cria uma VIEW "media" que aponta para ela — os dados ficam na tua tabela.
   mediaTable: (process.env.MEDIA_TABLE || 'media').trim(),

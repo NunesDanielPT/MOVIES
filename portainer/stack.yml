@@ -40,6 +40,10 @@ services:
       DB_PASS: "MUDA-password"                      # ⚠️
       DB_NAME: "movies"                             # ⚠️ criada automaticamente se não existir
       MEDIA_TABLE: "media"                          # deixa assim (ou o nome de uma tabela tua já existente)
+      # MySQL 8 (caching_sha2_password): vazio = passa sozinho a TLS se for preciso.
+      #   "true" = usa sempre TLS · "false" = nunca TLS (aí liga DB_ALLOW_PUBLIC_KEY_RETRIEVAL)
+      DB_SSL: ""
+      DB_ALLOW_PUBLIC_KEY_RETRIEVAL: "false"
 
       SITE_NAME: "MOVIES"
 

@@ -21,6 +21,8 @@ services:
       DB_PASS: ${DB_PASS}
       DB_NAME: ${DB_NAME:-movies}
       MEDIA_TABLE: ${MEDIA_TABLE:-media}
+      DB_SSL: ${DB_SSL:-}
+      DB_ALLOW_PUBLIC_KEY_RETRIEVAL: ${DB_ALLOW_PUBLIC_KEY_RETRIEVAL:-false}
       # valores iniciais — depois muda tudo no painel → Definições
       SITE_NAME: ${SITE_NAME:-MOVIES}
       UTORRENT_HOST: ${UTORRENT_HOST:-host.docker.internal}

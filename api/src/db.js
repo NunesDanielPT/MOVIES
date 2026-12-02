@@ -1,13 +1,45 @@
 import mysql from 'mysql2/promise';
 import { config } from './config.js';
 
-export const pool = mysql.createPool({
-  ...config.db,
-  waitForConnections: true,
-  connectionLimit: 10,
-  timezone: 'Z', // creation_date sai como "2024-10-20T02:29:37.000Z"
-  charset: 'utf8mb4',
-});
+function sslOption(mode) {
+  if (mode === 'true' || mode === '1' || mode === 'on') return { rejectUnauthorized: false };
+  if (mode === 'verify') return { rejectUnauthorized: true };
+  return undefined;
+}
+
+let useSsl = sslOption(config.dbSsl);
+
+function connOptions() {
+  return {
+    ...config.db,
+    ssl: useSsl,
+    allowPublicKeyRetrieval: config.dbAllowPublicKeyRetrieval,
+    charset: 'utf8mb4',
+  };
+}
+
+function makePool() {
+  return mysql.createPool({
+    ...connOptions(),
+    waitForConnections: true,
+    connectionLimit: 10,
+    timezone: 'Z', // creation_date sai como "2024-10-20T02:29:37.000Z"
+  });
+}
+
+// "let" → os outros módulos veem o pool novo se a ligação passar a TLS
+export let pool = makePool();
+
+/** MySQL 8 com caching_sha2_password sem TLS → tenta outra vez com TLS (a não ser que DB_SSL=false) */
+async function upgradeToTlsIfNeeded(err) {
+  if (err?.code !== 'PUBLIC_KEY_RETRIEVAL_NOT_ALLOWED' || useSsl || config.dbSsl === 'false') return false;
+  console.warn('[db] o MySQL exige TLS para este utilizador (caching_sha2_password) — a ligar com TLS');
+  useSsl = { rejectUnauthorized: false };
+  const old = pool;
+  pool = makePool();
+  old.end().catch(() => {});
+  return true;
+}
 
 const TABLES = [
   // tabela principal — campos obrigatórios + extras (season/episode/plot/genre/file_path/torrent_hash)
@@ -175,8 +207,8 @@ async function migrateOnce() {
 
 /** cria a base de dados DB_NAME no teu MySQL se ainda não existir */
 async function ensureDatabase() {
-  const { database, ...conn } = config.db;
-  const c = await mysql.createConnection({ ...conn, charset: 'utf8mb4' });
+  const { database, ...conn } = connOptions();
+  const c = await mysql.createConnection(conn);
   try {
     const [rows] = await c.query('SELECT 1 FROM information_schema.SCHEMATA WHERE SCHEMA_NAME = ?', [database]);
     if (!rows.length) {
@@ -195,6 +227,14 @@ export async function migrate(retries = 30) {
       await migrateOnce();
       return;
     } catch (err) {
+      if (await upgradeToTlsIfNeeded(err)) { i--; continue; }
+      if (err?.code === 'PUBLIC_KEY_RETRIEVAL_NOT_ALLOWED') {
+        err.message = 'O MySQL exige TLS ou chave pública para este utilizador (caching_sha2_password). Põe DB_SSL=true, ou DB_ALLOW_PUBLIC_KEY_RETRIEVAL=true se a ligação for numa rede de confiança.';
+        err.noRetry = true;
+      }
+      if (err?.code === 'HANDSHAKE_NO_SSL_SUPPORT' || /does not support secure connection/i.test(err?.message || '')) {
+        err.message = 'O MySQL não aceita TLS. Põe DB_SSL=false e DB_ALLOW_PUBLIC_KEY_RETRIEVAL=true, ou muda o utilizador para mysql_native_password.';
+      }
       if (err.noRetry || i === retries || ['ER_ACCESS_DENIED_ERROR', 'ER_DBACCESS_DENIED_ERROR', 'ER_TABLEACCESS_DENIED_ERROR', 'ER_SPECIFIC_ACCESS_DENIED_ERROR'].includes(err.code)) {
         if (err.code === 'ER_DBACCESS_DENIED_ERROR') {
           err.message += ` — dá acesso ao utilizador: GRANT ALL ON \`${config.db.database}\`.* TO '${config.db.user}'@'%'; (a base de dados é criada sozinha)`;
