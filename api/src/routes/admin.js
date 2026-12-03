@@ -13,7 +13,7 @@ import { listMedia, getMedia, createMedia, updateMedia, deleteMedia, toPublic, l
 import { toVttDataUri } from '../lib/subtitles.js';
 import { imageUrlToDataUri } from '../lib/omdb.js';
 import { searchTitles, getTitle, imdbSuggest } from '../lib/imdb.js';
-import { ytsSearch, torznabSearch, torrentsForTitle, mapLimit, ytsConfigured, torznabConfigured } from '../lib/providers.js';
+import { ytsSearch, torznabSearch, torrentsForTitle, mapLimit, ytsConfigured, torznabConfigured, torznabKey, jackettAutoKey } from '../lib/providers.js';
 import { diskReport, listMounts, torrentDirReport } from '../lib/disks.js';
 import { searchSubtitles, fetchSubtitle, bestSubtitle } from '../lib/opensubs.js';
 import { detectHardware, pickBackend, OPTIONS as FFMPEG_OPTIONS } from '../lib/ffmpeg.js';
@@ -737,7 +737,7 @@ r.delete('/admin/requests/:id', asyncHandler(async (req, res) => {
 
 /* ---------------- Definições ---------------- */
 
-r.get('/admin/settings', (req, res) => res.json(publicSettings()));
+r.get('/admin/settings', (req, res) => res.json({ ...publicSettings(), _jackett_auto_key: !!jackettAutoKey() }));
 
 r.put('/admin/settings', asyncHandler(async (req, res) => {
   const body = { ...(req.body || {}) };
@@ -1186,7 +1186,7 @@ r.post('/admin/diagnostics/network', asyncHandler(async (req, res) => {
   const add = (name, url) => { if (url) targets.push({ name, url }); };
   add('IMDb', (S.imdbSuggestUrl || '').replace('{search}', 'matrix'));
   add('API de filmes (YTS)', S.ytsApiUrl ? `${S.ytsApiUrl.split('?')[0].replace(/\/+$/, '')}${/list_movies/.test(S.ytsApiUrl) ? '' : '/v2/list_movies.json'}?limit=1` : null);
-  add('Torznab', S.torznabUrl ? `${S.torznabUrl.replace(/\/+$/, '').replace(/\/api$/, '')}/api?t=caps${S.torznabApiKey ? `&apikey=${encodeURIComponent(S.torznabApiKey)}` : ''}` : null);
+  add('Torznab', S.torznabUrl ? `${S.torznabUrl.replace(/\/+$/, '').replace(/\/api$/, '')}/api?t=caps${torznabKey() ? `&apikey=${encodeURIComponent(torznabKey())}` : ''}` : null);
   add('OpenSubtitles', (S.openSubsUrl || '').replace('{imdbid}', '133093').replace('{imdbid_tt}', 'tt0133093'));
   add('uTorrent', `${S.utorrent.ssl ? 'https' : 'http'}://${S.utorrent.host}:${S.utorrent.port}/gui/token.html`);
   if (S.omdbKey) add('OMDb', 'https://www.omdbapi.com/');

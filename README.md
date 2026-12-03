@@ -177,8 +177,29 @@ Tabela `media` com os campos obrigatórios (mais `season`, `episode`, `plot`, `g
 
 ## 🚀 Instalação passo a passo (Portainer)
 
-> **Versão rápida:** pasta [`portainer/`](portainer/) — stack pronto a copiar e colar + instruções curtas.
-> A app liga-se ao **teu servidor MySQL** e cria lá a base de dados `movies` sozinha (não precisa de contentor MySQL). Se não tiveres MySQL, usa [`portainer/stack-com-mysql-novo.yml`](portainer/stack-com-mysql-novo.yml).
+> **Versão rápida:** pasta [`portainer/`](portainer/) — stacks prontos a copiar e colar + instruções curtas.
+> - **Tudo de raiz** (MySQL + uTorrent + Jackett incluídos e já ligados): [`docker-compose.yml`](docker-compose.yml) = [`portainer/stack-completo.yml`](portainer/stack-completo.yml) — ver [Stack completo](#-stack-completo-mysql--utorrent--jackett)
+> - **Já tens MySQL/uTorrent/Jackett**: [`portainer/stack.yml`](portainer/stack.yml) liga-se aos teus (e cria a base de dados `movies` no teu MySQL)
+
+### 📦 Stack completo (MySQL + uTorrent + Jackett)
+
+| Contentor | Imagem | No servidor | Já ligado ao MOVIESFLIX |
+|---|---|---|---|
+| `movies-web` | `ghcr.io/nunesdanielpt/movies-web` | `http://IP:8095` (site) · `/admin` | — |
+| `movies-api` | `ghcr.io/nunesdanielpt/movies-api` | interno `:4000` | — |
+| `movies-mysql` | `mysql:8.4` | interno `:3306` | base de dados `movies` + utilizador criados na 1.ª vez |
+| `movies-utorrent` | `ekho/utorrent` | `http://IP:8081/gui` · porta `6881` | `UTORRENT_HOST=movies-utorrent`, mesmo utilizador/password |
+| `movies-jackett` | `lscr.io/linuxserver/jackett` | `http://IP:9117` | URL Torznab já configurado; a **chave da API é lida sozinha** do Jackett |
+
+1. Copia [`.env.example`](.env.example) para `.env` (ou cola-o em Portainer → *Environment variables*) e muda as passwords, o `JWT_SECRET`, o `DATA_PATH` e o `PUID/PGID` (comando `id` no servidor).
+2. `docker compose up -d` (ou Portainer → Stacks → Add stack → cola [`portainer/stack-completo.yml`](portainer/stack-completo.yml)).
+3. Abre o **Jackett** (`http://IP:9117`) → *Add indexer* → acrescenta os sites de torrents que quiseres, e define uma password de admin.
+4. Abre o **admin** (`http://IP:8095/admin`) → Definições → uTorrent → **Testar ligação** (deve dar ✓). Procura um título em **Procurar** e descarrega.
+5. Abre a porta `6881` (TCP e UDP) no router para os downloads irem mais depressa.
+
+Pastas criadas em `DATA_PATH` (por omissão `/srv/moviesflix`): `media/library` (filmes e séries), `media/downloads` (uTorrent), `mysql`, `jackett`, `utorrent`. A biblioteca e os downloads ficam no mesmo disco e na mesma montagem da API, por isso a importação usa **hardlinks** (instantâneo, sem ocupar espaço a dobrar).
+
+> O uTorrent Server para Linux já não é atualizado pela BitTorrent Inc., mas continua a funcionar e a WebUI dele é a que o MOVIESFLIX controla. A imagem é só `amd64` (x86-64).
 
 ### 0. Antes de começar
 

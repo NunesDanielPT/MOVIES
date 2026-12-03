@@ -4,11 +4,22 @@ Nesta pasta:
 
 | Ficheiro | Para quê |
 |---|---|
-| [`stack.yml`](stack.yml) | **O normal.** Liga-se ao teu MySQL e cria lá a base de dados `movies`. |
+| [`stack-completo.yml`](stack-completo.yml) | **Tudo de raiz:** site + API + **MySQL + uTorrent + Jackett**, já ligados entre si (os valores vêm de *Environment variables* — cola o [`.env.example`](../.env.example) e muda as passwords). |
+| [`stack.yml`](stack.yml) | **Já tens MySQL/uTorrent/Jackett.** Liga-se aos teus e cria a base de dados `movies` no teu MySQL. |
 | [`stack-env.yml`](stack-env.yml) + [`env.txt`](env.txt) | O mesmo, mas com os valores em *Environment variables* (Advanced mode → cola o `env.txt`). |
 | [`stack-com-mysql-novo.yml`](stack-com-mysql-novo.yml) | Só se **não** tiveres MySQL: traz um contentor MySQL próprio. |
 
 Escolhe **um**.
+
+## Stack completo (MySQL + uTorrent + Jackett)
+
+1. Portainer → **Stacks → Add stack** → Web editor → cola o [`stack-completo.yml`](stack-completo.yml).
+2. Em **Environment variables → Advanced mode**, cola o [`.env.example`](../.env.example) e muda: `ADMIN_PASS`, `JWT_SECRET`, `MYSQL_ROOT_PASSWORD`, `DB_PASS`, `UTORRENT_PASS`, `DATA_PATH` e `PUID/PGID` (comando `id` no servidor).
+3. **Deploy the stack**.
+4. Jackett (`http://IP:9117`) → *Add indexer* → escolhe os sites; mete uma password de admin.
+5. Admin (`http://IP:8095/admin`) → Definições → uTorrent → **Testar ligação** ✓ → Procurar → descarregar.
+
+Tudo já vem ligado: a API fala com `movies-mysql`, `movies-utorrent` e `movies-jackett` pela rede interna, e a chave do Jackett é lida sozinha. O uTorrent fica em `http://IP:8081/gui`.
 
 ## 1. Pôr as imagens públicas (só uma vez)
 

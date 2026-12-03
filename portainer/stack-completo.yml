@@ -1,0 +1,194 @@
+# ─────────────────────────────────────────────────────────────────────────────
+# MOVIESFLIX — stack COMPLETO (para colar no Portainer → Stacks → Web editor): site + admin + API + MySQL + uTorrent + Jackett
+# Tudo já ligado entre si (nomes dos contentores na rede "movies"):
+#   movies-api  → MySQL em movies-mysql:3306 (cria as tabelas sozinha)
+#              → uTorrent em movies-utorrent:8080 (WebUI)
+#              → Jackett em movies-jackett:9117 (a chave da API é lida sozinha do Jackett)
+#   uTorrent descarrega para  ${DATA_PATH}/media/downloads
+#   a biblioteca fica em      ${DATA_PATH}/media/library   (mesmo disco → hardlinks, sem ocupar a dobrar)
+#
+# Variáveis: num ficheiro .env ao lado (ver .env.example) ou em Portainer → Environment variables.
+# ⚠️ = muda antes de pôr a correr.
+#
+# Pastas no servidor (criadas sozinhas pelo Docker):
+#   ${DATA_PATH}/media/library      filmes e séries (MP4)
+#   ${DATA_PATH}/media/downloads    downloads do uTorrent
+#   ${DATA_PATH}/mysql              base de dados
+#   ${DATA_PATH}/jackett            configuração do Jackett
+#   ${DATA_PATH}/utorrent           configuração do uTorrent
+# ─────────────────────────────────────────────────────────────────────────────
+
+services:
+  # ───────────────────────────── MySQL ─────────────────────────────
+  movies-mysql:
+    image: mysql:8.4
+    container_name: movies-mysql
+    restart: unless-stopped
+    environment:
+      TZ: ${TZ:-Europe/Lisbon}
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:-muda-root-password}   # ⚠️
+      MYSQL_DATABASE: ${DB_NAME:-movies}
+      MYSQL_USER: ${DB_USER:-movies}
+      MYSQL_PASSWORD: ${DB_PASS:-muda-password-movies}                  # ⚠️
+    command: ["--character-set-server=utf8mb4", "--collation-server=utf8mb4_unicode_ci", "--max_allowed_packet=256M"]
+    volumes:
+      - ${DATA_PATH:-/srv/moviesflix}/mysql:/var/lib/mysql
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -uroot -p\"$$MYSQL_ROOT_PASSWORD\" --silent"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 30s
+    # ports:
+    #   - "3307:3306"          # só se quiseres entrar na BD de fora (ex.: DBeaver). 3307 para não chocar com outro MySQL
+    networks: [movies]
+
+  # ───────────────────────────── uTorrent ─────────────────────────────
+  # uTorrent Server para Linux (WebUI em http://IP:${UTORRENT_WEB_PORT}/gui)
+  movies-utorrent:
+    image: ekho/utorrent:latest
+    platform: linux/amd64
+    container_name: movies-utorrent
+    restart: unless-stopped
+    environment:
+      TZ: ${TZ:-Europe/Lisbon}
+      UID: ${PUID:-1000}
+      GID: ${PGID:-1000}
+      admin_name: ${UTORRENT_USER:-admin}
+      admin_password: ${UTORRENT_PASS:-muda-password-utorrent}          # ⚠️
+      dir_autoload_delete: "true"
+    volumes:
+      # o uTorrent grava sempre em /data (dentro do contentor) = downloads no servidor
+      - ${DATA_PATH:-/srv/moviesflix}/media/downloads:/data
+      - ${DATA_PATH:-/srv/moviesflix}/utorrent:/utorrent/settings
+    ports:
+      - "${UTORRENT_WEB_PORT:-8081}:8080"   # WebUI: http://IP:8081/gui
+      - "${UTORRENT_PEER_PORT:-6881}:6881"         # ⚠️ abre esta porta no router para downloads mais rápidos
+      - "${UTORRENT_PEER_PORT:-6881}:6881/udp"
+    networks: [movies]
+
+  # ───────────────────────────── Jackett ─────────────────────────────
+  # Indexadores de torrents para as séries (e filmes). WebUI: http://IP:9117
+  # ⚠️ Na 1.ª vez: abre o Jackett, "Add indexer" e acrescenta os sites que quiseres
+  #    (ex.: 1337x, EZTV, ThePirateBay, TorrentGalaxy…). Mete também uma password de admin.
+  movies-jackett:
+    image: lscr.io/linuxserver/jackett:latest
+    container_name: movies-jackett
+    restart: unless-stopped
+    environment:
+      TZ: ${TZ:-Europe/Lisbon}
+      PUID: ${PUID:-1000}
+      PGID: ${PGID:-1000}
+      AUTO_UPDATE: "true"
+    volumes:
+      - ${DATA_PATH:-/srv/moviesflix}/jackett:/config
+      - ${DATA_PATH:-/srv/moviesflix}/media/downloads/blackhole:/downloads
+    ports:
+      - "${JACKETT_PORT:-9117}:9117"
+    dns:
+      - 1.1.1.1
+      - 8.8.8.8
+    networks: [movies]
+
+  # ───────────────────────────── API ─────────────────────────────
+  movies-api:
+    image: ghcr.io/${GHCR_OWNER:-nunesdanielpt}/movies-api:${TAG:-latest}
+    container_name: movies-api
+    restart: unless-stopped
+    depends_on:
+      movies-mysql:
+        condition: service_healthy
+    environment:
+      PORT: 4000
+      TZ: ${TZ:-Europe/Lisbon}
+      CORS_ORIGINS: ${CORS_ORIGINS:-*}
+      JWT_SECRET: ${JWT_SECRET:-muda-isto-para-uma-string-longa-e-aleatoria}   # ⚠️ openssl rand -hex 32
+      ADMIN_USER: ${ADMIN_USER:-admin}
+      ADMIN_PASS: ${ADMIN_PASS:-muda-password-admin}                           # ⚠️ login do /admin
+
+      # MySQL do stack
+      DB_HOST: movies-mysql
+      DB_PORT: 3306
+      DB_USER: ${DB_USER:-movies}
+      DB_PASS: ${DB_PASS:-muda-password-movies}
+      DB_NAME: ${DB_NAME:-movies}
+      DB_ALLOW_PUBLIC_KEY_RETRIEVAL: "true"     # rede interna do Docker
+
+      # uTorrent do stack
+      UTORRENT_HOST: movies-utorrent
+      UTORRENT_PORT: 8080
+      UTORRENT_USER: ${UTORRENT_USER:-admin}
+      UTORRENT_PASS: ${UTORRENT_PASS:-muda-password-utorrent}
+
+      # Jackett do stack — a chave da API é lida sozinha do Jackett (pasta montada em baixo)
+      TORZNAB_URL: http://movies-jackett:9117/api/v2.0/indexers/all/results/torznab/api
+      TORZNAB_API_KEY: ""
+      JACKETT_CONFIG: /jackett-config
+
+      # API de filmes (formato YTS) — pesquisa por ?query_term=<imdbid>
+      YTS_API_URL: ${YTS_API_URL:-https://movies-api.accel.li/api/v2/list_movies.json}
+
+      # Discos e pastas (dentro do contentor)
+      DISKS: '{"library":"/media/library"}'
+      DEFAULT_DISK: library
+      # o uTorrent vê os downloads em /data; a API vê-os em /media/downloads
+      TORRENT_DIR: /media/downloads
+      TORRENT_DIR_CLIENT: /data
+      MOVIE_PATH_PATTERN: movies/{imdbid}.mp4
+      EPISODE_PATH_PATTERN: series/{imdbid}_s{season}_e{episode}.mp4
+
+      SITE_NAME: ${SITE_NAME:-MOVIESFLIX}
+      OMDB_API_KEY: ${OMDB_API_KEY:-}
+      FFMPEG_HW: ${FFMPEG_HW:-auto}             # auto | none | nvidia | intel
+      MESH_NAME: ${MESH_NAME:-}                 # nome no APIMesh (vazio = nome do site)
+      LOG_RETENTION_DAYS: ${LOG_RETENTION_DAYS:-7}
+      DNS_SERVERS: "1.1.1.1,8.8.8.8"
+      # Só com NVIDIA (ver o bloco ⚡ em baixo):
+      # NVIDIA_VISIBLE_DEVICES: "all"
+      # NVIDIA_DRIVER_CAPABILITIES: "compute,video,utility"
+    volumes:
+      # uma só montagem com a biblioteca E os downloads → os hardlinks funcionam
+      - ${DATA_PATH:-/srv/moviesflix}/media:/media
+      # configuração do Jackett, só de leitura (para ler a chave da API)
+      - ${DATA_PATH:-/srv/moviesflix}/jackett:/jackett-config:ro
+    dns:
+      - 1.1.1.1
+      - 8.8.8.8
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    # ports:
+    #   - "4000:4000"           # só se a API tiver subdomínio próprio no reverse proxy
+    # ─────────────────────────────────────────────────────────────
+    # ⚡ CONVERSÃO PARA MP4 COM A GRÁFICA (opcional)
+    #    Depois: Admin → Definições → Conversão (ffmpeg) → "Detetar de novo"
+    # Intel / AMD (VAAPI · Quick Sync):
+    # devices:
+    #   - /dev/dri:/dev/dri
+    # NVIDIA (precisa do NVIDIA Container Toolkit + as variáveis NVIDIA_* em cima):
+    # deploy:
+    #   resources:
+    #     reservations:
+    #       devices:
+    #         - driver: nvidia
+    #           count: all
+    #           capabilities: [gpu, video, compute, utility]
+    # ─────────────────────────────────────────────────────────────
+    networks: [movies]
+
+  # ───────────────────────────── Site + Admin ─────────────────────────────
+  movies-web:
+    image: ghcr.io/${GHCR_OWNER:-nunesdanielpt}/movies-web:${TAG:-latest}
+    container_name: movies-web
+    restart: unless-stopped
+    depends_on: [movies-api]
+    environment:
+      API_URL: ${API_URL:-}        # vazio = mesmo domínio; ex.: https://api.dominio.pt
+      SITE_URL: ${SITE_URL:-}
+      ADMIN_URL: ${ADMIN_URL:-}
+    ports:
+      - "${WEB_PORT:-8095}:80"     # site: http://IP:8095 · admin: http://IP:8095/admin
+    networks: [movies]
+
+networks:
+  movies:
+    name: movies
