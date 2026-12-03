@@ -180,7 +180,7 @@ export default function Library() {
           id={editing === 'new' ? null : editing}
           defaultType={tab}
           onClose={() => setEditing(null)}
-          onSaved={() => { setEditing(null); refresh(); }}
+          onSaved={(newId) => { setEditing(typeof newId === 'string' ? newId : null); refresh(); }}
         />
       )}
       {deleting && (

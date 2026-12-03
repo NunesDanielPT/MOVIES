@@ -11,6 +11,7 @@ import { startDiskSampler } from './lib/disks.js';
 import { incomingLogger, setLogsReady, setHostSources } from './lib/httplog.js';
 import authRoutes from './routes/auth.js';
 import publicRoutes from './routes/public.js';
+import meshRoutes from './routes/mesh.js';
 import meRoutes from './routes/me.js';
 import adminRoutes from './routes/admin.js';
 
@@ -49,6 +50,7 @@ app.use('/api', (req, res, next) => {
   if (boot.ready) return next();
   res.status(503).json({ error: `Base de dados indisponível: ${boot.error}` });
 });
+app.use('/api', meshRoutes);
 app.use('/api', authRoutes);
 app.use('/api', publicRoutes);
 app.use('/api', meRoutes);

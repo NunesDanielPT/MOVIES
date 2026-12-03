@@ -3,7 +3,7 @@ import BrandMark from './components/BrandMark.jsx';
 import { Navigate, NavLink, Route, Routes } from 'react-router-dom';
 import {
   LayoutDashboard, Download, Clapperboard, Inbox, Users as UsersIcon, Settings as SettingsIcon,
-  LogOut, Play, ArrowDown, ArrowUp, ExternalLink, Search, HardDrive, DatabaseZap, ScrollText, ShieldCheck,
+  LogOut, Play, ArrowDown, ArrowUp, ExternalLink, Search, HardDrive, DatabaseZap, ScrollText, ShieldCheck, Network,
 } from 'lucide-react';
 import { api, auth, setUnauthorizedHandler, formatSpeed, SITE_URL } from './api.js';
 import Login from './pages/Login.jsx';
@@ -16,6 +16,7 @@ import Settings from './pages/Settings.jsx';
 import Discover from './pages/Discover.jsx';
 import Disks from './pages/Disks.jsx';
 import Migration from './pages/Migration.jsx';
+import Mesh from './pages/Mesh.jsx';
 import Logs from './pages/Logs.jsx';
 import Audit from './pages/Audit.jsx';
 import { Spinner } from './components/ui.jsx';
@@ -57,6 +58,7 @@ export default function App() {
             <Route path="/procurar" element={<Discover />} />
             <Route path="/discos" element={<Disks />} />
             <Route path="/migracao" element={<Migration />} />
+            <Route path="/apimesh" element={<Mesh />} />
             <Route path="/logs" element={<Logs />} />
             <Route path="/auditoria" element={<Audit />} />
             <Route path="/biblioteca" element={<Library />} />
@@ -112,6 +114,7 @@ function Sidebar({ me, onLogout }) {
         <NavLink to="/utilizadores"><UsersIcon size={18} />Utilizadores</NavLink>
         <NavLink to="/definicoes"><SettingsIcon size={18} />Definições</NavLink>
         <NavLink to="/migracao"><DatabaseZap size={18} />Migração</NavLink>
+        <NavLink to="/apimesh"><Network size={18} />APIMesh</NavLink>
         <div className="nav-sep" />
         <NavLink to="/logs"><ScrollText size={18} />Logs</NavLink>
         <NavLink to="/auditoria"><ShieldCheck size={18} />Auditoria</NavLink>

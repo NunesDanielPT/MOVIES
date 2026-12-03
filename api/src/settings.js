@@ -32,6 +32,31 @@ const DEFS = {
   movie_path_pattern: { def: env.MOVIE_PATH_PATTERN || 'movies/{imdbid}.mp4', type: 'string' },
   episode_path_pattern: { def: env.EPISODE_PATH_PATTERN || 'series/{imdbid}_s{season}_e{episode}.mp4', type: 'string' },
   ffmpeg_crf: { def: env.FFMPEG_CRF || '21', type: 'number' },
+  // conversão para MP4 (ffmpeg) — escolhidas em listas no painel
+  ffmpeg_hw: { def: env.FFMPEG_HW || 'auto', type: 'string' }, // auto | none | nvidia | intel
+  ffmpeg_video_codec: { def: env.FFMPEG_VIDEO_CODEC || 'h264', type: 'string' }, // h264 | hevc
+  ffmpeg_video_mode: { def: env.FFMPEG_VIDEO_MODE || 'auto', type: 'string' }, // auto (copia se o browser tocar) | always
+  ffmpeg_preset: { def: env.FFMPEG_PRESET || 'veryfast', type: 'string' },
+  ffmpeg_tune: { def: env.FFMPEG_TUNE || 'none', type: 'string' },
+  ffmpeg_max_height: { def: env.FFMPEG_MAX_HEIGHT || '0', type: 'string' },
+  ffmpeg_hw_decode: { def: env.FFMPEG_HW_DECODE ?? 'true', type: 'bool' },
+  ffmpeg_gpu: { def: env.FFMPEG_GPU || '0', type: 'string' }, // índice da GPU NVIDIA
+  ffmpeg_vaapi_device: { def: env.FFMPEG_VAAPI_DEVICE || '/dev/dri/renderD128', type: 'string' },
+  ffmpeg_audio_mode: { def: env.FFMPEG_AUDIO_MODE || 'auto', type: 'string' }, // auto (copia AAC) | always
+  ffmpeg_audio_bitrate: { def: env.FFMPEG_AUDIO_BITRATE || 'auto', type: 'string' },
+  ffmpeg_audio_channels: { def: env.FFMPEG_AUDIO_CHANNELS || 'original', type: 'string' },
+  ffmpeg_audio_lang: { def: env.FFMPEG_AUDIO_LANG || 'first', type: 'string' },
+  ffmpeg_threads: { def: env.FFMPEG_THREADS || '0', type: 'string' },
+  ffmpeg_extract_subs: { def: env.FFMPEG_EXTRACT_SUBS ?? 'true', type: 'bool' },
+  ffmpeg_hw_fallback: { def: 'true', type: 'bool' },
+  // introdução antes dos filmes
+  intro_enabled: { def: env.INTRO_ENABLED ?? 'true', type: 'bool' },
+  intro_sound: { def: env.INTRO_SOUND ?? 'true', type: 'bool' },
+  intro_frequency: { def: env.INTRO_FREQUENCY || 'always', type: 'string' }, // always | session | first
+  // APIMesh
+  mesh_enabled: { def: env.MESH_ENABLED ?? 'true', type: 'bool' },
+  mesh_name: { def: env.MESH_NAME || '', type: 'string' },
+  mesh_show_remote: { def: env.MESH_SHOW_REMOTE ?? 'true', type: 'bool' },
   opensubtitles_url: { def: env.OPENSUBTITLES_URL || 'http://rest.opensubtitles.org/search/imdbid-{imdbid}', type: 'string' },
   opensubtitles_user_agent: { def: env.OPENSUBTITLES_USER_AGENT || 'TemporaryUserAgent', type: 'string' },
   subtitle_languages: { def: env.SUBTITLE_LANGUAGES || 'por,pob,eng', type: 'string' },
@@ -95,6 +120,16 @@ function rebuild() {
     moviePattern: raw.movie_path_pattern || 'movies/{imdbid}.mp4',
     episodePattern: raw.episode_path_pattern || 'series/{imdbid}_s{season}_e{episode}.mp4',
     ffmpegCrf: cast('ffmpeg_crf', raw.ffmpeg_crf) || 21,
+    ffmpeg: {
+      hw: raw.ffmpeg_hw, videoCodec: raw.ffmpeg_video_codec, videoMode: raw.ffmpeg_video_mode, preset: raw.ffmpeg_preset, tune: raw.ffmpeg_tune,
+      maxHeight: Number(raw.ffmpeg_max_height) || 0, hwDecode: cast('ffmpeg_hw_decode', raw.ffmpeg_hw_decode), gpu: raw.ffmpeg_gpu || '0',
+      vaapiDevice: raw.ffmpeg_vaapi_device, audioMode: raw.ffmpeg_audio_mode, audioBitrate: raw.ffmpeg_audio_bitrate,
+      audioChannels: raw.ffmpeg_audio_channels, audioLang: raw.ffmpeg_audio_lang, threads: Number(raw.ffmpeg_threads) || 0,
+      extractSubs: cast('ffmpeg_extract_subs', raw.ffmpeg_extract_subs), hwFallback: cast('ffmpeg_hw_fallback', raw.ffmpeg_hw_fallback),
+      crf: cast('ffmpeg_crf', raw.ffmpeg_crf) || 21,
+    },
+    intro: { enabled: cast('intro_enabled', raw.intro_enabled), sound: cast('intro_sound', raw.intro_sound), frequency: raw.intro_frequency || 'always' },
+    mesh: { enabled: cast('mesh_enabled', raw.mesh_enabled), name: raw.mesh_name || '', showRemote: cast('mesh_show_remote', raw.mesh_show_remote) },
     openSubsUrl: raw.opensubtitles_url,
     openSubsUserAgent: raw.opensubtitles_user_agent,
     subtitleLanguages: String(raw.subtitle_languages || '').split(/[\s,;]+/).map((x) => x.trim().toLowerCase()).filter(Boolean),

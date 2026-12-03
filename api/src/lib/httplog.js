@@ -25,6 +25,7 @@ export function setLogsReady(v) { ready = v; }
 
 export function mask(value, depth = 0) {
   if (value == null || depth > 6) return value;
+  if (Buffer.isBuffer(value) || value instanceof Uint8Array) return `[binário, ${value.length} bytes]`;
   if (Array.isArray(value)) return value.slice(0, 50).map((v) => mask(v, depth + 1));
   if (typeof value === 'object') {
     const out = {};
@@ -128,6 +129,7 @@ const QUIET = [
   /^GET \/api\/health/, /^GET \/api\/admin\/torrents$/, /^GET \/api\/admin\/jobs/, /^GET \/api\/admin\/disks$/,
   /^GET \/api\/admin\/requests\/count/, /^GET \/api\/admin\/logs/, /^GET \/api\/admin\/audit/, /^GET \/api\/admin\/migration\/status/,
   /^GET \/api\/media\/[^/]+\/(image|stream|subtitle)/, /^PUT \/api\/me\/progress/, /^GET \/api\/config$/, /^OPTIONS /,
+  /^PUT \/api\/admin\/uploads\//, /^GET \/api\/mesh\/[^/]+\/(image|stream|subtitle)/, /^GET \/api\/remote\/[^/]+\/[^/]+\/(image|stream|subtitle)/,
 ];
 
 export function incomingLogger(req, res, next) {

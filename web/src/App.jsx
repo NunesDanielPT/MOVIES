@@ -12,6 +12,7 @@ import Search from './pages/Search.jsx';
 import MyList from './pages/MyList.jsx';
 import Requests from './pages/Requests.jsx';
 import Watch from './pages/Watch.jsx';
+import Intro from './components/Intro.jsx';
 
 export default function App() {
   const [site, setSite] = useState(null);
@@ -48,8 +49,11 @@ function Shell({ onLogin }) {
   const { site, user, detail } = useStore();
   const loc = useLocation();
   const watching = loc.pathname.startsWith('/ver/');
+  // pré-visualização a partir do painel: /?intro=preview
+  const [preview, setPreview] = useState(() => new URLSearchParams(window.location.search).get('intro') === 'preview');
   return (
     <>
+      {preview && <Intro name={site.siteName} sound={site.intro?.sound !== false} onDone={() => { setPreview(false); window.history.replaceState(null, '', window.location.pathname); }} />}
       {!watching && <Navbar />}
       <Routes>
         <Route path="/" element={<Home />} />

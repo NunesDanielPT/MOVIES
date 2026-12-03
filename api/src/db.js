@@ -147,6 +147,40 @@ const TABLES = [
   ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
 
   // auditoria das ações dos administradores
+  `CREATE TABLE IF NOT EXISTS mesh_tokens (
+    id           CHAR(24)     NOT NULL PRIMARY KEY,
+    label        VARCHAR(120) NOT NULL,
+    token_hash   CHAR(64)     NOT NULL,
+    token_prefix VARCHAR(16)  NOT NULL,
+    allow_stream TINYINT(1)   NOT NULL DEFAULT 1,
+    created_by   VARCHAR(100) NULL,
+    created_at   DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    last_used_at DATETIME     NULL,
+    last_ip      VARCHAR(64)  NULL,
+    last_server  VARCHAR(255) NULL,
+    uses         INT UNSIGNED NOT NULL DEFAULT 0,
+    revoked      TINYINT(1)   NOT NULL DEFAULT 0,
+    UNIQUE KEY uq_hash (token_hash)
+  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
+
+  `CREATE TABLE IF NOT EXISTS mesh_peers (
+    id           CHAR(8)      NOT NULL PRIMARY KEY,
+    name         VARCHAR(120) NOT NULL,
+    url          VARCHAR(500) NOT NULL,
+    token        VARCHAR(255) NOT NULL,
+    enabled      TINYINT(1)   NOT NULL DEFAULT 1,
+    remote_name  VARCHAR(255) NULL,
+    remote_version VARCHAR(32) NULL,
+    status       VARCHAR(16)  NULL,
+    last_error   VARCHAR(1000) NULL,
+    last_checked DATETIME     NULL,
+    latency_ms   INT          NULL,
+    movies       INT          NULL,
+    series       INT          NULL,
+    episodes     INT          NULL,
+    created_at   DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP
+  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
+
   `CREATE TABLE IF NOT EXISTS audit_log (
     id          BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
     ts          DATETIME(3)  NOT NULL,
@@ -254,6 +288,9 @@ async function migrateOnce() {
     await pool.query(sql.replace(/DEFAULT CHARSET=\w+ COLLATE=\w+/, `DEFAULT CHARSET=${charset} COLLATE=${coll}`));
   }
   await addMissingColumns('requests', REQUEST_COLUMNS);
+  // ids remotos do APIMesh (r.<servidor>.<id>) não cabem em CHAR(24)
+  const [[wp]] = await pool.query("SELECT CHARACTER_MAXIMUM_LENGTH AS n FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'watch_progress' AND COLUMN_NAME = 'media_id'");
+  if (wp && Number(wp.n) < 96) await pool.query('ALTER TABLE watch_progress MODIFY media_id VARCHAR(96) NOT NULL');
 
   if (base !== 'media') {
     // recriada a cada arranque para incluir colunas novas

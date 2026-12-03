@@ -20,7 +20,7 @@ export function usePlay() {
   return async (card) => {
     if (card.kind === 'movie' || card.kind === 'episode') return navigate(`/ver/${card.id}`);
     if (card.first_id) return navigate(`/ver/${card.first_id}`);
-    const s = await api(`/series/${encodeURIComponent(card.name)}`);
+    const s = await api(`/series/${encodeURIComponent(card.series_key || card.name)}`);
     navigate(`/ver/${s.seasons[0].episodes[0].id}`);
   };
 }
@@ -37,6 +37,7 @@ export function Card({ card, rank, progress, onRemove }) {
       <div className="card-inner" onClick={() => openDetail(card)}>
         <Art id={card.image_id} title={card.title} />
         {card.kind === 'series' && <span className="card-flag">SÉRIE</span>}
+        {card.peer && <span className="card-peer" title={`Na rede: ${card.peer}`}>{card.peer}</span>}
         {pct != null && <div className="card-progress"><div style={{ width: `${Math.min(100, pct)}%` }} /></div>}
         <div className="card-hover">
           <div className="card-actions">

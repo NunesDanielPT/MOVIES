@@ -1,14 +1,18 @@
 import { useEffect, useRef, useState } from 'react';
-import { useNavigate, useParams } from 'react-router-dom';
+import { useLocation, useNavigate, useParams } from 'react-router-dom';
 import { ArrowLeft, SkipForward, AlertTriangle, Captions, Check } from 'lucide-react';
 import { api, streamUrl, subtitleUrl, onlineSubtitleUrl, API_IS_CROSS_ORIGIN } from '../api.js';
 import { useStore } from '../store.jsx';
+import Intro, { shouldShowIntro, markIntroSeen } from '../components/Intro.jsx';
 
 export default function Watch() {
   const { id } = useParams();
   const navigate = useNavigate();
-  const { user } = useStore();
+  const { user, site } = useStore();
+  const loc = useLocation();
   const video = useRef();
+  // introdução: 'pending' até saber o título; true = a mostrar; false = não/terminada
+  const [intro, setIntro] = useState('pending');
   const [media, setMedia] = useState(null);
   const [next, setNext] = useState(null);
   const [showNext, setShowNext] = useState(false);
@@ -23,11 +27,14 @@ export default function Watch() {
   const lastSave = useRef(0);
 
   useEffect(() => {
-    setMedia(null); setNext(null); setShowNext(false); setError(''); counted.current = false; dismissed.current = false;
+    setMedia(null); setNext(null); setShowNext(false); setError(''); setIntro('pending'); counted.current = false; dismissed.current = false;
     (async () => {
       try {
         const m = await api(`/media/${id}?lite=1`);
         setMedia(m);
+        // entre episódios seguidos (próximo episódio automático) não repete a intro
+        const key = m.imdbid || m.name;
+        setIntro(!loc.state?.fromNext && shouldShowIntro(site?.intro, key));
         // legendas: guardada na BD + OpenSubtitles
         setSubs({ stored: m.has_subtitle, online: [], loading: true });
         const pref = localStorage.getItem('movies.subLang');
@@ -40,7 +47,7 @@ export default function Watch() {
           }
         }).catch(() => setSubs((x) => ({ ...x, loading: false })));
         if (m.type === 'series') {
-          const s = await api(`/series/${encodeURIComponent(m.name)}`);
+          const s = await api(`/series/${encodeURIComponent(m.series_key || m.name)}`);
           const eps = s.seasons.flatMap((x) => x.episodes);
           const idx = eps.findIndex((e) => e.id === m.id);
           setNext(eps[idx + 1] || null);
@@ -88,7 +95,7 @@ export default function Watch() {
   // contagem para o próximo episódio
   useEffect(() => {
     if (!showNext) return;
-    if (countdown <= 0) { navigate(`/ver/${next.id}`, { replace: true }); return; }
+    if (countdown <= 0) { navigate(`/ver/${next.id}`, { replace: true, state: { fromNext: true } }); return; }
     const t = setTimeout(() => setCountdown((c) => c - 1), 1000);
     return () => clearTimeout(t);
   }, [showNext, countdown, next, navigate]);
@@ -124,8 +131,15 @@ export default function Watch() {
   const title = media ? (media.type === 'series' ? `${media.name} · T${media.season}:E${media.episode}` : media.name) : '';
   const back = () => (window.history.length > 1 ? navigate(-1) : navigate('/'));
 
+  const endIntro = () => {
+    markIntroSeen(site?.intro, media?.imdbid || media?.name);
+    setIntro(false);
+    setTimeout(() => video.current?.play().catch(() => {}), 30);
+  };
+
   return (
     <div className={`watch ${idle && !subMenu ? 'idle' : ''}`}>
+      {intro === true && <Intro name={site?.siteName || 'MOVIESFLIX'} sound={site?.intro?.sound !== false} onDone={endIntro} />}
       <div className="watch-top">
         <button className="watch-back" onClick={back}><ArrowLeft size={28} /></button>
         <div className="watch-title">{title}</div>
@@ -162,13 +176,13 @@ export default function Watch() {
           className="watch-video"
           src={streamUrl(id)}
           controls
-          autoPlay
+          autoPlay={intro === false}
           crossOrigin={API_IS_CROSS_ORIGIN ? 'anonymous' : undefined}
           playsInline
           onTimeUpdate={onTime}
           onPause={() => save(true)}
           onPlay={onPlay}
-          onEnded={() => { save(true); if (next) navigate(`/ver/${next.id}`, { replace: true }); }}
+          onEnded={() => { save(true); if (next) navigate(`/ver/${next.id}`, { replace: true, state: { fromNext: true } }); }}
           onError={() => setError('Não foi possível reproduzir este ficheiro. Se for .mkv/.avi, o browser pode não suportar o formato — converte para .mp4 (H.264/AAC).')}
         >
           {sub !== 'off' && (
@@ -189,7 +203,7 @@ export default function Watch() {
           <div className="small muted">A seguir</div>
           <div className="next-title">T{next.season}:E{next.episode}</div>
           <div className="next-actions">
-            <button className="btn btn-white" onClick={() => navigate(`/ver/${next.id}`, { replace: true })}><SkipForward size={18} />Próximo episódio ({countdown})</button>
+            <button className="btn btn-white" onClick={() => navigate(`/ver/${next.id}`, { replace: true, state: { fromNext: true } })}><SkipForward size={18} />Próximo episódio ({countdown})</button>
             <button className="btn btn-glass" onClick={() => { dismissed.current = true; setShowNext(false); }}>Ficar</button>
           </div>
         </div>

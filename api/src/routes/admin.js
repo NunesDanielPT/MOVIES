@@ -16,12 +16,16 @@ import { searchTitles, getTitle, imdbSuggest } from '../lib/imdb.js';
 import { ytsSearch, torznabSearch, torrentsForTitle, mapLimit, ytsConfigured, torznabConfigured } from '../lib/providers.js';
 import { diskReport, listMounts, torrentDirReport } from '../lib/disks.js';
 import { searchSubtitles, fetchSubtitle, bestSubtitle } from '../lib/opensubs.js';
+import { detectHardware, pickBackend, OPTIONS as FFMPEG_OPTIONS } from '../lib/ffmpeg.js';
+import { listTokens, createToken, updateToken, deleteToken, listPeers, addPeer, updatePeer, deletePeer, checkPeer, testPeer, refreshPeerCatalog, meshOverview, makeInvite, parseInvite, localInfo } from '../lib/mesh.js';
 import { DRIVERS, browseSource, sourceFields, listTargets, previewMigration, startMigration, migrationStatus, cancelMigration } from '../lib/migration/index.js';
 import { queryLogs, getLog, logStats, clearLogs } from '../lib/httplog.js';
 import { auditMiddleware, queryAudit, auditFacets } from '../lib/audit.js';
 import { diagnoseHost, fallbackServers } from '../lib/netfix.js';
 import axios from 'axios';
-import { listJobs, startFileJob, startConvertJob } from '../lib/jobs.js';
+import { listJobs, startFileJob, startConvertJob, probe } from '../lib/jobs.js';
+import { createUpload, writeChunk, finishUpload, cancelUpload, getUpload, CHUNK as UPLOAD_CHUNK } from '../lib/uploads.js';
+import express from 'express';
 import { ut, testUTorrent } from '../lib/client.js';
 import { listUsers, createUser, updateUser, deleteUser, publicUser } from '../lib/users.js';
 import { newId } from '../lib/util.js';
@@ -100,6 +104,71 @@ r.post('/admin/media', asyncHandler(async (req, res) => {
   const created = await createMedia(b);
   res.locals.audit = { entityId: created.id, entityName: created.name, summary: `${created.type} · disco ${created.disk} · ${created.imdbid || ''}` };
   res.status(201).json(toPublic(created));
+}));
+
+/* ---------------- envio de vídeo (por partes) ---------------- */
+
+/** destino do vídeo de um título: sempre MP4, pelo padrão das Definições ({imdbid}.mp4 …) */
+function uploadDest(m) {
+  return resolveMediaFile({ ...m, file_path: null, ext: 'mp4' });
+}
+
+r.post('/admin/uploads', asyncHandler(async (req, res) => {
+  const b = req.body || {};
+  const m = await getMedia(String(b.mediaId || ''));
+  if (!m) throw new HttpError(404, 'Título não encontrado');
+  if (!m.imdbid) throw new HttpError(400, 'O título precisa de IMDb ID — o ficheiro fica com o nome {imdbid}.mp4');
+  const dest = uploadDest(m);
+  if (!dest) throw new HttpError(400, `O disco "${m.disk}" não existe em Discos`);
+  if (!b.replace && (await exists(dest))) throw new HttpError(409, `Já existe ${path.basename(dest)} — escolhe substituir`);
+  const out = await createUpload({ mediaId: m.id, filename: b.filename, size: b.size, destFile: dest });
+  res.locals.audit = { entityId: m.id, entityName: m.name, summary: `Começou a enviar ${b.filename} (${(Number(b.size) / 1e9).toFixed(2)} GB) → ${path.basename(dest)}` };
+  res.status(201).json({ ...out, dest });
+}));
+
+r.put('/admin/uploads/:id', express.raw({ type: () => true, limit: UPLOAD_CHUNK + 1024 * 1024 }), asyncHandler(async (req, res) => {
+  res.json(await writeChunk(req.params.id, req.query.offset, req.body));
+}));
+
+r.delete('/admin/uploads/:id', asyncHandler(async (req, res) => {
+  res.json({ ok: await cancelUpload(req.params.id) });
+}));
+
+r.post('/admin/uploads/:id/complete', asyncHandler(async (req, res) => {
+  const pending = getUpload(req.params.id);
+  const m = await getMedia(pending.mediaId);
+  if (!m) { await cancelUpload(req.params.id); throw new HttpError(404, 'O título foi apagado entretanto'); }
+  const up = await finishUpload(req.params.id);
+  const dest = up.destFile;
+  if (await exists(dest)) await fsp.unlink(dest); // substituir (já confirmado ao começar)
+
+  let info = null;
+  try { info = await probe(up.tmp); } catch { /* não é vídeo? */ }
+  if (!info?.video) { await fsp.unlink(up.tmp).catch(() => {}); throw new HttpError(400, 'O ficheiro enviado não tem vídeo (ou o ffprobe não o conseguiu ler)'); }
+
+  // MP4 que o browser já toca → só renomear (instantâneo)
+  const vOk = ['h264', 'hevc', 'vp9', 'av1'].includes(info.video.codec_name) && !/10|12/.test(info.video.pix_fmt || '');
+  const aOk = !info.audio[0] || info.audio[0].codec_name === 'aac' || info.audio[0].codec_name === 'mp3';
+  const label = `${m.name}${m.season != null ? ` T${m.season}E${m.episode}` : ''} → ${path.basename(dest)}`;
+  const patch = { ext: 'mp4' };
+  if (m.file_path) patch.file_path = null;
+
+  if (up.ext === 'mp4' && vOk && aOk && S.ffmpeg?.videoMode !== 'always') {
+    await fsp.rename(up.tmp, dest);
+    await updateMedia(m.id, patch);
+    res.locals.audit = { entityId: m.id, entityName: m.name, summary: `Vídeo enviado (${up.filename}) → ${dest}` };
+    return res.json({ done: true, path: dest, converted: false });
+  }
+  const job = startConvertJob({
+    src: up.tmp, dest, mode: 'move', label,
+    onDone: async ({ subtitleVtt }) => {
+      const p2 = { ...patch };
+      if (subtitleVtt && !m.subtitle) p2.subtitle = toVttDataUri(Buffer.from(subtitleVtt, 'utf8'), 'x.vtt');
+      await updateMedia(m.id, p2);
+    },
+  });
+  res.locals.audit = { entityId: m.id, entityName: m.name, summary: `Vídeo enviado (${up.filename}) → a converter para ${dest}` };
+  res.json({ done: false, job, path: dest, converted: true });
 }));
 
 // PUT: se mudar name/type/disk/season/episode e o ficheiro seguir a convenção, renomeia-o no disco
@@ -1000,6 +1069,61 @@ const migJob = (b = {}) => ({
   conn: migConn(b), database: String(b.database || '').trim(), table: String(b.table || '').trim(), target: String(b.target || 'media'),
   mapping: b.mapping || {}, fixed: b.fixed || {},
 });
+
+/* ---------------- APIMesh ---------------- */
+r.get('/admin/mesh', asyncHandler(async (req, res) => {
+  res.json({
+    settings: { enabled: S.mesh.enabled, name: S.mesh.name, showRemote: S.mesh.showRemote },
+    me: await localInfo(),
+    tokens: await listTokens(),
+    peers: await meshOverview(),
+  });
+}));
+r.post('/admin/mesh/tokens', asyncHandler(async (req, res) => {
+  const b = req.body || {};
+  const t = await createToken({ label: b.label, allowStream: b.allowStream !== false, by: req.user?.username });
+  const url = String(b.myUrl || '').trim();
+  res.locals.audit = { entityId: t.id, entityName: t.label, summary: `Token criado para "${t.label}"${b.allowStream === false ? ' (só catálogo)' : ''}` };
+  res.status(201).json({ ...t, invite: url ? makeInvite({ url, token: t.token, name: S.mesh.name || S.siteName }) : null });
+}));
+r.put('/admin/mesh/tokens/:id', asyncHandler(async (req, res) => {
+  await updateToken(req.params.id, req.body || {});
+  res.locals.audit = { entityId: req.params.id, summary: req.body?.revoked === true ? 'Token revogado' : req.body?.revoked === false ? 'Token reativado' : 'Token alterado' };
+  res.json({ ok: true });
+}));
+r.delete('/admin/mesh/tokens/:id', asyncHandler(async (req, res) => {
+  await deleteToken(req.params.id);
+  res.json({ ok: true });
+}));
+r.post('/admin/mesh/test', asyncHandler(async (req, res) => {
+  const b = req.body || {};
+  const inv = b.invite ? parseInvite(b.invite) : null;
+  res.json(await testPeer({ url: inv?.url || b.url, token: inv?.token || b.token }));
+}));
+r.post('/admin/mesh/peers', asyncHandler(async (req, res) => {
+  const p = await addPeer(req.body || {});
+  res.locals.audit = { entityId: p.id, entityName: p.name, summary: `Ligado a ${p.url} (${p.movies ?? 0} filmes, ${p.series ?? 0} séries)` };
+  res.status(201).json({ ...p, token: undefined });
+}));
+r.put('/admin/mesh/peers/:id', asyncHandler(async (req, res) => {
+  const p = await updatePeer(req.params.id, req.body || {});
+  res.locals.audit = { entityId: p.id, entityName: p.name, summary: `${p.enabled ? 'Ativo' : 'Desligado'} · ${p.url}` };
+  res.json({ ...p, token: undefined });
+}));
+r.delete('/admin/mesh/peers/:id', asyncHandler(async (req, res) => {
+  await deletePeer(req.params.id);
+  res.json({ ok: true });
+}));
+r.post('/admin/mesh/peers/:id/check', asyncHandler(async (req, res) => {
+  const out = await checkPeer(req.params.id);
+  const cat = out.ok ? await refreshPeerCatalog(req.params.id) : null;
+  res.json({ ...out, catalog: cat, peer: out.peer && { ...out.peer, token: undefined } });
+}));
+
+/* ---------------- ffmpeg (conversão) ---------------- */
+r.get('/admin/ffmpeg', asyncHandler(async (req, res) => {
+  res.json({ options: FFMPEG_OPTIONS, hardware: await detectHardware(req.query.refresh === '1'), backend: await pickBackend() });
+}));
 
 r.get('/admin/migration/drivers', (req, res) => res.json(DRIVERS));
 r.get('/admin/migration/targets', asyncHandler(async (req, res) => res.json(await listTargets())));

@@ -1,0 +1,391 @@
+/**
+ * APIMesh — rede entre várias instalações do MOVIESFLIX para partilhar filmes e séries.
+ *
+ *  Partilhar (servidor):  geras um token em Admin → APIMesh e dás à outra pessoa
+ *                         (com o endereço da tua API). Ela vê o teu catálogo e vê os vídeos
+ *                         através dos endpoints /api/mesh/* — só com um token válido.
+ *  Ver (cliente):         acrescentas o endereço + token de outro servidor. A tua API vai
+ *                         buscar o catálogo dele (cache de 10 min) e mostra-o no teu site.
+ *                         Imagens, legendas e vídeo passam pela tua API (proxy), por isso o
+ *                         token nunca chega ao browser dos teus utilizadores.
+ *
+ * Ids remotos no site: r.<id do servidor>.<id do título no servidor remoto>
+ * Só se partilha o catálogo local de cada servidor (não há reencaminhamento entre redes).
+ */
+import crypto from 'node:crypto';
+import axios from 'axios';
+import { pool } from '../db.js';
+import { S } from '../settings.js';
+import { HttpError } from './util.js';
+import { instrumentAxios } from './httplog.js';
+import { LITE_FIELDS } from './media.js';
+
+export const MESH_VERSION = 1;
+const CATALOG_TTL = Number(process.env.MESH_CACHE_MINUTES || 10) * 60 * 1000;
+const http = axios.create({ timeout: 15000, headers: { 'User-Agent': 'Mozilla/5.0' }, maxRedirects: 3 });
+instrumentAxios(http, 'mesh');
+
+const sha = (t) => crypto.createHash('sha256').update(String(t)).digest('hex');
+const REMOTE_RE = /^r\.([a-f0-9]{8})\.(.+)$/;
+export const isRemoteId = (id) => REMOTE_RE.test(String(id || ''));
+const remoteId = (peerId, id) => `r.${peerId}.${id}`;
+
+/* ================= tokens (quem pode ver o meu catálogo) ================= */
+
+export async function listTokens() {
+  const [rows] = await pool.query('SELECT id, label, token_prefix, allow_stream, created_by, created_at, last_used_at, last_ip, last_server, uses, revoked FROM mesh_tokens ORDER BY created_at DESC');
+  return rows.map((r) => ({ ...r, allow_stream: !!r.allow_stream, revoked: !!r.revoked }));
+}
+
+export async function createToken({ label, allowStream = true, by }) {
+  const name = String(label || '').trim().slice(0, 120);
+  if (!name) throw new HttpError(400, 'Dá um nome ao token (ex.: o nome da pessoa ou do servidor)');
+  const token = `mfx_${crypto.randomBytes(24).toString('hex')}`;
+  const id = crypto.randomBytes(12).toString('hex');
+  await pool.query('INSERT INTO mesh_tokens (id, label, token_hash, token_prefix, allow_stream, created_by) VALUES (?, ?, ?, ?, ?, ?)',
+    [id, name, sha(token), token.slice(0, 12), allowStream ? 1 : 0, by || null]);
+  return { id, label: name, token };
+}
+
+export async function updateToken(id, { revoked, allowStream, label }) {
+  const sets = [];
+  const args = [];
+  if (revoked !== undefined) { sets.push('revoked = ?'); args.push(revoked ? 1 : 0); }
+  if (allowStream !== undefined) { sets.push('allow_stream = ?'); args.push(allowStream ? 1 : 0); }
+  if (label) { sets.push('label = ?'); args.push(String(label).slice(0, 120)); }
+  if (!sets.length) return;
+  const [r] = await pool.query(`UPDATE mesh_tokens SET ${sets.join(', ')} WHERE id = ?`, [...args, id]);
+  if (!r.affectedRows) throw new HttpError(404, 'Token não encontrado');
+}
+
+export async function deleteToken(id) {
+  const [r] = await pool.query('DELETE FROM mesh_tokens WHERE id = ?', [id]);
+  if (!r.affectedRows) throw new HttpError(404, 'Token não encontrado');
+}
+
+const lastTouch = new Map();
+/** middleware dos endpoints /api/mesh/*: valida o token de outro servidor */
+export async function meshAuth(req, res, next) {
+  try {
+    if (!S.mesh?.enabled) throw new HttpError(403, 'Este servidor não está a partilhar no APIMesh');
+    const h = req.headers.authorization || '';
+    const token = (h.startsWith('Bearer ') ? h.slice(7) : '') || req.headers['x-mesh-token'] || req.query.mt;
+    if (!token || !String(token).startsWith('mfx_')) throw new HttpError(401, 'Token do APIMesh em falta');
+    const [[row]] = await pool.query('SELECT id, label, allow_stream, revoked FROM mesh_tokens WHERE token_hash = ?', [sha(token)]);
+    if (!row || row.revoked) throw new HttpError(401, 'Token do APIMesh inválido ou revogado');
+    req.meshToken = { id: row.id, label: row.label, allowStream: !!row.allow_stream };
+    // regista o uso (no máximo uma vez por minuto por token, para não escrever a cada pedaço de vídeo)
+    if (Date.now() - (lastTouch.get(row.id) || 0) > 60000) {
+      lastTouch.set(row.id, Date.now());
+      const ip = (req.headers['x-forwarded-for'] || req.socket.remoteAddress || '').toString().split(',')[0].trim();
+      pool.query('UPDATE mesh_tokens SET last_used_at = NOW(), last_ip = ?, last_server = ?, uses = uses + 1 WHERE id = ?',
+        [ip.slice(0, 64), String(req.headers['x-mesh-server'] || '').slice(0, 255) || null, row.id]).catch(() => {});
+    }
+    next();
+  } catch (e) { next(e); }
+}
+
+/** catálogo local que se partilha (só títulos deste servidor) */
+export async function localCatalog() {
+  const [rows] = await pool.query(`SELECT ${LITE_FIELDS.join(', ')}, image IS NOT NULL AS has_image, subtitle IS NOT NULL AS has_subtitle FROM media ORDER BY creation_date DESC LIMIT 20000`);
+  return rows.map(({ disk: _d, ...r }) => ({ ...r, has_image: !!r.has_image, has_subtitle: !!r.has_subtitle }));
+}
+
+export async function localInfo() {
+  const [[c]] = await pool.query("SELECT SUM(type = 'movies') AS movies, COUNT(DISTINCT CASE WHEN type = 'series' THEN name END) AS series, SUM(type = 'series') AS episodes FROM media");
+  return {
+    app: 'MOVIESFLIX', mesh: MESH_VERSION, name: S.mesh?.name || S.siteName,
+    movies: Number(c.movies) || 0, series: Number(c.series) || 0, episodes: Number(c.episodes) || 0,
+  };
+}
+
+/* ================= servidores ligados (de quem vejo o catálogo) ================= */
+
+/** "api.dominio.pt", "https://api.dominio.pt", ".../api" → "https://api.dominio.pt/api" */
+export function normalizeUrl(u) {
+  let url = String(u || '').trim().replace(/\/+$/, '');
+  if (!url) throw new HttpError(400, 'Falta o endereço da API do outro servidor');
+  if (!/^https?:\/\//i.test(url)) url = `https://${url}`;
+  try { new URL(url); } catch { throw new HttpError(400, `Endereço inválido: ${u}`); }
+  return /\/api$/.test(url) ? url : `${url}/api`;
+}
+
+/** convite "mfx1:<base64 de {url, token, name}>" → { url, token, name } */
+export function parseInvite(s) {
+  const str = String(s || '').trim();
+  if (!str.startsWith('mfx1:')) return null;
+  try {
+    const j = JSON.parse(Buffer.from(str.slice(5), 'base64url').toString('utf8'));
+    return { url: j.u, token: j.t, name: j.n };
+  } catch { throw new HttpError(400, 'Convite inválido'); }
+}
+export const makeInvite = ({ url, token, name }) => `mfx1:${Buffer.from(JSON.stringify({ u: url, t: token, n: name })).toString('base64url')}`;
+
+const peerHeaders = (peer) => ({ Authorization: `Bearer ${peer.token}`, 'X-Mesh-Server': S.mesh?.name || S.siteName || 'MOVIESFLIX' });
+
+function peerError(e, peer) {
+  const st = e.response?.status;
+  const msg = e.response?.data?.error;
+  if (st === 401) return `Token recusado pelo servidor${msg ? ` (${msg})` : ''}`;
+  if (st === 403) return msg || 'O servidor não está a partilhar';
+  if (st === 404) return `Não é uma API MOVIESFLIX com APIMesh (404 em ${peer.url}/mesh/info)`;
+  if (st) return `${st}${msg ? ` — ${msg}` : ''}`;
+  if (/ENOTFOUND|EAI_AGAIN/.test(e.code)) return `O endereço não resolve (${e.code})`;
+  if (e.code === 'ECONNREFUSED') return 'Ligação recusada';
+  if (/ETIMEDOUT|ECONNABORTED/.test(e.code)) return 'Sem resposta (timeout)';
+  return e.message;
+}
+
+/** testa url+token antes de guardar */
+export async function testPeer({ url, token }) {
+  const base = normalizeUrl(url);
+  if (!String(token || '').startsWith('mfx_')) throw new HttpError(400, 'O token tem de começar por mfx_');
+  const t0 = Date.now();
+  try {
+    const { data } = await http.get(`${base}/mesh/info`, { headers: peerHeaders({ token }) });
+    if (data?.app !== 'MOVIESFLIX') throw new Error('A resposta não é de uma API MOVIESFLIX');
+    return { ok: true, url: base, latency: Date.now() - t0, info: data };
+  } catch (e) {
+    return { ok: false, url: base, latency: Date.now() - t0, error: peerError(e, { url: base }) };
+  }
+}
+
+export async function listPeers({ withToken = false } = {}) {
+  const [rows] = await pool.query('SELECT * FROM mesh_peers ORDER BY created_at');
+  return rows.map((p) => ({ ...p, enabled: !!p.enabled, token: withToken ? p.token : `${p.token.slice(0, 12)}…` }));
+}
+
+async function getPeer(id) {
+  const [[p]] = await pool.query('SELECT * FROM mesh_peers WHERE id = ?', [id]);
+  return p ? { ...p, enabled: !!p.enabled } : null;
+}
+
+export async function addPeer({ url, token, name, invite }) {
+  const inv = invite ? parseInvite(invite) : null;
+  const u = inv?.url || url;
+  const tk = String(inv?.token || token || '').trim();
+  const test = await testPeer({ url: u, token: tk });
+  if (!test.ok) throw new HttpError(400, `Não foi possível ligar: ${test.error}`);
+  const [[dup]] = await pool.query('SELECT id FROM mesh_peers WHERE url = ?', [test.url]);
+  if (dup) throw new HttpError(409, 'Esse servidor já está ligado');
+  const id = crypto.randomBytes(4).toString('hex');
+  const label = String(name || inv?.name || test.info.name || new URL(test.url).hostname).slice(0, 120);
+  await pool.query(
+    'INSERT INTO mesh_peers (id, name, url, token, remote_name, remote_version, status, last_checked, latency_ms, movies, series, episodes) VALUES (?, ?, ?, ?, ?, ?, ?, NOW(), ?, ?, ?, ?)',
+    [id, label, test.url, tk, test.info.name, String(test.info.mesh), 'ok', test.latency, test.info.movies, test.info.series, test.info.episodes],
+  );
+  cache.delete(id);
+  return getPeer(id);
+}
+
+export async function updatePeer(id, b) {
+  const p = await getPeer(id);
+  if (!p) throw new HttpError(404, 'Servidor não encontrado');
+  const next = { name: b.name ?? p.name, enabled: b.enabled ?? p.enabled, url: b.url ? normalizeUrl(b.url) : p.url, token: b.token ? String(b.token).trim() : p.token };
+  if (b.url || b.token) {
+    const t = await testPeer(next);
+    if (!t.ok) throw new HttpError(400, `Não foi possível ligar: ${t.error}`);
+  }
+  await pool.query('UPDATE mesh_peers SET name = ?, enabled = ?, url = ?, token = ? WHERE id = ?', [String(next.name).slice(0, 120), next.enabled ? 1 : 0, next.url, next.token, id]);
+  cache.delete(id);
+  return getPeer(id);
+}
+
+export async function deletePeer(id) {
+  const [r] = await pool.query('DELETE FROM mesh_peers WHERE id = ?', [id]);
+  if (!r.affectedRows) throw new HttpError(404, 'Servidor não encontrado');
+  cache.delete(id);
+}
+
+/** verifica um servidor e atualiza o estado guardado */
+export async function checkPeer(id) {
+  const p = await getPeer(id);
+  if (!p) throw new HttpError(404, 'Servidor não encontrado');
+  const t = await testPeer(p);
+  await pool.query('UPDATE mesh_peers SET status = ?, last_error = ?, last_checked = NOW(), latency_ms = ?, remote_name = COALESCE(?, remote_name), remote_version = COALESCE(?, remote_version), movies = COALESCE(?, movies), series = COALESCE(?, series), episodes = COALESCE(?, episodes) WHERE id = ?',
+    [t.ok ? 'ok' : 'error', t.ok ? null : String(t.error).slice(0, 1000), t.latency, t.info?.name || null, t.info ? String(t.info.mesh) : null, t.info?.movies ?? null, t.info?.series ?? null, t.info?.episodes ?? null, id]);
+  if (t.ok) cache.delete(id);
+  return { ...t, peer: await getPeer(id) };
+}
+
+/* ================= catálogos remotos (cache) ================= */
+
+const cache = new Map(); // peerId → { at, items, error }
+
+async function peerCatalog(p) {
+  const c = cache.get(p.id);
+  if (c && Date.now() - c.at < CATALOG_TTL) return c;
+  try {
+    const { data } = await http.get(`${p.url}/mesh/catalog`, { headers: peerHeaders(p), timeout: 30000 });
+    const items = (data.items || []).map((m) => ({ ...m, peer_id: p.id, peer_name: p.name, rid: remoteId(p.id, m.id) }));
+    const entry = { at: Date.now(), items, error: null };
+    cache.set(p.id, entry);
+    pool.query("UPDATE mesh_peers SET status = 'ok', last_error = NULL, last_checked = NOW() WHERE id = ?", [p.id]).catch(() => {});
+    return entry;
+  } catch (e) {
+    const entry = { at: Date.now() - CATALOG_TTL + 60000, items: c?.items || [], error: peerError(e, p) }; // tenta de novo daqui a 1 min
+    cache.set(p.id, entry);
+    pool.query("UPDATE mesh_peers SET status = 'error', last_error = ?, last_checked = NOW() WHERE id = ?", [entry.error.slice(0, 1000), p.id]).catch(() => {});
+    return entry;
+  }
+}
+
+async function activePeers() {
+  if (!S.mesh?.showRemote) return [];
+  const [rows] = await pool.query('SELECT * FROM mesh_peers WHERE enabled = 1 ORDER BY created_at');
+  return rows;
+}
+
+export async function refreshPeerCatalog(id) {
+  cache.delete(id);
+  const p = await getPeer(id);
+  if (!p) throw new HttpError(404, 'Servidor não encontrado');
+  const c = await peerCatalog(p);
+  return { items: c.items.length, error: c.error };
+}
+
+async function allRemote() {
+  const peers = await activePeers();
+  const lists = await Promise.all(peers.map((p) => peerCatalog(p).then((c) => c.items).catch(() => [])));
+  return lists.flat();
+}
+
+/* ---------- cartões para o site (mesmo formato dos locais) ---------- */
+
+const movieCard = (m) => ({
+  kind: 'movie', key: `m:${m.rid}`, id: m.rid, title: m.name, year: m.year, imdbrating: m.imdbrating, genre: m.genre, plot: m.plot,
+  hits: m.hits, image_id: m.has_image ? m.rid : null, added: m.creation_date, peer: m.peer_name,
+});
+
+function seriesCards(items) {
+  const by = new Map();
+  for (const m of items.filter((x) => x.type === 'series')) {
+    const k = `${m.peer_id}|${m.name}`;
+    if (!by.has(k)) by.set(k, []);
+    by.get(k).push(m);
+  }
+  return [...by.values()].map((eps) => {
+    eps.sort((a, b) => (a.season ?? 0) - (b.season ?? 0) || (a.episode ?? 0) - (b.episode ?? 0));
+    const f = eps[0];
+    const skey = remoteId(f.peer_id, f.name);
+    return {
+      kind: 'series', key: `s:${skey}`, name: f.name, series_key: skey, title: f.name,
+      year: Math.min(...eps.map((e) => e.year || 9999)) === 9999 ? null : Math.min(...eps.map((e) => e.year || 9999)),
+      imdbrating: eps.find((e) => e.imdbrating)?.imdbrating || null, genre: eps.find((e) => e.genre)?.genre || null, plot: eps.find((e) => e.plot)?.plot || null,
+      hits: eps.reduce((a, e) => a + (e.hits || 0), 0), seasons: new Set(eps.map((e) => e.season)).size, episodes: eps.length,
+      image_id: eps.find((e) => e.has_image)?.rid || null, first_id: f.rid,
+      added: eps.reduce((a, e) => (new Date(e.creation_date) > new Date(a) ? e.creation_date : a), f.creation_date), peer: f.peer_name,
+    };
+  });
+}
+
+export async function remoteCards(type) {
+  const items = await allRemote();
+  if (type === 'series') return seriesCards(items);
+  return items.filter((m) => m.type !== 'series').map(movieCard);
+}
+
+/** linhas da página inicial: uma por servidor ligado */
+export async function remoteRows() {
+  const peers = await activePeers();
+  const rows = [];
+  for (const p of peers) {
+    const c = await peerCatalog(p).catch(() => null);
+    if (!c?.items.length) continue;
+    const cards = [...c.items.filter((m) => m.type !== 'series').map(movieCard), ...seriesCards(c.items)]
+      .sort((a, b) => new Date(b.added) - new Date(a.added)).slice(0, 40);
+    rows.push({ key: `mesh:${p.id}`, title: `Na rede · ${p.name}`, items: cards, mesh: true });
+  }
+  return rows;
+}
+
+export async function remoteSearch(q) {
+  const needle = String(q || '').toLowerCase();
+  if (!needle) return [];
+  const items = (await allRemote()).filter((m) => `${m.name} ${m.genre || ''}`.toLowerCase().includes(needle));
+  return [...seriesCards(items), ...items.filter((m) => m.type !== 'series').map(movieCard)].slice(0, 60);
+}
+
+/* ---------- títulos remotos individuais ---------- */
+
+async function resolveRemote(rid) {
+  const [, peerId, id] = String(rid).match(REMOTE_RE) || [];
+  const p = peerId && (await getPeer(peerId));
+  if (!p || !p.enabled) throw new HttpError(404, 'Servidor da rede não encontrado ou desligado');
+  return { p, id };
+}
+
+function liteOut(m) {
+  const { peer_id: _p, rid, ...rest } = m;
+  return { ...rest, id: rid, series_key: m.type === 'series' ? remoteId(m.peer_id, m.name) : undefined, peer: m.peer_name };
+}
+
+export async function remoteLite(rid) {
+  const { p, id } = await resolveRemote(rid);
+  const c = await peerCatalog(p);
+  const m = c.items.find((x) => String(x.id) === id);
+  if (!m) throw new HttpError(404, c.error ? `${p.name}: ${c.error}` : 'Não encontrado no servidor da rede');
+  return liteOut(m);
+}
+
+export async function remoteMediaInfo(rid) {
+  const m = await remoteLite(rid);
+  return { imdbid: m.imdbid, type: m.type, season: m.season, episode: m.episode, has_sub: m.has_subtitle };
+}
+
+export async function remoteSeries(skey) {
+  const { p, id: name } = await resolveRemote(skey);
+  const c = await peerCatalog(p);
+  const eps = c.items.filter((m) => m.type === 'series' && m.name === name)
+    .sort((a, b) => (a.season ?? 0) - (b.season ?? 0) || (a.episode ?? 0) - (b.episode ?? 0));
+  if (!eps.length) throw new HttpError(404, 'Série não encontrada no servidor da rede');
+  const seasons = {};
+  for (const e of eps) (seasons[e.season ?? 0] ||= []).push(liteOut(e));
+  return {
+    name, series_key: skey, peer: p.name,
+    plot: eps.find((e) => e.plot)?.plot || null, genre: eps.find((e) => e.genre)?.genre || null, imdbid: eps[0].imdbid, year: eps[0].year,
+    imdbrating: eps.find((e) => e.imdbrating)?.imdbrating || null, cover_id: eps.find((e) => e.has_image)?.rid || null, episodes: eps.length,
+    seasons: Object.entries(seasons).map(([season, episodes]) => ({ season: Number(season), episodes })),
+  };
+}
+
+/** proxy de imagem/legenda/vídeo (passa Range e os cabeçalhos certos) */
+async function proxy(rid, kind, req, res) {
+  const { p, id } = await resolveRemote(rid);
+  const headers = peerHeaders(p);
+  if (kind === 'stream' && req.headers.range) headers.Range = req.headers.range;
+  const ctrl = new AbortController();
+  req.on('close', () => ctrl.abort());
+  let r;
+  try {
+    r = await axios.get(`${p.url}/mesh/media/${encodeURIComponent(id)}/${kind === 'subtitle' ? 'subtitle.vtt' : kind}`, {
+      headers, responseType: 'stream', timeout: kind === 'stream' ? 0 : 20000, signal: ctrl.signal, validateStatus: () => true, maxRedirects: 0,
+    });
+  } catch (e) {
+    if (e.name === 'CanceledError') return;
+    throw new HttpError(502, `${p.name}: ${peerError(e, p)}`);
+  }
+  if (r.status >= 400) {
+    r.data.resume();
+    throw new HttpError(r.status === 401 ? 502 : r.status, r.status === 401 ? `${p.name} recusou o token` : `${p.name} respondeu ${r.status}`);
+  }
+  const pass = ['content-type', 'content-length', 'content-range', 'accept-ranges', 'cache-control', 'last-modified', 'etag'];
+  const out = {};
+  for (const h of pass) if (r.headers[h]) out[h] = r.headers[h];
+  res.writeHead(r.status, out);
+  r.data.pipe(res);
+  r.data.on('error', () => res.destroy());
+}
+
+export const remoteImage = (rid, req, res) => proxy(rid, 'image', req, res);
+export const remoteSubtitle = (rid, req, res) => proxy(rid, 'subtitle', req, res);
+export const remoteStream = (rid, req, res) => proxy(rid, 'stream', req, res);
+
+/** estado para o painel */
+export async function meshOverview() {
+  const peers = await listPeers();
+  return peers.map((p) => {
+    const c = cache.get(p.id);
+    return { ...p, cached: c ? { items: c.items.length, at: new Date(c.at).toISOString(), error: c.error } : null };
+  });
+}

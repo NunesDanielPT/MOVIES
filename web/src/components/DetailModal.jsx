@@ -9,7 +9,7 @@ export default function DetailModal() {
   const { detail: card, closeDetail, listKeys, toggleList, user } = useStore();
   const navigate = useNavigate();
   const isSeries = card.kind === 'series' || card.kind === 'episode';
-  const seriesName = card.kind === 'episode' ? card.name : card.name || card.title;
+  const seriesName = card.series_key || (card.kind === 'episode' ? card.name : card.name || card.title);
   const listKey = isSeries ? `s:${seriesName}` : card.key;
 
   const [series, setSeries] = useState(null);
@@ -72,7 +72,7 @@ export default function DetailModal() {
             <div className="detail-poster"><Art id={cover} title={card.title} /></div>
             <div className="detail-text">
               <div className="hero-kicker">{isSeries ? 'SÉRIE' : 'FILME'}</div>
-              <h2 className="detail-title">{isSeries ? seriesName : card.title}</h2>
+              <h2 className="detail-title">{isSeries ? (series?.name || card.title || seriesName) : card.title}</h2>
               <div className="hero-meta">
                 {rating(info?.imdbrating || card.imdbrating) && <span className="imdb"><Star size={13} fill="currentColor" />{rating(info?.imdbrating || card.imdbrating)}</span>}
                 {(info?.year || card.year) && <span>{info?.year || card.year}</span>}

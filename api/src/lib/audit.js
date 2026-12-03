@@ -9,6 +9,16 @@ import { mask } from './httplog.js';
 // "MÉTODO /rota" → [ação, descrição, tipo de entidade]
 const ACTIONS = {
   'POST /admin/media': ['media.create', 'Adicionou título à biblioteca', 'media'],
+  'POST /admin/mesh/tokens': ['mesh.token_create', 'Criou um token do APIMesh', 'mesh'],
+  'PUT /admin/mesh/tokens/:id': ['mesh.token_update', 'Alterou um token do APIMesh', 'mesh'],
+  'DELETE /admin/mesh/tokens/:id': ['mesh.token_delete', 'Apagou um token do APIMesh', 'mesh'],
+  'POST /admin/mesh/peers': ['mesh.peer_add', 'Ligou a um servidor do APIMesh', 'mesh'],
+  'PUT /admin/mesh/peers/:id': ['mesh.peer_update', 'Alterou um servidor do APIMesh', 'mesh'],
+  'DELETE /admin/mesh/peers/:id': ['mesh.peer_delete', 'Removeu um servidor do APIMesh', 'mesh'],
+  'POST /admin/mesh/peers/:id/check': ['mesh.peer_check', 'Verificou um servidor do APIMesh', 'mesh'],
+  'POST /admin/uploads': ['media.upload', 'Começou a enviar um vídeo', 'media'],
+  'POST /admin/uploads/:id/complete': ['media.upload_done', 'Terminou o envio de um vídeo', 'media'],
+  'DELETE /admin/uploads/:id': ['media.upload_cancel', 'Cancelou o envio de um vídeo', 'media'],
   'PUT /admin/media/:id': ['media.update', 'Editou título', 'media'],
   'DELETE /admin/media/:id': ['media.delete', 'Apagou título', 'media'],
   'POST /admin/media/delete': ['media.bulk_delete', 'Apagou títulos em lote', 'media'],

@@ -94,6 +94,21 @@ Admin → **Migração**:
 
 O contentor `movies-api` tem de chegar à base de dados de origem (mesma rede Docker ou IP acessível). A origem só é lida; pode repetir-se (com "Atualizar os que já existem" atualiza em vez de duplicar).
 
+## Conversão com a gráfica (opcional)
+
+No `stack.yml`, no serviço `movies-api`, há um bloco comentado **⚡ CONVERSÃO PARA MP4 COM A GRÁFICA**:
+
+- **Intel / AMD** (ex.: gráfica Intel integrada): descomenta só `devices: - /dev/dri:/dev/dri`.
+- **NVIDIA**: instala no servidor o driver e o NVIDIA Container Toolkit, descomenta o bloco `deploy:` e, em `environment`, `NVIDIA_VISIBLE_DEVICES: "all"` e `NVIDIA_DRIVER_CAPABILITIES: "compute,video,utility"`.
+
+Depois **Update the stack** → Admin → Definições → Conversão (ffmpeg) → **Detetar de novo**.
+
+## APIMesh (partilhar com outros servidores)
+
+Admin → **APIMesh**: confirma o *Endereço da minha API* (o subdomínio público da API), **Gerar token** e envia o convite `mfx1:…` à outra pessoa. Ela cola-o em APIMesh → Servidores ligados → **Testar** → **Ligar**. A API de quem partilha tem de estar acessível pela internet.
+
+**Envio de vídeos:** se ao enviar um vídeo na Biblioteca aparecer o erro **413**, aumenta o limite do reverse proxy da API (Nginx Proxy Manager → o host da API → *Advanced* → `client_max_body_size 64m;`).
+
 ## Atualizar para uma versão nova
 
 1. Push para o GitHub → espera que o **Actions** fique verde

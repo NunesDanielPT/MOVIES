@@ -76,6 +76,7 @@ export function startFileJob({ src, dest, mode = 'hardlink', label }) {
 /* ------------------------------------------------------------------ */
 import { spawn } from 'node:child_process';
 import { S } from '../settings.js';
+import { buildArgs, pickBackend } from './ffmpeg.js';
 
 function run(cmd, args) {
   return new Promise((resolve, reject) => {
@@ -100,7 +101,6 @@ export async function probe(file) {
   };
 }
 
-const BROWSER_VIDEO = new Set(['h264', 'hevc', 'vp9', 'av1']);
 const TEXT_SUBS = new Set(['subrip', 'ass', 'ssa', 'mov_text', 'webvtt', 'text']);
 
 /**
@@ -120,38 +120,48 @@ export function startConvertJob({ src, dest, mode = 'copy', label, onDone }) {
     try { await fsp.access(dest); throw new Error('O ficheiro de destino já existe'); } catch (e) { if (e.code !== 'ENOENT') throw e; }
     const info = await probe(src);
     if (!info.video) throw new Error('Sem faixa de vídeo');
-    const vcodec = info.video.codec_name;
-    const copyVideo = BROWSER_VIDEO.has(vcodec) && !(info.video.pix_fmt || '').includes('10') || vcodec === 'hevc';
-    const a0 = info.audio[0];
-    const copyAudio = a0 && a0.codec_name === 'aac';
-
     const tmp = `${dest}.part.mp4`;
-    const args = ['-y', '-hide_banner', '-nostats', '-progress', 'pipe:1', '-i', src, '-map', '0:v:0'];
-    if (a0) args.push('-map', '0:a:0');
-    args.push(...(copyVideo ? ['-c:v', 'copy'] : ['-c:v', 'libx264', '-preset', 'veryfast', '-crf', String(S.ffmpegCrf || 21), '-pix_fmt', 'yuv420p']));
-    if (vcodec === 'hevc' && copyVideo) args.push('-tag:v', 'hvc1');
-    if (a0) args.push(...(copyAudio ? ['-c:a', 'copy'] : ['-c:a', 'aac', '-b:a', (a0.channels || 2) > 2 ? '384k' : '192k']));
-    args.push('-sn', '-movflags', '+faststart', tmp);
-    job.method = `ffmpeg (${copyVideo ? `vídeo copiado ${vcodec}` : `vídeo ${vcodec}→h264`}, ${copyAudio ? 'áudio copiado' : 'áudio→aac'})`;
 
-    await new Promise((resolve, reject) => {
-      const p = spawn('ffmpeg', args);
-      let err = '';
-      p.stdout.on('data', (d) => {
-        const m = /out_time_(?:us|ms)=(\d+)/.exec(String(d));
-        if (m && info.duration) job.progress = Math.min(99.9, Math.round((Number(m[1]) / 1e6 / info.duration) * 1000) / 10);
+    const encode = (backend) => {
+      const { args, label } = buildArgs({ src, out: tmp, info, backend });
+      job.method = `ffmpeg: ${label}`;
+      job.backend = backend;
+      job.command = `ffmpeg ${args.join(' ')}`;
+      return new Promise((resolve, reject) => {
+        const p = spawn('ffmpeg', args);
+        job.pid = p.pid;
+        let err = '';
+        p.stdout.on('data', (d) => {
+          const m = /out_time_(?:us|ms)=(\d+)/.exec(String(d));
+          if (m && info.duration) job.progress = Math.min(99.9, Math.round((Number(m[1]) / 1e6 / info.duration) * 1000) / 10);
+          const sp = /speed=\s*([\d.]+)x/.exec(String(d));
+          if (sp && Number(sp[1]) > 0 && Number(sp[1]) < 500) job.speed = Math.round(Number(sp[1]) * 10) / 10;
+          job.updatedAt = new Date().toISOString();
+        });
+        p.stderr.on('data', (d) => { err = (err + d).slice(-3000); });
+        p.on('error', (e) => reject(e.code === 'ENOENT' ? new Error('ffmpeg não está instalado') : e));
+        p.on('close', (code) => (code === 0 ? resolve() : reject(new Error(err.split('\n').filter(Boolean).slice(-3).join(' ') || `ffmpeg terminou com o código ${code}`))));
       });
-      p.stderr.on('data', (d) => { err = (err + d).slice(-2000); });
-      p.on('error', (e) => reject(e.code === 'ENOENT' ? new Error('ffmpeg não está instalado') : e));
-      p.on('close', (code) => (code === 0 ? resolve() : reject(new Error(err.split('\n').filter(Boolean).slice(-2).join(' ')))));
-    }).catch(async (e) => { await fsp.unlink(tmp).catch(() => {}); throw e; });
+    };
+
+    const backend = await pickBackend();
+    try {
+      await encode(backend);
+    } catch (e) {
+      await fsp.unlink(tmp).catch(() => {});
+      // a GPU falhou (driver, formato não suportado…) → tenta no CPU
+      if (backend === 'cpu' || !S.ffmpeg?.hwFallback) throw e;
+      job.warning = `A ${backend === 'nvidia' ? 'NVIDIA' : 'gráfica Intel/AMD'} falhou (${e.message.slice(0, 200)}) — convertido no CPU`;
+      job.progress = 0;
+      await encode('cpu').catch(async (e2) => { await fsp.unlink(tmp).catch(() => {}); throw e2; });
+    }
     await fsp.rename(tmp, dest);
 
     // legenda de texto embutida (mkv) → WebVTT
     let subtitleVtt = null;
     const sub = info.subs.find((x) => TEXT_SUBS.has(x.codec_name) && /^(por|pt)/i.test(x.tags?.language || ''))
       || info.subs.find((x) => TEXT_SUBS.has(x.codec_name));
-    if (sub) {
+    if (sub && S.ffmpeg?.extractSubs !== false) {
       subtitleVtt = await run('ffmpeg', ['-v', 'error', '-i', src, '-map', `0:${sub.index}`, '-f', 'webvtt', 'pipe:1']).catch(() => null);
     }
     if (mode === 'move') await fsp.unlink(src).catch(() => {});

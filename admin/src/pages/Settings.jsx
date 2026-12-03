@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Save, Plug, Globe, Download, Database, HardDrive, FolderSync, CheckCircle2, AlertTriangle, ListChecks, ExternalLink, Magnet, Captions, FileVideo } from 'lucide-react';
-import { api, timeAgo } from '../api.js';
+import { api, timeAgo, SITE_URL } from '../api.js';
+import FfmpegSettings from '../components/FfmpegSettings.jsx';
 import { Field, Spinner, useToast, Progress } from '../components/ui.jsx';
 import { useSite } from '../App.jsx';
 
@@ -89,6 +90,21 @@ export default function Settings() {
           </div>
           <Toggle checked={s.require_login} onChange={(v) => set('require_login', v)} title="Exigir login para ver" desc="Desligado: qualquer pessoa com o link vê o catálogo (sem 'A minha lista' nem 'Continuar a ver')." />
           <Toggle checked={s.allow_signup} onChange={(v) => set('allow_signup', v)} title="Permitir criar conta no site" desc="Desligado: só tu crias contas em Utilizadores." />
+          <div className="section-label mt">Introdução antes dos filmes</div>
+          <Toggle checked={s.intro_enabled} onChange={(v) => set('intro_enabled', v)} title="Mostrar a introdução MOVIESFLIX" desc="Animação com o logotipo antes de começar um filme ou episódio. Pode ser saltada com um clique." />
+          {s.intro_enabled && (<>
+            <Toggle checked={s.intro_sound} onChange={(v) => set('intro_sound', v)} title="Com som" desc="Som de abertura sintetizado no browser." />
+            <div className="form-grid">
+              <Field label="Quando mostrar" span={2}>
+                <select className="input" {...bind('intro_frequency')}>
+                  <option value="always">Sempre que começa um filme ou episódio</option>
+                  <option value="session">Uma vez por sessão (até fechar o browser)</option>
+                  <option value="title">Uma vez por título (não repete no mesmo filme/série)</option>
+                </select>
+              </Field>
+            </div>
+            <a className="btn btn-sm btn-ghost" href={`${SITE_URL || '/'}?intro=preview`} target="_blank" rel="noreferrer">Pré-visualizar no site</a>
+          </>)}
         </section>
 
         <section className="card pad">
@@ -163,12 +179,11 @@ export default function Settings() {
             <Field label="Episódios" span={2} hint="Ex.: tt14452776_s01_e01.mp4">
               <input className="input mono" {...bind('episode_path_pattern')} />
             </Field>
-            <Field label="Qualidade ao recodificar (CRF)" hint="18 = melhor · 23 = mais pequeno">
-              <input className="input" {...bind('ffmpeg_crf')} />
-            </Field>
           </div>
           <p className="small muted mt-s">⚠️ Mudar os padrões não move os ficheiros que já existem — a app passa a procurá-los no novo sítio.</p>
         </section>
+
+        <FfmpegSettings s={s} set={set} Toggle={Toggle} />
 
         <section className="card pad span-2">
           <h3 className="section-title"><Captions size={17} />Legendas (OpenSubtitles)</h3>
@@ -206,7 +221,9 @@ export default function Settings() {
                   {j.state === 'done' ? <CheckCircle2 size={15} className="ok" /> : j.state === 'error' ? <AlertTriangle size={15} className="err" /> : <Spinner size={15} />}
                   <span className="grow ellipsis small">{j.label}</span>
                   {j.state === 'running' && <div className="job-progress"><Progress value={j.progress} state="info" /></div>}
-                  {j.state === 'error' && <span className="err small ellipsis">{j.error}</span>}
+                  {j.state === 'running' && j.speed ? <span className="small mono muted">{j.speed}x</span> : null}
+                  {j.state === 'error' && <span className="err small ellipsis" title={j.error}>{j.error}</span>}
+                  {j.warning && <span className="small warn ellipsis" title={j.warning}><AlertTriangle size={13} />{j.warning}</span>}
                   {j.method && <span className="tag">{j.method}</span>}
                   <span className="small muted">{timeAgo(j.createdAt)}</span>
                 </li>

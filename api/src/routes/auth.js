@@ -10,7 +10,7 @@ const r = Router();
 
 // configuração pública (o front-end precisa antes do login)
 r.get('/config', (req, res) => {
-  res.json({ siteName: S.siteName, requireLogin: S.requireLogin, allowSignup: S.allowSignup });
+  res.json({ siteName: S.siteName, requireLogin: S.requireLogin, allowSignup: S.allowSignup, intro: S.intro, mesh: { enabled: S.mesh.enabled, showRemote: S.mesh.showRemote } });
 });
 
 // login (utilizadores e administradores)

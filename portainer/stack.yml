@@ -46,6 +46,13 @@ services:
       DB_ALLOW_PUBLIC_KEY_RETRIEVAL: "false"
 
       SITE_NAME: "MOVIESFLIX"
+      # ⚡ Conversão (ffmpeg): auto | none | nvidia | intel — muda-se depois em Admin → Definições
+      FFMPEG_HW: "auto"
+      # Só com NVIDIA (ver o bloco "CONVERSÃO PARA MP4 COM A GRÁFICA" mais abaixo):
+      # NVIDIA_VISIBLE_DEVICES: "all"
+      # NVIDIA_DRIVER_CAPABILITIES: "compute,video,utility"   # "video" é o que liga o NVENC
+      # APIMesh: nome com que os outros servidores te veem (vazio = nome do site)
+      MESH_NAME: ""
       # Logs (Admin → Logs): dias a guardar e DNS usados se o do sistema falhar (EAI_AGAIN)
       LOG_RETENTION_DAYS: "7"
       DNS_SERVERS: "1.1.1.1,8.8.8.8"
@@ -102,6 +109,25 @@ services:
       - 8.8.8.8
     extra_hosts:
       - "host.docker.internal:host-gateway"
+    # ─────────────────────────────────────────────────────────────
+    # ⚡ CONVERSÃO PARA MP4 COM A GRÁFICA (opcional)
+    #    Depois escolhe em Admin → Definições → Conversão (ffmpeg) → "Detetar de novo"
+    #
+    # Intel / AMD (VAAPI · Quick Sync) — ex.: servidor com gráfica Intel integrada:
+    # devices:
+    #   - /dev/dri:/dev/dri
+    #
+    # NVIDIA (NVENC) — precisa do NVIDIA Container Toolkit instalado no servidor
+    # (https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/install-guide.html)
+    # e das variáveis NVIDIA_* em cima (environment):
+    # deploy:
+    #   resources:
+    #     reservations:
+    #       devices:
+    #         - driver: nvidia
+    #           count: all
+    #           capabilities: [gpu, video, compute, utility]
+    # ─────────────────────────────────────────────────────────────
     networks:
       - movies
       # - rede-do-mysql                    # ⚠️ descomenta se o MySQL estiver noutro contentor

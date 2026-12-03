@@ -63,6 +63,14 @@
     <td><img src="docs/images/admin-migration.jpg" alt="Migração" /><br/><sub><b>Migração</b> — de MongoDB/MySQL/PostgreSQL/SQL Server/SQLite, campo a campo com arrastar e largar</sub></td>
   </tr>
   <tr>
+    <td><img src="docs/images/admin-mesh.jpg" alt="APIMesh" /><br/><sub><b>APIMesh</b> — partilhar o catálogo com outros servidores MOVIESFLIX</sub></td>
+    <td><img src="docs/images/admin-ffmpeg.jpg" alt="Conversão" /><br/><sub><b>Conversão para MP4</b> — ffmpeg em listas, com NVIDIA ou Intel</sub></td>
+  </tr>
+  <tr>
+    <td><img src="docs/images/admin-upload.jpg" alt="Enviar vídeo" /><br/><sub><b>Enviar vídeo</b> — fica {imdbid}.mp4, convertido se for preciso</sub></td>
+    <td><img src="docs/images/intro.jpg" alt="Introdução" /><br/><sub><b>Introdução</b> antes dos filmes (liga/desliga no painel)</sub></td>
+  </tr>
+  <tr>
     <td><img src="docs/images/admin-logs.jpg" alt="Logs" /><br/><sub><b>Logs</b> — cada pedido recebido e enviado, com headers e payloads</sub></td>
     <td><img src="docs/images/admin-audit.jpg" alt="Auditoria" /><br/><sub><b>Auditoria</b> — quem fez o quê, quando, e o que mudou</sub></td>
   </tr>
@@ -105,6 +113,8 @@ flowchart LR
 - Login com **Lembrar sessão**, contas por utilizador (cada um com a sua cor/avatar)
 - Destaque rotativo, filas *Continuar a ver*, *A minha lista*, *Adicionados recentemente*, *Mais vistos* (top 10), *Filmes*, *Séries*, *Melhor avaliados* e filas por género
 - Página de detalhe com sinopse, rating IMDb, géneros; nas séries: temporadas, episódios e progresso de cada um
+- **Introdução MOVIESFLIX** antes de cada filme/episódio (animação com o logotipo e som sintetizado; liga/desliga e frequência no painel)
+- Títulos de outros servidores do **APIMesh** numa fila própria por servidor, também em Filmes, Séries e na pesquisa
 - Player com **escolha de legendas** durante a reprodução: a legenda guardada na biblioteca ou qualquer uma do **OpenSubtitles** nas línguas configuradas (a última língua escolhida fica memorizada); retomar onde ficaste, contagem para o **próximo episódio**
 - Pesquisa instantânea, páginas Filmes/Séries com filtros e ordenação
 - No telemóvel: barra de navegação em baixo (Início, Séries, Filmes, Lista, Pedidos)
@@ -115,14 +125,15 @@ flowchart LR
 - **Procurar**: pesquisa no IMDb e, para cada título encontrado, vai buscar os torrents às fontes certas — filmes à API YTS pelo IMDb ID (`?query_term=tt…`) e ao Torznab; séries ao Torznab (Jackett/Prowlarr), com temporada/episódio. Um clique envia para o uTorrent com os dados do IMDb guardados para a importação; sem torrents → **Adicionar aos pedidos**
 - **Torrents**: adicionar magnet/URL (vários de uma vez) ou ficheiros `.torrent` (arrastar e largar), iniciar/pausar/parar/verificar, **Retomar** (resolve o *“Invalid download state, try resuming”*), apagar com ou sem ficheiros, ações em lote, ficheiros de cada torrent, velocidades e ETA ao vivo
 - **Guardar na biblioteca**: escolhe filme ou série, procura no IMDb (poster, rating, ano, géneros, sinopse; o IMDb ID é obrigatório porque dá o nome ao ficheiro), escolhe o disco e como tratar o ficheiro (hardlink / copiar / mover; não-MP4 é convertido). Em séries deteta `S01E02`/`1x02` e importa a temporada inteira de uma vez, associando as legendas certas
-- **Biblioteca**: vista em posters ou **tabela** com seleção múltipla e apagar em lote (confirmação com a lista de títulos e os caminhos dos ficheiros que vão ser apagados); editar tudo (nome, ano, rating, hits, data, disco, temporada/episódio…), poster por upload/URL/IMDb, legendas `.srt`/`.vtt`/`.ass` (convertidas para WebVTT em base64), pré-visualizar o vídeo, renomeia o ficheiro no disco quando mudas o nome, apagar com ou sem ficheiro. Séries editáveis em bloco
+- **Biblioteca**: **enviar o vídeo** em *Adicionar manualmente* (ou substituir o de um título): fica `{imdbid}.mp4` pelo padrão configurado, e MKV/AVI/MOV… são convertidos para MP4 — envio por partes (passa por proxies, mostra o progresso e retoma a parte que falhar); vista em posters ou **tabela** com seleção múltipla e apagar em lote (confirmação com a lista de títulos e os caminhos dos ficheiros que vão ser apagados); editar tudo (nome, ano, rating, hits, data, disco, temporada/episódio…), poster por upload/URL/IMDb, legendas `.srt`/`.vtt`/`.ass` (convertidas para WebVTT em base64), pré-visualizar o vídeo, renomeia o ficheiro no disco quando mudas o nome, apagar com ou sem ficheiro. Séries editáveis em bloco
 - **Discos**: pasta dos **torrents descarregados** (espaço, leitura/escrita, se dá hardlink para cada disco, e botão para aplicar a pasta no uTorrent); espaço usado/livre/total, **leitura e escrita em tempo real** (gráfico dos últimos 2 min), ocupação do disco, quantos filmes/séries há em cada um, e página para **configurar os caminhos** (com teste da pasta e lista das pastas montadas no contentor)
 - **Migração**: liga a MongoDB, MySQL/MariaDB, PostgreSQL, SQL Server ou SQLite; lista sozinho as bases de dados, tabelas/coleções e campos; arrastas cada campo de origem para a coluna de destino (qualquer tabela da BD movies, normalmente `media`), pré-visualizas e importas. Mantém o `_id` do MongoDB, converte posters/legendas (URL, BLOB, SRT) para base64 e deteta temporada/episódio
 - **Logs**: tabela com todos os pedidos recebidos e feitos pela API (IMDb, API de filmes, Torznab, uTorrent, OpenSubtitles…) — sucesso/erro, host:porta, duração, utilizador; em **Detalhes**: headers, query, payload enviado e recebido, DNS usado e erro completo (stack). Erros mais frequentes, filtros e **Diagnóstico de rede** (DNS do sistema vs 1.1.1.1/8.8.8.8 + HTTP para cada serviço). Sem máscaras (passwords e tokens aparecem tal como foram enviados); retenção em `LOG_RETENTION_DAYS`
 - **Auditoria**: cada ação dos administradores (CRUD de filmes/séries, mudança de disco, pesquisas, downloads, importações, pedidos, utilizadores, definições, logins) com quem/quando/IP e o que mudou (antes → depois)
 - **Pedidos**: ao abrir a página verifica se já há torrents para cada pedido (com botão Descarregar, que aprova o pedido); aprovar, marcar como disponível, recusar
+- **APIMesh**: rede entre servidores MOVIESFLIX — gera tokens/convites para partilhares o teu catálogo, liga-te aos servidores de outras pessoas e vê os títulos deles no teu site (ver [APIMesh](#-apimesh-partilha-entre-servidores))
 - **Utilizadores**: criar, editar, promover a admin, desativar, apagar
-- **Definições** (guardadas na base de dados, aplicadas na hora): nome do site, login obrigatório, registo aberto, ligação ao uTorrent (com botão *Testar*), URL de pesquisa do IMDb, URL/User-Agent/línguas do OpenSubtitles, API de filmes, indexador Torznab, trackers dos magnets, chave OMDb (opcional), modo de importação, mapeamento de caminhos
+- **Definições** (guardadas na base de dados, aplicadas na hora): nome do site, login obrigatório, registo aberto, ligação ao uTorrent (com botão *Testar*), URL de pesquisa do IMDb, URL/User-Agent/línguas do OpenSubtitles, API de filmes, indexador Torznab, trackers dos magnets, chave OMDb (opcional), modo de importação, mapeamento de caminhos, **conversão ffmpeg** (codec, velocidade, qualidade, resolução, áudio… em listas, com **aceleração NVIDIA/Intel**) e **introdução** antes dos filmes
 
 ### 💬 Legendas
 
@@ -257,6 +268,66 @@ Faz `push` para `main` → espera pelo GitHub Actions → no Portainer abre o st
 
 ---
 
+## 🌐 APIMesh (partilha entre servidores)
+
+Cada pessoa tem a sua instalação do MOVIESFLIX; o APIMesh liga-as para partilharem filmes e séries.
+
+```mermaid
+flowchart LR
+  subgraph A [O teu servidor]
+    SA[Site] --> AA[API]
+  end
+  subgraph B [Servidor do Zé]
+    AB[API] --> DB[(Discos do Zé)]
+  end
+  AA -- "token mfx_… do Zé<br/>catálogo · posters · vídeo" --> AB
+```
+
+1. **Quem partilha** (ex.: o Zé) vai a **Admin → APIMesh**, confirma o *Endereço da minha API* (o público, ex.: `https://api-movies.dominio-do-ze.pt`) e carrega em **Gerar token**. Aparece um **convite** `mfx1:…` (endereço + token) para copiar — o token só se vê nessa altura.
+2. **Quem quer ver** (tu) vai a **Admin → APIMesh → Servidores ligados**, cola o convite, **Testar ligação** → **Ligar**.
+3. No teu site aparece a fila **Na rede · Servidor do Zé**, e os títulos dele entram em Filmes, Séries e na pesquisa (com o selo do servidor).
+
+- Os vídeos, posters e legendas passam pela **tua** API (proxy, com avançar/recuar): o token nunca chega ao browser dos teus utilizadores
+- Cada token pode ser **só catálogo** ou **catálogo + vídeos**; vês quando e de onde foi usado, e podes **revogar** a qualquer momento
+- Só se partilha o catálogo **local** de cada servidor (não há reencaminhamento entre redes)
+- O catálogo de cada servidor fica em cache 10 minutos (`MESH_CACHE_MINUTES`); **Verificar** atualiza na hora
+- A API de quem partilha tem de estar acessível pela internet (o subdomínio da API, com HTTPS)
+- Endpoints usados entre servidores (com `Authorization: Bearer mfx_…`): `GET /api/mesh/info`, `/api/mesh/catalog`, `/api/mesh/media/:id/image|subtitle.vtt|stream`
+
+## ⚡ Conversão para MP4 e aceleração pela gráfica
+
+Na importação de torrents e ao enviar vídeos na Biblioteca, tudo fica em **MP4**. Em **Admin → Definições → Conversão para MP4 (ffmpeg)** escolhes (em listas): aceleração (Automático / NVIDIA / Intel-AMD / só CPU), codec (H.264 ou HEVC), copiar quando o browser já toca ou recodificar sempre, velocidade (preset), qualidade (CRF/CQ), resolução máxima, faixa de áudio pela língua, AAC (bitrate e canais), threads e aproveitamento das legendas embutidas. O painel mostra se a NVIDIA e a Intel estão disponíveis no contentor e qual está em uso. Se a gráfica falhar num ficheiro, a conversão é feita no CPU (opcional).
+
+**Intel / AMD (VAAPI · Quick Sync)** — ex.: servidor com gráfica Intel integrada. No stack, no serviço `movies-api`:
+
+```yaml
+    devices:
+      - /dev/dri:/dev/dri
+```
+
+**NVIDIA (NVENC)** — no servidor instala o driver da NVIDIA e o [NVIDIA Container Toolkit](https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/install-guide.html) (`nvidia-ctk runtime configure --runtime=docker` e reinicia o Docker). No stack, no serviço `movies-api`:
+
+```yaml
+    environment:
+      NVIDIA_VISIBLE_DEVICES: "all"
+      NVIDIA_DRIVER_CAPABILITIES: "compute,video,utility"   # "video" é o que liga o NVENC
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu, video, compute, utility]
+```
+
+Depois: **Update the stack** → Admin → Definições → Conversão → **Detetar de novo**. Os blocos já estão (comentados) nos stacks da pasta [`portainer/`](portainer/).
+
+> **Envio de vídeos e proxy:** o painel envia os vídeos em partes de 32 MB. Se a API estiver atrás de um reverse proxy (Nginx Proxy Manager, Traefik…) e der erro **413**, aumenta o limite do proxy da API para pelo menos `40m` (no NPM: *Advanced* → `client_max_body_size 64m;`).
+
+## 🎬 Introdução MOVIESFLIX
+
+Antes de um filme ou episódio, o site mostra uma animação com o logotipo (≈4 s, com som sintetizado no browser). Em **Admin → Definições → Site**: ligar/desligar, com ou sem som, e quando mostrar (sempre / uma vez por sessão / uma vez por título). Não se repete entre episódios seguidos, salta-se com o botão, Esc ou Espaço, e há um botão **Pré-visualizar no site**.
+
 ## ⚙️ Configurações comuns
 
 ### Mais discos
@@ -296,7 +367,7 @@ D:\Torrents=>/mnt/torrents
 ```
 
 ### Formatos de vídeo
-O player usa o `<video>` do browser: **MP4 (H.264 + AAC)** funciona em todo o lado. `.mkv` funciona no Chrome/Edge na maioria dos casos; `.avi` não. Se um ficheiro não tocar, converte-o para MP4.
+O player usa o `<video>` do browser: **MP4 (H.264 + AAC)** funciona em todo o lado. Por isso a app guarda tudo em MP4 e converte o resto (ver [Conversão para MP4](#-conversão-para-mp4-e-aceleração-pela-gráfica)).
 
 ### API noutro subdomínio
 O endereço da API é configurável no contentor `movies-web` com `API_URL` (ex.: `https://api.dominio.pt`), sem reconstruir imagens — ver [`portainer/README.md`](portainer/README.md#3c-subdomínios-diferentes-site-admin-e-api). Na API, `CORS_ORIGINS` limita que domínios a podem usar.
@@ -331,8 +402,9 @@ Públicas / utilizador (`Authorization: Bearer <token>`, ou `?t=<token>` em `<im
 | GET/PUT | `/api/me/progress/:id` · `/api/me/continue` | progresso |
 | GET/POST/DELETE | `/api/me/list` | a minha lista |
 | GET/POST | `/api/requests/search` · `/api/requests` · `/api/me/requests` | pedidos |
+| GET | `/api/mesh/info` · `/api/mesh/catalog` · `/api/mesh/media/:id/…` | APIMesh (para outros servidores, com token `mfx_…`) |
 
-Admin (`/api/admin/...`, só administradores): `dashboard`, `discover/movies`, `discover/torznab`, `discover/download`, `disks` (+ `mounts`, `check`), `torrents` (+ `add-url`, `add-file`, `bulk`, `:hash/start|stop|pause|unpause|forcestart|recheck|resume`, `:hash/import`), `media` (+ `subtitle`, `image`, `refresh-imdb`), `series/:nome`, `imdb/search`, `users`, `requests`, `settings` (+ `test-utorrent`), `jobs`.
+Admin (`/api/admin/...`, só administradores): `dashboard`, `discover/movies`, `discover/torznab`, `discover/download`, `disks` (+ `mounts`, `check`), `torrents` (+ `add-url`, `add-file`, `bulk`, `:hash/start|stop|pause|unpause|forcestart|recheck|resume`, `:hash/import`), `media` (+ `subtitle`, `image`, `refresh-imdb`), `series/:nome`, `imdb/search`, `users`, `requests`, `settings` (+ `test-utorrent`), `jobs`, `ffmpeg`, `uploads` (envio por partes), `mesh` (+ `tokens`, `peers`, `test`), `migration`, `logs`, `audit`.
 
 A classe do uTorrent está em [`api/src/lib/utorrent.js`](api/src/lib/utorrent.js) (versão revista do `utorrent.class.js` original: renovação automática do token, ações em lote, `.torrent` por upload, estado real a partir da bitmask, sem pedidos N+1).
 

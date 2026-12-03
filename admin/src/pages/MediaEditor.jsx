@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
-import { Save, Trash2, Upload, RefreshCw, Captions, X, FileVideo, CheckCircle2, AlertTriangle, Play, Link2, Search } from 'lucide-react';
-import { api, imageUrl, streamUrl, subtitleUrl, API_IS_CROSS_ORIGIN } from '../api.js';
-import { Modal, Field, Spinner, useToast, Poster } from '../components/ui.jsx';
+import { Save, Trash2, Upload, RefreshCw, Captions, X, FileVideo, CheckCircle2, AlertTriangle, Play, Link2, Search, CloudUpload, Ban } from 'lucide-react';
+import { api, imageUrl, streamUrl, subtitleUrl, API_IS_CROSS_ORIGIN, uploadVideo, formatBytes } from '../api.js';
+import { Modal, Field, Spinner, useToast, Poster, Progress } from '../components/ui.jsx';
 import DeleteModal from '../components/DeleteModal.jsx';
 import ImdbPicker from '../components/ImdbPicker.jsx';
 
@@ -23,6 +23,12 @@ export default function MediaEditor({ id, defaultType = 'movies', onClose, onSav
   const [bust, setBust] = useState(Date.now());
   const subRef = useRef();
   const imgRef = useRef();
+  const vidRef = useRef();
+  const abortRef = useRef();
+  const [video, setVideo] = useState(null); // ficheiro escolhido para enviar
+  const [up, setUp] = useState(null); // { phase: 'upload'|'convert'|'done'|'error', sent, total, speed, progress, method, error }
+  const [dragOver, setDragOver] = useState(false);
+  const busy = up && (up.phase === 'upload' || up.phase === 'convert');
 
   const load = async () => {
     const s = await api('/admin/settings');
@@ -46,24 +52,69 @@ export default function MediaEditor({ id, defaultType = 'movies', onClose, onSav
 
   async function save() {
     setSaving(true);
+    let mediaId = id;
     try {
       const body = { ...form };
       if (body.type !== 'series') { body.season = null; body.episode = null; }
       if (posterUrl) body.imageUrl = posterUrl;
       if (!body.creation_date) delete body.creation_date;
+      if (video) { body.ext = 'mp4'; body.file_path = ''; }
       if (id) {
         const r = await api(`/admin/media/${id}`, { method: 'PUT', body });
         if (r.renamed) toast('Ficheiro renomeado no disco', 'info');
-        toast('Guardado');
+        if (!video) toast('Guardado');
       } else {
-        await api('/admin/media', { method: 'POST', body });
-        toast('Adicionado à biblioteca');
+        const created = await api('/admin/media', { method: 'POST', body });
+        mediaId = created.id;
+        if (!video) toast('Adicionado à biblioteca');
       }
-      onSaved();
+      if (video) await sendVideo(mediaId);
+      else onSaved();
     } catch (e) {
       toast(e.message, 'error');
+      // o título foi criado mas o vídeo falhou → passa a editar esse título (para tentar de novo)
+      if (!id && mediaId) onSaved(mediaId);
     } finally {
       setSaving(false);
+    }
+  }
+
+  async function sendVideo(mediaId) {
+    const ctrl = new AbortController();
+    abortRef.current = ctrl;
+    setUp({ phase: 'upload', sent: 0, total: video.size, speed: 0 });
+    try {
+      const r = await uploadVideo(mediaId, video, {
+        replace: true,
+        signal: ctrl.signal,
+        onProgress: (p) => setUp((u) => ({ ...u, ...p })),
+      });
+      if (!r.converted) {
+        setUp({ phase: 'done', total: video.size, sent: video.size, path: r.path });
+        toast(`Vídeo guardado como ${r.path.split('/').pop()}`);
+        setTimeout(() => onSaved(), 700);
+        return;
+      }
+      // conversão em segundo plano → acompanha a tarefa
+      setUp((u) => ({ ...u, phase: 'convert', progress: 0, method: r.job.method, path: r.path }));
+      for (;;) {
+        await new Promise((res) => setTimeout(res, 1500));
+        if (ctrl.signal.aborted) return;
+        const j = (await api('/admin/jobs').catch(() => [])).find((x) => x.id === r.job.id);
+        if (!j) continue;
+        setUp((u) => ({ ...u, progress: j.progress, method: j.method, speed: j.speed, warning: j.warning }));
+        if (j.state === 'done') {
+          setUp((u) => ({ ...u, phase: 'done', progress: 100 }));
+          toast(`Convertido e guardado como ${r.path.split('/').pop()}`);
+          setTimeout(() => onSaved(), 700);
+          return;
+        }
+        if (j.state === 'error') throw new Error(`A conversão falhou: ${j.error}`);
+      }
+    } catch (e) {
+      if (e.name === 'AbortError') { setUp(null); toast('Envio cancelado', 'info'); return; }
+      setUp((u) => ({ ...u, phase: 'error', error: e.message }));
+      throw e;
     }
   }
 
@@ -141,15 +192,17 @@ export default function MediaEditor({ id, defaultType = 'movies', onClose, onSav
   return (
     <Modal
       open
-      onClose={onClose}
+      onClose={busy ? () => toast('Espera pelo fim do envio, ou cancela-o', 'info') : onClose}
       size="lg"
       title={id ? 'Editar' : 'Adicionar à biblioteca'}
-      subtitle={id ? `${m?.type === 'series' ? 'Episódio' : 'Filme'} · ${id}` : 'Regista um ficheiro que já está num dos discos'}
+      subtitle={id ? `${m?.type === 'series' ? 'Episódio' : 'Filme'} · ${id}` : 'Envia o vídeo daqui, ou regista um ficheiro que já está num dos discos'}
       footer={form && <>
         {id && <button className="btn btn-danger-ghost mr-auto" onClick={() => setDeleting(true)}><Trash2 size={15} />Apagar</button>}
-        <button className="btn btn-ghost" onClick={onClose}>Cancelar</button>
-        <button className="btn btn-primary" disabled={saving || !form.name || !form.disk || !form.ext} onClick={save}>
-          {saving ? <Spinner /> : <Save size={16} />} Guardar
+        {busy
+          ? <button className="btn btn-danger-ghost" onClick={() => abortRef.current?.abort()}><Ban size={15} />Cancelar envio</button>
+          : <button className="btn btn-ghost" onClick={onClose}>Cancelar</button>}
+        <button className="btn btn-primary" disabled={saving || busy || !form.name || !form.disk || !form.ext || (video && !/^tt\d{5,}$/.test(form.imdbid))} onClick={save} title={video && !/^tt\d{5,}$/.test(form.imdbid) ? 'Para enviar o vídeo é preciso o IMDb ID (dá o nome ao ficheiro)' : ''}>
+          {saving ? <Spinner /> : video ? <CloudUpload size={16} /> : <Save size={16} />} {video ? 'Guardar e enviar vídeo' : 'Guardar'}
         </button>
       </>}
     >
@@ -201,6 +254,10 @@ export default function MediaEditor({ id, defaultType = 'movies', onClose, onSav
           </aside>
 
           <div className="editor-main">
+            <VideoDrop
+              video={video} setVideo={setVideo} up={up} dragOver={dragOver} setDragOver={setDragOver} vidRef={vidRef}
+              hasFile={!!m?.file_exists} dest={destName(form)} disk={form.disk}
+            />
             {showImdb && (
               <div className="card pad mb">
                 <ImdbPicker initialQuery={form.name} initialYear={form.year} type={form.type} selectedId={form.imdbid} onPick={pick} />
@@ -276,5 +333,66 @@ export default function MediaEditor({ id, defaultType = 'movies', onClose, onSav
         onConfirm={remove}
       />
     </Modal>
+  );
+}
+
+const VIDEO_ACCEPT = 'video/*,.mkv,.avi,.mov,.m4v,.ts,.m2ts,.wmv,.webm,.mp4,.flv,.mpg,.mpeg';
+
+function destName(f) {
+  if (!f?.imdbid) return '<imdbid>.mp4';
+  return f.type === 'series' ? `${f.imdbid}_s${String(f.season || 0).padStart(2, '0')}_e${String(f.episode || 0).padStart(2, '0')}.mp4` : `${f.imdbid}.mp4`;
+}
+
+function VideoDrop({ video, setVideo, up, dragOver, setDragOver, vidRef, hasFile, dest, disk }) {
+  const ext = video ? (video.name.split('.').pop() || '').toLowerCase() : '';
+  if (up) {
+    const pct = up.phase === 'upload' ? (up.sent / up.total) * 100 : up.phase === 'convert' ? up.progress || 0 : 100;
+    return (
+      <div className={`video-drop busy ${up.phase}`}>
+        <div className="vd-head">
+          {up.phase === 'done' ? <CheckCircle2 size={18} className="ok" /> : up.phase === 'error' ? <AlertTriangle size={18} className="err" /> : <Spinner size={16} />}
+          <b>{{ upload: 'A enviar o vídeo…', convert: 'A converter para MP4…', done: 'Vídeo guardado', error: 'Falhou' }[up.phase]}</b>
+          <span className="grow" />
+          <span className="mono small">{up.phase === 'upload' ? `${formatBytes(up.sent)} / ${formatBytes(up.total)}${up.speed ? ` · ${formatBytes(up.speed)}/s` : ''}` : up.phase === 'convert' ? `${(up.progress || 0).toFixed(1)}%${up.speed ? ` · ${up.speed}x` : ''}` : ''}</span>
+        </div>
+        <Progress value={pct} state={up.phase === 'error' ? 'error' : up.phase === 'done' ? 'success' : 'info'} />
+        <div className="small muted vd-sub">
+          {up.phase === 'convert' && (up.method || 'ffmpeg')}
+          {up.phase === 'done' && <span className="mono">{up.path}</span>}
+          {up.phase === 'error' && <span className="err">{up.error}</span>}
+          {up.phase === 'upload' && <>Não feches esta janela. → <span className="mono">{dest}</span></>}
+        </div>
+        {up.warning && <div className="small warn">{up.warning}</div>}
+      </div>
+    );
+  }
+  return (
+    <div
+      className={`video-drop ${dragOver ? 'over' : ''} ${video ? 'has' : ''}`}
+      onClick={() => vidRef.current.click()}
+      onDragOver={(e) => { e.preventDefault(); setDragOver(true); }}
+      onDragLeave={() => setDragOver(false)}
+      onDrop={(e) => { e.preventDefault(); setDragOver(false); const f = e.dataTransfer.files?.[0]; if (f) setVideo(f); }}
+    >
+      <input ref={vidRef} type="file" accept={VIDEO_ACCEPT} hidden onChange={(e) => { if (e.target.files[0]) setVideo(e.target.files[0]); e.target.value = ''; }} />
+      {video ? (
+        <div className="vd-head" onClick={(e) => e.stopPropagation()}>
+          <FileVideo size={18} />
+          <div className="grow vd-name">
+            <b className="ellipsis">{video.name}</b>
+            <div className="small muted">{formatBytes(video.size)} · fica <span className="mono">{dest}</span> no disco <b>{disk || '—'}</b>{ext !== 'mp4' && <> · <span className="warn">.{ext} é convertido para MP4</span></>}{hasFile && <> · <span className="warn">substitui o vídeo atual</span></>}</div>
+          </div>
+          <button className="icon-btn" title="Tirar" onClick={() => setVideo(null)}><X size={15} /></button>
+        </div>
+      ) : (
+        <div className="vd-empty">
+          <CloudUpload size={22} />
+          <div>
+            <b>{hasFile ? 'Substituir o vídeo' : 'Enviar o vídeo'}</b> — arrasta para aqui ou clica para escolher
+            <div className="small muted">MP4, MKV, AVI, MOV… Fica com o nome <span className="mono">{dest}</span>; outros formatos são convertidos para MP4 (Definições → Conversão).</div>
+          </div>
+        </div>
+      )}
+    </div>
   );
 }

@@ -9,6 +9,7 @@ function apiBase() {
   return /\/api$/.test(url) ? url : `${url}/api`;
 }
 const BASE = apiBase();
+export const API_BASE = BASE;
 /** a API está noutro domínio/subdomínio? (o <video> precisa de crossOrigin para as legendas) */
 export const API_IS_CROSS_ORIGIN = /^https?:\/\//.test(BASE) && new URL(BASE).origin !== window.location.origin;
 export const SITE_URL = RUNTIME.siteUrl || '/';
@@ -92,4 +93,43 @@ export function timeAgo(iso) {
   if (diff < 86400) return `há ${Math.floor(diff / 3600)} h`;
   if (diff < 86400 * 30) return `há ${Math.floor(diff / 86400)} dias`;
   return new Date(iso).toLocaleDateString('pt-PT');
+}
+
+/**
+ * Envia um vídeo para um título, por partes (passa por proxies com limite de tamanho e
+ * repete só a parte que falhar). onProgress({ sent, total, speed }).
+ */
+export async function uploadVideo(mediaId, file, { replace = false, onProgress, signal } = {}) {
+  const start = await api('/admin/uploads', { method: 'POST', body: { mediaId, filename: file.name, size: file.size, replace }, signal });
+  const { id, chunkSize } = start;
+  let offset = 0;
+  const t0 = Date.now();
+  try {
+    while (offset < file.size) {
+      if (signal?.aborted) throw new DOMException('Cancelado', 'AbortError');
+      const end = Math.min(file.size, offset + chunkSize);
+      let tries = 0;
+      for (;;) {
+        try {
+          const headers = { 'Content-Type': 'application/octet-stream' };
+          if (auth.token) headers.Authorization = `Bearer ${auth.token}`;
+          const res = await fetch(`${BASE}/admin/uploads/${id}?offset=${offset}`, { method: 'PUT', headers, body: file.slice(offset, end), signal });
+          const data = await res.json().catch(() => ({}));
+          if (res.status === 413) throw Object.assign(new Error('O proxy recusou a parte (413). Aumenta o client_max_body_size do proxy da API para pelo menos 40M.'), { fatal: true });
+          if (!res.ok) throw Object.assign(new Error(data.error || `Erro ${res.status}`), { fatal: res.status === 404 || res.status === 409 });
+          offset = data.received;
+          break;
+        } catch (e) {
+          if (e.name === 'AbortError' || e.fatal || ++tries >= 4) throw e;
+          await new Promise((r) => setTimeout(r, 1500 * tries));
+        }
+      }
+      const secs = (Date.now() - t0) / 1000;
+      onProgress?.({ sent: offset, total: file.size, speed: secs > 0 ? offset / secs : 0 });
+    }
+    return await api(`/admin/uploads/${id}/complete`, { method: 'POST', signal });
+  } catch (e) {
+    api(`/admin/uploads/${id}`, { method: 'DELETE' }).catch(() => {});
+    throw e;
+  }
 }

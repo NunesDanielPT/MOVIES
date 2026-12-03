@@ -1,19 +1,17 @@
 /** Rotas do catálogo (front-end). Protegidas por login se "require_login" estiver ligado. */
 import { Router } from 'express';
-import fs from 'node:fs';
-import fsp from 'node:fs/promises';
 import { pool } from '../db.js';
 import { viewer } from '../middleware/auth.js';
-import { asyncHandler, HttpError, resolveMediaFile } from '../lib/util.js';
+import { asyncHandler, HttpError } from '../lib/util.js';
+import { serveImage, serveSubtitle, serveStream } from '../lib/serve.js';
+import { isRemoteId, remoteLite, remoteImage, remoteSubtitle, remoteStream, remoteSeries, remoteMediaInfo, remoteCards, remoteRows, remoteSearch } from '../lib/mesh.js';
 import { listMedia, getMedia, getMediaLite, toPublic, addHit, listSeries, getSeries, LITE_FIELDS } from '../lib/media.js';
-import { dataUriToBuffer } from '../lib/subtitles.js';
 import { searchSubtitles, fetchSubtitle } from '../lib/opensubs.js';
 import { S } from '../settings.js';
 
 const r = Router();
 r.use(['/media', '/series', '/home', '/browse', '/search'], viewer);
 
-const MIME = { mp4: 'video/mp4', m4v: 'video/mp4', mkv: 'video/x-matroska', webm: 'video/webm', avi: 'video/x-msvideo', mov: 'video/quicktime', ts: 'video/mp2t' };
 const LITE_SQL = `${LITE_FIELDS.join(', ')}, image IS NOT NULL AS has_image, subtitle IS NOT NULL AS has_subtitle`;
 
 /* ---------- "cartões" unificados para filmes e séries ---------- */
@@ -94,6 +92,7 @@ r.get('/home', asyncHandler(async (req, res) => {
     { key: 'series', title: 'Séries', items: seriesCards.slice(0, 30), link: '/series' },
     { key: 'rated', title: 'Melhor avaliados no IMDb', items: ratedMovies },
     ...genreRows,
+    ...(await remoteRows()),
   ].filter((row) => row.items.length);
 
   res.json({ hero, rows });
@@ -105,7 +104,7 @@ r.get('/home', asyncHandler(async (req, res) => {
 r.get('/browse', asyncHandler(async (req, res) => {
   const { type = 'movies', sort = 'recent', genre } = req.query;
   if (type === 'series') {
-    let list = (await listSeries({ sort: sort === 'rating' ? 'recent' : sort, limit: 1000 })).map(seriesCard);
+    let list = [...(await listSeries({ sort: sort === 'rating' ? 'recent' : sort, limit: 1000 })).map(seriesCard), ...(await remoteCards('series'))];
     if (genre) list = list.filter((c) => (c.genre || '').toLowerCase().includes(String(genre).toLowerCase()));
     return res.json(list);
   }
@@ -113,7 +112,9 @@ r.get('/browse', asyncHandler(async (req, res) => {
     recent: 'creation_date DESC', hits: 'hits DESC', name: 'name ASC', year: 'year DESC, name ASC',
     rating: "CAST(SUBSTRING_INDEX(imdbrating, '/', 1) AS DECIMAL(3,1)) DESC",
   }[sort] || 'creation_date DESC';
-  res.json(await movies(order, 2000, genre ? 'AND genre LIKE ?' : '', genre ? [`%${genre}%`] : []));
+  let list = [...(await movies(order, 2000, genre ? 'AND genre LIKE ?' : '', genre ? [`%${genre}%`] : [])), ...(await remoteCards('movies')).filter((c) => !genre || (c.genre || '').toLowerCase().includes(String(genre).toLowerCase()))];
+  if (sort === 'name') list.sort((a, b) => String(a.title).localeCompare(String(b.title)));
+  res.json(list);
 }));
 
 r.get('/search', asyncHandler(async (req, res) => {
@@ -123,7 +124,7 @@ r.get('/search', asyncHandler(async (req, res) => {
     movies('hits DESC, name ASC', 60, 'AND (name LIKE ? OR genre LIKE ?)', [`%${q}%`, `%${q}%`]),
     listSeries({ q, limit: 40 }),
   ]);
-  res.json([...sr.map(seriesCard), ...mv]);
+  res.json([...sr.map(seriesCard), ...mv, ...(await remoteSearch(q))]);
 }));
 
 /* ---------- Média (formato da base de dados) ---------- */
@@ -137,6 +138,7 @@ r.get('/media', asyncHandler(async (req, res) => {
 // GET /api/media/:id → objeto completo (id, name, ext, imdbid, image, type, disk, hits, imdbrating, creation_date, year, subtitle, …)
 // GET /api/media/:id?lite=1 → sem base64 (has_image/has_subtitle)
 r.get('/media/:id', asyncHandler(async (req, res) => {
+  if (isRemoteId(req.params.id)) return res.json(await remoteLite(req.params.id));
   if (req.query.lite) {
     const m = await getMediaLite(req.params.id);
     if (!m) throw new HttpError(404, 'Não encontrado');
@@ -148,25 +150,21 @@ r.get('/media/:id', asyncHandler(async (req, res) => {
 }));
 
 r.get('/media/:id/image', asyncHandler(async (req, res) => {
-  const [rows] = await pool.query('SELECT image FROM media WHERE id = ?', [req.params.id]);
-  const img = rows[0] && dataUriToBuffer(rows[0].image);
-  if (!img) throw new HttpError(404, 'Sem imagem');
-  const mime = img.mime && img.mime !== 'image/' ? img.mime : 'image/jpeg'; // corrige "data:image/;base64"
-  res.set({ 'Content-Type': mime, 'Cache-Control': 'private, max-age=86400' }).send(img.buffer);
+  if (isRemoteId(req.params.id)) return remoteImage(req.params.id, req, res);
+  await serveImage(req.params.id, res);
 }));
 
 r.get('/media/:id/subtitle.vtt', asyncHandler(async (req, res) => {
-  const [rows] = await pool.query('SELECT subtitle FROM media WHERE id = ?', [req.params.id]);
-  const sub = rows[0] && dataUriToBuffer(rows[0].subtitle);
-  if (!sub) throw new HttpError(404, 'Sem legenda');
-  res.set({ 'Content-Type': 'text/vtt; charset=utf-8', 'Cache-Control': 'private, max-age=3600' }).send(sub.buffer);
+  if (isRemoteId(req.params.id)) return remoteSubtitle(req.params.id, req, res);
+  await serveSubtitle(req.params.id, res);
 }));
 
 // legendas online (OpenSubtitles) para o player
 // GET /api/media/:id/subtitles → { stored: bool, online: [...] }
 r.get('/media/:id/subtitles', asyncHandler(async (req, res) => {
-  const [rows] = await pool.query('SELECT imdbid, type, season, episode, subtitle IS NOT NULL AS has_sub FROM media WHERE id = ?', [req.params.id]);
-  const m = rows[0];
+  let m;
+  if (isRemoteId(req.params.id)) m = await remoteMediaInfo(req.params.id);
+  else [[m]] = await pool.query('SELECT imdbid, type, season, episode, subtitle IS NOT NULL AS has_sub FROM media WHERE id = ?', [req.params.id]);
   if (!m) throw new HttpError(404, 'Não encontrado');
   let online = [];
   let error = null;
@@ -181,8 +179,9 @@ r.get('/media/:id/subtitles', asyncHandler(async (req, res) => {
 
 // GET /api/media/:id/subtitles/:subId.vtt → legenda online convertida para WebVTT
 r.get('/media/:id/subtitles/:subId.vtt', asyncHandler(async (req, res) => {
-  const [rows] = await pool.query('SELECT imdbid, type, season, episode FROM media WHERE id = ?', [req.params.id]);
-  const m = rows[0];
+  let m;
+  if (isRemoteId(req.params.id)) m = await remoteMediaInfo(req.params.id);
+  else [[m]] = await pool.query('SELECT imdbid, type, season, episode FROM media WHERE id = ?', [req.params.id]);
   if (!m?.imdbid) throw new HttpError(404, 'Não encontrado');
   const list = await searchSubtitles({ imdbid: m.imdbid, season: m.type === 'series' ? m.season : null, episode: m.type === 'series' ? m.episode : null });
   const item = list.find((x) => x.id === req.params.subId);
@@ -192,40 +191,15 @@ r.get('/media/:id/subtitles/:subId.vtt', asyncHandler(async (req, res) => {
 }));
 
 r.post('/media/:id/hit', asyncHandler(async (req, res) => {
+  if (isRemoteId(req.params.id)) return res.json({ ok: true });
   await addHit(req.params.id);
   res.json({ ok: true });
 }));
 
 // vídeo com suporte a Range (seek)
 r.get('/media/:id/stream', asyncHandler(async (req, res) => {
-  const [rows] = await pool.query('SELECT id, name, ext, type, disk, season, episode, imdbid, year, file_path FROM media WHERE id = ?', [req.params.id]);
-  const m = rows[0];
-  if (!m) throw new HttpError(404, 'Não encontrado');
-  const file = resolveMediaFile(m);
-  if (!file) throw new HttpError(404, `Disco "${m.disk}" não configurado`);
-  let stat;
-  try { stat = await fsp.stat(file); } catch { throw new HttpError(404, 'Ficheiro não encontrado no disco'); }
-
-  const type = MIME[m.ext] || 'application/octet-stream';
-  const range = req.headers.range;
-  if (!range) {
-    res.writeHead(200, { 'Content-Length': stat.size, 'Content-Type': type, 'Accept-Ranges': 'bytes' });
-    return fs.createReadStream(file).pipe(res);
-  }
-  const [s, e] = range.replace(/bytes=/, '').split('-');
-  const start = parseInt(s, 10) || 0;
-  const end = e ? Math.min(parseInt(e, 10), stat.size - 1) : Math.min(start + 8 * 1024 * 1024, stat.size - 1);
-  if (start >= stat.size) {
-    res.writeHead(416, { 'Content-Range': `bytes */${stat.size}` });
-    return res.end();
-  }
-  res.writeHead(206, {
-    'Content-Range': `bytes ${start}-${end}/${stat.size}`,
-    'Accept-Ranges': 'bytes',
-    'Content-Length': end - start + 1,
-    'Content-Type': type,
-  });
-  fs.createReadStream(file, { start, end }).pipe(res);
+  if (isRemoteId(req.params.id)) return remoteStream(req.params.id, req, res);
+  await serveStream(req.params.id, req, res);
 }));
 
 /* ---------- Séries ---------- */
@@ -236,6 +210,7 @@ r.get('/series', asyncHandler(async (req, res) => {
 
 // GET /api/series/:key (nome ou imdbid) → temporadas + episódios
 r.get('/series/:key', asyncHandler(async (req, res) => {
+  if (isRemoteId(req.params.key)) return res.json(await remoteSeries(req.params.key));
   const s = await getSeries(req.params.key);
   if (!s) throw new HttpError(404, 'Série não encontrada');
   res.json(s);
