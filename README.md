@@ -328,6 +328,12 @@ Depois: **Update the stack** → Admin → Definições → Conversão → **Det
 
 Antes de um filme ou episódio, o site mostra uma animação com o logotipo (≈4 s, com som sintetizado no browser). Em **Admin → Definições → Site**: ligar/desligar, com ou sem som, e quando mostrar (sempre / uma vez por sessão / uma vez por título). Não se repete entre episódios seguidos, salta-se com o botão, Esc ou Espaço, e há um botão **Pré-visualizar no site**.
 
+## 📺 App para Android TV
+
+Há uma app nativa para Android TV (e telemóveis) em [`android-tv/`](android-tv/) — navega com o comando, retoma onde
+ficaste, tem temporadas/episódios, legendas e passa sozinha ao episódio seguinte. O APK é compilado pelo GitHub Actions
+e publicado na release **`tv-latest`**; instruções de instalação no [README da app](android-tv/README.md).
+
 ## ⚙️ Configurações comuns
 
 ### Mais discos

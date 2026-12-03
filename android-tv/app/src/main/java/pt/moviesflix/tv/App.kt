@@ -1,0 +1,50 @@
+package pt.moviesflix.tv
+
+import android.app.Activity
+import android.app.Application
+import android.content.Context
+import android.content.Intent
+import android.widget.TextView
+import android.widget.Toast
+
+class App : Application() {
+    override fun onCreate() {
+        super.onCreate()
+        Api.prefs = Prefs(this)
+    }
+}
+
+object Nav {
+    /** abre um cartão: filmes e séries → detalhe; episódio em "Continuar a ver" → player */
+    fun open(ctx: Context, c: Card) {
+        if (c.isEpisode && c.id != null) {
+            play(ctx, c.id, resume = true)
+        } else {
+            ctx.startActivity(Intent(ctx, DetailActivity::class.java).putExtra("card", c.json))
+        }
+    }
+
+    fun play(ctx: Context, id: String, resume: Boolean) {
+        ctx.startActivity(Intent(ctx, PlayerActivity::class.java).putExtra("id", id).putExtra("resume", resume))
+    }
+
+    fun setup(ctx: Context) {
+        ctx.startActivity(Intent(ctx, SetupActivity::class.java))
+    }
+}
+
+fun Context.toast(msg: String) = Toast.makeText(this, msg, Toast.LENGTH_LONG).show()
+
+/** mostra o erro; se a sessão expirou leva para o ecrã de ligação */
+fun Activity.fail(e: Throwable, status: TextView? = null) {
+    val msg = e.message ?: "Erro"
+    if (e is ApiException && e.code == 401) {
+        toast(msg)
+        Nav.setup(this)
+        return
+    }
+    if (status != null) {
+        status.text = msg
+        status.visibility = android.view.View.VISIBLE
+    } else toast(msg)
+}

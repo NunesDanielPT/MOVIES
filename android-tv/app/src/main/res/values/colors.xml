@@ -1,0 +1,8 @@
+<resources>
+    <color name="bg">#141414</color>
+    <color name="red">#E50914</color>
+    <color name="red_dark">#A5050E</color>
+    <color name="text">#FFFFFF</color>
+    <color name="muted">#B3B3B3</color>
+    <color name="card">#262626</color>
+</resources>

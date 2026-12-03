@@ -1,0 +1,149 @@
+<?xml version="1.0" encoding="utf-8"?>
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@color/bg"
+    android:clipChildren="false">
+
+    <ImageView
+        android:id="@+id/heroImage"
+        android:layout_width="580dp"
+        android:layout_height="330dp"
+        android:layout_gravity="top|end"
+        android:alpha="0.9"
+        android:importantForAccessibility="no"
+        android:scaleType="centerCrop" />
+
+    <View
+        android:layout_width="580dp"
+        android:layout_height="330dp"
+        android:layout_gravity="top|end"
+        android:background="@drawable/fade_left" />
+
+    <View
+        android:layout_width="match_parent"
+        android:layout_height="330dp"
+        android:background="@drawable/fade_bottom" />
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:clipChildren="false"
+        android:clipToPadding="false"
+        android:orientation="vertical">
+
+        <LinearLayout
+            android:id="@+id/nav"
+            android:layout_width="match_parent"
+            android:layout_height="52dp"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:paddingStart="40dp"
+            android:paddingEnd="40dp">
+
+            <TextView
+                style="@style/Logo"
+                android:layout_marginEnd="24dp"
+                android:textSize="26sp" />
+
+            <TextView android:id="@+id/navHome" style="@style/NavItem" android:text="Início" />
+            <TextView android:id="@+id/navMovies" style="@style/NavItem" android:text="Filmes" />
+            <TextView android:id="@+id/navSeries" style="@style/NavItem" android:text="Séries" />
+            <TextView android:id="@+id/navList" style="@style/NavItem" android:text="A minha lista" />
+            <TextView android:id="@+id/navSearch" style="@style/NavItem" android:text="🔍  Pesquisar" />
+
+            <Space
+                android:layout_width="0dp"
+                android:layout_height="1dp"
+                android:layout_weight="1" />
+
+            <TextView android:id="@+id/navSettings" style="@style/NavItem" android:text="⚙  Definições" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:layout_width="540dp"
+            android:layout_height="140dp"
+            android:orientation="vertical"
+            android:paddingStart="40dp"
+            android:paddingTop="6dp">
+
+            <TextView
+                android:id="@+id/heroTitle"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:ellipsize="end"
+                android:maxLines="2"
+                android:shadowColor="#AA000000"
+                android:shadowRadius="8"
+                android:textColor="@color/text"
+                android:textSize="28sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/heroMeta"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:textColor="#46D369"
+                android:textSize="13sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/heroPlot"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="6dp"
+                android:ellipsize="end"
+                android:lineSpacingExtra="2dp"
+                android:maxLines="3"
+                android:textColor="#E6FFFFFF"
+                android:textSize="13sp" />
+        </LinearLayout>
+
+        <FrameLayout
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_weight="1"
+            android:clipChildren="false">
+
+            <androidx.recyclerview.widget.RecyclerView
+                android:id="@+id/rowsList"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:clipChildren="false"
+                android:clipToPadding="false"
+                android:paddingBottom="60dp" />
+
+            <androidx.recyclerview.widget.RecyclerView
+                android:id="@+id/grid"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:clipChildren="false"
+                android:clipToPadding="false"
+                android:paddingStart="36dp"
+                android:paddingTop="10dp"
+                android:paddingEnd="36dp"
+                android:paddingBottom="60dp"
+                android:visibility="gone" />
+
+            <ProgressBar
+                android:id="@+id/loading"
+                android:layout_width="48dp"
+                android:layout_height="48dp"
+                android:layout_gravity="center"
+                android:indeterminateTint="@color/red"
+                android:visibility="gone" />
+
+            <TextView
+                android:id="@+id/status"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_gravity="center"
+                android:gravity="center"
+                android:maxWidth="600dp"
+                android:textColor="@color/muted"
+                android:textSize="16sp"
+                android:visibility="gone" />
+        </FrameLayout>
+    </LinearLayout>
+</FrameLayout>
