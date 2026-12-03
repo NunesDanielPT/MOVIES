@@ -120,11 +120,17 @@ object Api {
         val hint = when {
             e is javax.net.ssl.SSLException && detail != null &&
                 (detail.contains("valid", true) || detail.contains("expired", true)) -> "\nConfirma a data e a hora do aparelho."
-            e is javax.net.ssl.SSLException -> "\nProblema com o certificado HTTPS do servidor."
+            e is javax.net.ssl.SSLException -> "\nO servidor recusou a ligação HTTPS (o pedido pode estar a chegar a outra máquina, ex. o router)."
             e is java.net.UnknownHostException -> "\nO endereço não existe ou não há internet."
             else -> ""
         }
-        return "Sem ligação a $url (${e.javaClass.simpleName}${detail?.let { ": $it" } ?: ""})$hint"
+        // IP para onde o nome aponta neste aparelho (ajuda a perceber problemas de DNS / rede local)
+        val ips = try {
+            val host = java.net.URI(url).host
+            java.net.InetAddress.getAllByName(host).joinToString(", ") { it.hostAddress ?: "" }
+        } catch (_: Exception) { null }
+        val ipInfo = ips?.let { "\nO nome aponta para: $it" } ?: ""
+        return "Sem ligação a $url (${e.javaClass.simpleName}${detail?.let { ": $it" } ?: ""})$hint$ipInfo"
     }
 
     suspend fun obj(path: String): JSONObject = call(path) as? JSONObject ?: JSONObject()
