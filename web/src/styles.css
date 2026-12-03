@@ -53,7 +53,9 @@ button, input, select { font: inherit; color: inherit; }
 /* ---------- navbar ---------- */
 .navbar { position: fixed; inset: 0 0 auto; z-index: 50; height: 70px; display: flex; align-items: center; gap: 36px; padding: 0 var(--pad); background: linear-gradient(180deg, rgba(0, 0, 0, 0.75) 10%, transparent); transition: background 0.4s; }
 .navbar.solid { background: var(--bg); }
-.logo { font-family: var(--display); font-size: 36px; letter-spacing: 1.5px; color: var(--red); line-height: 1; text-transform: uppercase; text-shadow: 0 2px 10px rgba(0, 0, 0, 0.4); }
+.logo { display: inline-block; font-family: var(--display); font-size: 40px; letter-spacing: 0.5px; line-height: 1; text-transform: uppercase; color: #e50914;
+  background: linear-gradient(180deg, #ff2a36 0%, #e50914 45%, #a5050e 100%); -webkit-background-clip: text; background-clip: text; -webkit-text-fill-color: transparent;
+  transform: scaleY(1.14); transform-origin: left center; filter: drop-shadow(0 2px 6px rgba(0, 0, 0, 0.55)); }
 .nav-links { display: flex; gap: 20px; }
 .nav-links a { font-size: 14px; color: #e5e5e5; transition: color 0.3s; }
 .nav-links a:hover { color: #b3b3b3; }
@@ -254,7 +256,7 @@ button, input, select { font: inherit; color: inherit; }
 /* ---------- toast / splash / skeleton ---------- */
 .toast { position: fixed; left: 50%; bottom: 30px; transform: translateX(-50%); z-index: 300; padding: 12px 20px; border-radius: 6px; background: #fff; color: #000; font-weight: 700; box-shadow: 0 10px 40px rgba(0, 0, 0, 0.6); animation: rise 0.25s ease; }
 .splash { position: fixed; inset: 0; display: grid; place-items: center; background: #000; }
-.splash-logo { font-family: var(--display); font-size: 72px; color: var(--red); letter-spacing: 2px; animation: pulse 1.4s ease infinite; }
+.splash-logo { font-family: var(--display); font-size: 84px; color: #e50914; letter-spacing: 1px; transform: scaleY(1.14); animation: pulse 1.4s ease infinite; text-shadow: 0 0 40px rgba(229, 9, 20, 0.35); }
 @keyframes pulse { 50% { opacity: 0.4; transform: scale(0.97); } }
 .sk { background: linear-gradient(90deg, #222 0%, #2c2c2c 50%, #222 100%); background-size: 200% 100%; animation: shimmer 1.4s linear infinite; border-radius: 6px; }
 .sk-title { width: 220px; height: 22px; margin: 0 var(--pad) 12px; }

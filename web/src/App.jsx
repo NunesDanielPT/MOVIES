@@ -21,8 +21,8 @@ export default function App() {
   useEffect(() => {
     setUnauthorizedHandler(() => setUser(null));
     (async () => {
-      let cfg = await api('/config').catch((e) => ({ siteName: 'MOVIES', requireLogin: true, apiError: e.message }));
-      if (!cfg || typeof cfg !== 'object' || !cfg.siteName) cfg = { siteName: 'MOVIES', requireLogin: true, apiError: 'Resposta inválida da API' };
+      let cfg = await api('/config').catch((e) => ({ siteName: 'MOVIESFLIX', requireLogin: true, apiError: e.message }));
+      if (!cfg || typeof cfg !== 'object' || !cfg.siteName) cfg = { siteName: 'MOVIESFLIX', requireLogin: true, apiError: 'Resposta inválida da API' };
       setSite(cfg);
       document.title = cfg.siteName;
       if (auth.token) {

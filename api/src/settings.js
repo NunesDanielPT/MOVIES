@@ -9,7 +9,7 @@ const env = process.env;
 
 // chave na BD → { default, tipo }
 const DEFS = {
-  site_name: { def: env.SITE_NAME || 'MOVIES', type: 'string' },
+  site_name: { def: env.SITE_NAME || 'MOVIESFLIX', type: 'string' },
   require_login: { def: env.REQUIRE_LOGIN ?? 'true', type: 'bool' },
   allow_signup: { def: env.ALLOW_SIGNUP ?? 'false', type: 'bool' },
   utorrent_host: { def: env.UTORRENT_HOST || '127.0.0.1', type: 'string' },
@@ -111,6 +111,8 @@ export const onSettingsChange = (fn) => listeners.add(fn);
 export async function loadSettings() {
   const [rows] = await pool.query('SELECT k, v FROM settings');
   for (const r of rows) if (DEFS[r.k]) raw[r.k] = r.v;
+  // nome antigo por omissão → novo nome da marca
+  if (raw.site_name === 'MOVIES') raw.site_name = 'MOVIESFLIX';
   rebuild();
 }
 

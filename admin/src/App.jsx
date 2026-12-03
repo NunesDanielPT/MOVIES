@@ -1,4 +1,5 @@
 import { createContext, useContext, useEffect, useState } from 'react';
+import BrandMark from './components/BrandMark.jsx';
 import { Navigate, NavLink, Route, Routes } from 'react-router-dom';
 import {
   LayoutDashboard, Download, Clapperboard, Inbox, Users as UsersIcon, Settings as SettingsIcon,
@@ -19,11 +20,11 @@ import Logs from './pages/Logs.jsx';
 import Audit from './pages/Audit.jsx';
 import { Spinner } from './components/ui.jsx';
 
-const SiteCtx = createContext({ siteName: 'MOVIES' });
+const SiteCtx = createContext({ siteName: 'MOVIESFLIX' });
 export const useSite = () => useContext(SiteCtx);
 
 export default function App() {
-  const [site, setSite] = useState({ siteName: 'MOVIES' });
+  const [site, setSite] = useState({ siteName: 'MOVIESFLIX' });
   const [me, setMe] = useState(null);
   const [checking, setChecking] = useState(!!auth.token);
 
@@ -96,7 +97,7 @@ function Sidebar({ me, onLogout }) {
   return (
     <aside className="sidebar">
       <div className="brand">
-        <div className="brand-mark"><Play size={13} fill="currentColor" /></div>
+        <BrandMark />
         <span className="brand-name">{siteName}</span>
         <span className="brand-tag">admin</span>
       </div>

@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import BrandMark from '../components/BrandMark.jsx';
 import { Play, LogIn } from 'lucide-react';
 import { api, auth } from '../api.js';
 import { Spinner } from '../components/ui.jsx';
@@ -33,7 +34,7 @@ export default function Login({ onLogin }) {
       <div className="login-glow" />
       <form className="login-card" onSubmit={submit}>
         <div className="brand brand-lg">
-          <div className="brand-mark"><Play size={16} fill="currentColor" /></div>
+          <BrandMark />
           <span className="brand-name">{siteName}</span>
         </div>
         <p className="muted">Painel de administração</p>

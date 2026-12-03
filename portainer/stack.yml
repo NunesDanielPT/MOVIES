@@ -45,7 +45,7 @@ services:
       DB_SSL: ""
       DB_ALLOW_PUBLIC_KEY_RETRIEVAL: "false"
 
-      SITE_NAME: "MOVIES"
+      SITE_NAME: "MOVIESFLIX"
       # Logs (Admin → Logs): dias a guardar e DNS usados se o do sistema falhar (EAI_AGAIN)
       LOG_RETENTION_DAYS: "7"
       DNS_SERVERS: "1.1.1.1,8.8.8.8"

@@ -47,7 +47,7 @@ services:
       DB_USER: movies
       DB_PASS: "MUDA-password-db"                   # ⚠️ igual a MYSQL_PASSWORD
       DB_NAME: movies
-      SITE_NAME: "MOVIES"
+      SITE_NAME: "MOVIESFLIX"
       # Logs (Admin → Logs): dias a guardar e DNS usados se o do sistema falhar (EAI_AGAIN)
       LOG_RETENTION_DAYS: "7"
       DNS_SERVERS: "1.1.1.1,8.8.8.8"

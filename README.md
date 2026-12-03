@@ -1,6 +1,95 @@
-# MOVIES
+<p align="center">
+  <img src="docs/images/banner.jpg" alt="MOVIESFLIX" width="100%" />
+</p>
 
-Plataforma de streaming self-hosted **tipo Netflix** para filmes e séries, com **painel de administração** que controla tudo: downloads (uTorrent), biblioteca, utilizadores, pedidos e definições.
+<p align="center">
+  <img src="https://img.shields.io/badge/React-18-61DAFB?logo=react&logoColor=white&style=for-the-badge" />
+  <img src="https://img.shields.io/badge/Node.js-20-339933?logo=node.js&logoColor=white&style=for-the-badge" />
+  <img src="https://img.shields.io/badge/MySQL-8-4479A1?logo=mysql&logoColor=white&style=for-the-badge" />
+  <img src="https://img.shields.io/badge/Docker-Portainer-2496ED?logo=docker&logoColor=white&style=for-the-badge" />
+  <img src="https://img.shields.io/badge/uTorrent-WebUI-76B83F?style=for-the-badge" />
+  <img src="https://img.shields.io/badge/ffmpeg-MP4-007808?logo=ffmpeg&logoColor=white&style=for-the-badge" />
+</p>
+
+<p align="center">
+  <b>Streaming self-hosted de filmes e séries, ao estilo Netflix</b> — com um painel de administração para controlar <b>tudo</b>:<br/>
+  pesquisa no IMDb, torrents (YTS.mx, Jackett/Prowlarr, uTorrent), biblioteca, legendas, discos, pedidos, utilizadores, migração, logs e auditoria.
+</p>
+
+<p align="center">
+  <a href="#-instalação-passo-a-passo-portainer"><b>🚀 Instalar</b></a> ·
+  <a href="#-capturas-de-ecrã"><b>🖼️ Capturas</b></a> ·
+  <a href="#-funcionalidades"><b>✨ Funcionalidades</b></a> ·
+  <a href="portainer/"><b>🐳 Stack para o Portainer</b></a>
+</p>
+
+---
+
+## 🖼️ Capturas de ecrã
+
+### O site
+
+<p align="center"><img src="docs/images/site-home.jpg" alt="Página inicial" width="100%" /></p>
+
+<table>
+  <tr>
+    <td width="66%"><img src="docs/images/site-detail.jpg" alt="Detalhe de uma série com episódios" /></td>
+    <td width="34%" rowspan="2" align="center"><img src="docs/images/site-mobile.jpg" alt="No telemóvel" /></td>
+  </tr>
+  <tr>
+    <td><img src="docs/images/site-login.jpg" alt="Login" /></td>
+  </tr>
+  <tr>
+    <td align="center"><sub>Detalhe com temporadas e episódios · Login com <i>Lembrar sessão</i></sub></td>
+    <td align="center"><sub>No telemóvel, com barra de navegação em baixo</sub></td>
+  </tr>
+</table>
+
+### O painel de administração
+
+<p align="center"><img src="docs/images/admin-dashboard.jpg" alt="Painel" width="100%" /></p>
+
+<table>
+  <tr>
+    <td width="50%"><img src="docs/images/admin-search.jpg" alt="Procurar" /><br/><sub><b>Procurar</b> — IMDb + torrents agrupados por repositório (YTS.mx primeiro)</sub></td>
+    <td width="50%"><img src="docs/images/admin-torrents.jpg" alt="Torrents" /><br/><sub><b>Torrents</b> — uTorrent ao vivo, ações em lote, guardar na biblioteca</sub></td>
+  </tr>
+  <tr>
+    <td><img src="docs/images/admin-library.jpg" alt="Biblioteca" /><br/><sub><b>Biblioteca</b> — posters ou tabela, edição, apagar em lote</sub></td>
+    <td><img src="docs/images/admin-requests.jpg" alt="Pedidos" /><br/><sub><b>Pedidos</b> — dados do IMDb e torrents verificados sozinhos</sub></td>
+  </tr>
+  <tr>
+    <td><img src="docs/images/admin-disks.jpg" alt="Discos" /><br/><sub><b>Discos</b> — espaço, leitura/escrita em tempo real, pasta dos torrents</sub></td>
+    <td><img src="docs/images/admin-migration.jpg" alt="Migração" /><br/><sub><b>Migração</b> — de MongoDB/MySQL/PostgreSQL/SQL Server/SQLite, campo a campo com arrastar e largar</sub></td>
+  </tr>
+  <tr>
+    <td><img src="docs/images/admin-logs.jpg" alt="Logs" /><br/><sub><b>Logs</b> — cada pedido recebido e enviado, com headers e payloads</sub></td>
+    <td><img src="docs/images/admin-audit.jpg" alt="Auditoria" /><br/><sub><b>Auditoria</b> — quem fez o quê, quando, e o que mudou</sub></td>
+  </tr>
+</table>
+
+---
+
+## 🧩 Como está montado
+
+```mermaid
+flowchart LR
+  U((Utilizadores)) -->|https| W[Site<br/>React · /]
+  A((Admin)) -->|https| P[Painel<br/>React · /admin]
+  W --> API
+  P --> API
+  subgraph Servidor [Servidor · Docker]
+    API[API<br/>Node.js + Express<br/>:4000]
+    API --> DB[(MySQL<br/>base movies)]
+    API --> FS[[Discos<br/>movies/ · series/]]
+    API --> FF[ffmpeg<br/>conversão para MP4]
+  end
+  API --> UT[uTorrent WebUI]
+  API --> IMDB[IMDb]
+  API --> YTS[YTS.mx]
+  API --> JK[Jackett / Prowlarr]
+  API --> OS[OpenSubtitles]
+```
 
 | Componente | Tecnologia | Onde |
 |---|---|---|
@@ -8,9 +97,11 @@ Plataforma de streaming self-hosted **tipo Netflix** para filmes e séries, com 
 | **Admin** (painel) | React + Vite | `admin/` → servido em `/admin` |
 | **API** | Node.js + Express + MySQL | `api/` → servida em `/api` |
 
-## Funcionalidades
+---
 
-**Site**
+## ✨ Funcionalidades
+
+### 🍿 Site
 - Login com **Lembrar sessão**, contas por utilizador (cada um com a sua cor/avatar)
 - Destaque rotativo, filas *Continuar a ver*, *A minha lista*, *Adicionados recentemente*, *Mais vistos* (top 10), *Filmes*, *Séries*, *Melhor avaliados* e filas por género
 - Página de detalhe com sinopse, rating IMDb, géneros; nas séries: temporadas, episódios e progresso de cada um
@@ -19,11 +110,11 @@ Plataforma de streaming self-hosted **tipo Netflix** para filmes e séries, com 
 - No telemóvel: barra de navegação em baixo (Início, Séries, Filmes, Lista, Pedidos)
 - **Pedidos**: o utilizador procura no IMDb e pede um título; vê o estado do pedido
 
-**Admin**
+### 🛠️ Painel de administração
 - **Painel**: contagens, visualizações, downloads em curso, espaço em disco, mais vistos, atividade recente, títulos sem imagem/legenda/IMDb
 - **Procurar**: pesquisa no IMDb e, para cada título encontrado, vai buscar os torrents às fontes certas — filmes à API YTS pelo IMDb ID (`?query_term=tt…`) e ao Torznab; séries ao Torznab (Jackett/Prowlarr), com temporada/episódio. Um clique envia para o uTorrent com os dados do IMDb guardados para a importação; sem torrents → **Adicionar aos pedidos**
 - **Torrents**: adicionar magnet/URL (vários de uma vez) ou ficheiros `.torrent` (arrastar e largar), iniciar/pausar/parar/verificar, **Retomar** (resolve o *“Invalid download state, try resuming”*), apagar com ou sem ficheiros, ações em lote, ficheiros de cada torrent, velocidades e ETA ao vivo
-- **Enviar para a biblioteca**: escolhe filme ou série, procura no IMDb (poster, rating, ano, géneros, sinopse; o IMDb ID é obrigatório porque dá o nome ao ficheiro), escolhe o disco e como tratar o ficheiro (hardlink / copiar / mover; não-MP4 é convertido). Em séries deteta `S01E02`/`1x02` e importa a temporada inteira de uma vez, associando as legendas certas
+- **Guardar na biblioteca**: escolhe filme ou série, procura no IMDb (poster, rating, ano, géneros, sinopse; o IMDb ID é obrigatório porque dá o nome ao ficheiro), escolhe o disco e como tratar o ficheiro (hardlink / copiar / mover; não-MP4 é convertido). Em séries deteta `S01E02`/`1x02` e importa a temporada inteira de uma vez, associando as legendas certas
 - **Biblioteca**: vista em posters ou **tabela** com seleção múltipla e apagar em lote (confirmação com a lista de títulos e os caminhos dos ficheiros que vão ser apagados); editar tudo (nome, ano, rating, hits, data, disco, temporada/episódio…), poster por upload/URL/IMDb, legendas `.srt`/`.vtt`/`.ass` (convertidas para WebVTT em base64), pré-visualizar o vídeo, renomeia o ficheiro no disco quando mudas o nome, apagar com ou sem ficheiro. Séries editáveis em bloco
 - **Discos**: pasta dos **torrents descarregados** (espaço, leitura/escrita, se dá hardlink para cada disco, e botão para aplicar a pasta no uTorrent); espaço usado/livre/total, **leitura e escrita em tempo real** (gráfico dos últimos 2 min), ocupação do disco, quantos filmes/séries há em cada um, e página para **configurar os caminhos** (com teste da pasta e lista das pastas montadas no contentor)
 - **Migração**: liga a MongoDB, MySQL/MariaDB, PostgreSQL, SQL Server ou SQLite; lista sozinho as bases de dados, tabelas/coleções e campos; arrastas cada campo de origem para a coluna de destino (qualquer tabela da BD movies, normalmente `media`), pré-visualizas e importas. Mantém o `_id` do MongoDB, converte posters/legendas (URL, BLOB, SRT) para base64 e deteta temporada/episódio
@@ -33,11 +124,15 @@ Plataforma de streaming self-hosted **tipo Netflix** para filmes e séries, com 
 - **Utilizadores**: criar, editar, promover a admin, desativar, apagar
 - **Definições** (guardadas na base de dados, aplicadas na hora): nome do site, login obrigatório, registo aberto, ligação ao uTorrent (com botão *Testar*), URL de pesquisa do IMDb, URL/User-Agent/línguas do OpenSubtitles, API de filmes, indexador Torznab, trackers dos magnets, chave OMDb (opcional), modo de importação, mapeamento de caminhos
 
-**Legendas**: `http://rest.opensubtitles.org/search/imdbid-{imdbid}` por defeito — o URL, o User-Agent e as línguas mudam-se em **Definições → Legendas**. Ao importar, se o torrent não trouxer legenda, a melhor na língua preferida é guardada automaticamente; no editor de cada título podes escolher outra; há um botão para preencher todos os títulos sem legenda.
+### 💬 Legendas
 
-**IMDb**: a pesquisa usa o endpoint público `https://v3.sg.media-imdb.com/suggestion/x/{search}.json?includeVideos=0` (título, ano, poster — sem chave). Com uma chave OMDb opcional também preenche rating, sinopse e géneros; nos filmes vindos da API YTS esses dados já vêm incluídos.
+ `http://rest.opensubtitles.org/search/imdbid-{imdbid}` por defeito — o URL, o User-Agent e as línguas mudam-se em **Definições → Legendas**. Ao importar, se o torrent não trouxer legenda, a melhor na língua preferida é guardada automaticamente; no editor de cada título podes escolher outra; há um botão para preencher todos os títulos sem legenda.
 
-## Base de dados
+### 🎬 IMDb
+
+ a pesquisa usa o endpoint público `https://v3.sg.media-imdb.com/suggestion/x/{search}.json?includeVideos=0` (título, ano, poster — sem chave). Com uma chave OMDb opcional também preenche rating, sinopse e géneros; nos filmes vindos da API YTS esses dados já vêm incluídos.
+
+## 🗄️ Base de dados
 
 Tabela `media` com os campos obrigatórios (mais `season`, `episode`, `plot`, `genre`, `file_path`, `torrent_hash`):
 
@@ -69,7 +164,7 @@ Tabela `media` com os campos obrigatórios (mais `season`, `episode`, `plot`, `g
 
 ---
 
-## Instalação passo a passo (Portainer)
+## 🚀 Instalação passo a passo (Portainer)
 
 > **Versão rápida:** pasta [`portainer/`](portainer/) — stack pronto a copiar e colar + instruções curtas.
 > A app liga-se ao **teu servidor MySQL** e cria lá a base de dados `movies` sozinha (não precisa de contentor MySQL). Se não tiveres MySQL, usa [`portainer/stack-com-mysql-novo.yml`](portainer/stack-com-mysql-novo.yml).
@@ -126,7 +221,7 @@ DB_NAME=movies
 JWT_SECRET=string-longa-e-aleatoria-com-pelo-menos-32-caracteres
 ADMIN_USER=admin
 ADMIN_PASS=a-tua-password-de-admin
-SITE_NAME=MOVIES
+SITE_NAME=MOVIESFLIX
 UTORRENT_HOST=host.docker.internal
 UTORRENT_PORT=8080
 UTORRENT_USER=admin
@@ -162,7 +257,7 @@ Faz `push` para `main` → espera pelo GitHub Actions → no Portainer abre o st
 
 ---
 
-## Configurações comuns
+## ⚙️ Configurações comuns
 
 ### Mais discos
 Por cada disco extra acrescenta um volume ao serviço `movies-api`, montado no **mesmo caminho** que no servidor:
@@ -218,7 +313,7 @@ mysqldump -h IP-DO-MYSQL -u utilizador -p movies > movies-$(date +%F).sql
 
 ---
 
-## API (resumo)
+## 🔌 API (resumo)
 
 Públicas / utilizador (`Authorization: Bearer <token>`, ou `?t=<token>` em `<img>`/`<video>`):
 
@@ -241,7 +336,7 @@ Admin (`/api/admin/...`, só administradores): `dashboard`, `discover/movies`, `
 
 A classe do uTorrent está em [`api/src/lib/utorrent.js`](api/src/lib/utorrent.js) (versão revista do `utorrent.class.js` original: renovação automática do token, ações em lote, `.torrent` por upload, estado real a partir da bitmask, sem pedidos N+1).
 
-## Desenvolvimento local
+## 💻 Desenvolvimento local
 
 ```bash
 # MySQL a correr localmente, depois:

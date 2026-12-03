@@ -80,11 +80,12 @@ input, select, textarea { font: inherit; color: inherit; }
 .page-head p { margin: 0; }
 
 .brand { display: flex; align-items: center; gap: 10px; padding: 0 8px; font-weight: 800; letter-spacing: 0.04em; }
-.brand-mark { width: 28px; height: 28px; border-radius: 8px; display: grid; place-items: center; color: #fff; background: linear-gradient(135deg, var(--accent), #b20710); box-shadow: 0 6px 18px rgba(229, 9, 20, 0.4); }
-.brand-name { font-size: 17px; text-transform: uppercase; }
+.brand-mark { width: 30px; height: 30px; flex: none; display: block; filter: drop-shadow(0 6px 14px rgba(229, 9, 20, 0.35)); }
+.brand-name { font-family: 'Bebas Neue', var(--font); font-weight: 400; font-size: 27px; letter-spacing: 0.5px; line-height: 1; text-transform: uppercase; color: #e50914;
+  background: linear-gradient(180deg, #ff2a36 0%, #e50914 45%, #a5050e 100%); -webkit-background-clip: text; background-clip: text; -webkit-text-fill-color: transparent; transform: scaleY(1.12); }
 .brand-tag { font-size: 10px; font-weight: 700; text-transform: uppercase; color: var(--muted); border: 1px solid var(--border-2); border-radius: 5px; padding: 1px 6px; letter-spacing: 0.08em; }
-.brand-lg .brand-mark { width: 40px; height: 40px; border-radius: 11px; }
-.brand-lg .brand-name { font-size: 26px; }
+.brand-lg .brand-mark { width: 44px; height: 44px; }
+.brand-lg .brand-name { font-size: 44px; }
 
 .side-nav { display: flex; flex-direction: column; gap: 2px; }
 .side-nav a {
