@@ -156,8 +156,8 @@ services:
       - 8.8.8.8
     extra_hosts:
       - "host.docker.internal:host-gateway"
-    # ports:
-    #   - "4000:4000"           # só se a API tiver subdomínio próprio no reverse proxy
+    ports:
+      - "${API_PORT:-4000}:4000"   # API: http://IP:4000/api (para o reverse proxy do subdomínio da API)
     # ─────────────────────────────────────────────────────────────
     # ⚡ CONVERSÃO PARA MP4 COM A GRÁFICA (opcional)
     #    Depois: Admin → Definições → Conversão (ffmpeg) → "Detetar de novo"
