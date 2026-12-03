@@ -8,7 +8,7 @@ import axios from 'axios';
 import { S } from '../settings.js';
 import { HttpError } from './util.js';
 
-const UA = { 'User-Agent': 'Mozilla/5.0 (MOVIES media server)' };
+const UA = { 'User-Agent': 'Mozilla/5.0' };
 
 /** mensagem legível para erros de rede (EAI_AGAIN/ENOTFOUND = DNS) */
 export function netError(label, e, url) {

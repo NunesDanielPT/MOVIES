@@ -84,10 +84,15 @@ Depois **Update the stack**. O `API_URL` é lido quando o contentor arranca (ger
 
 No admin: **Definições** → *Testar ligação* ao uTorrent; **Discos** → confirma que os discos aparecem a verde.
 
-## Importar do sistema antigo (MongoDB)
+## Importar do sistema antigo (MongoDB, MySQL/MariaDB, PostgreSQL, SQL Server, SQLite)
 
-Admin → **Migração** → URI do MongoDB (ex.: `mongodb://IP-DO-MARS:27017`, com utilizador/password se tiver) → **Ligar** → escolhe a base de dados (`movies`) e a coleção (`files`) → **Analisar** → **Importar**.
-O contentor `movies-api` tem de conseguir chegar ao MongoDB (mesma rede Docker ou IP acessível). Só lê do MongoDB; pode repetir-se.
+Admin → **Migração**:
+1. Escolhe o tipo de base de dados e preenche a ligação (MongoDB: URI, ex. `mongodb://IP-DO-MARS:27017`; SQL: host, porta, utilizador, password; SQLite: caminho dentro do contentor ou **Enviar ficheiro**) → **Ligar**.
+2. Escolhe a base de dados e a tabela/coleção de origem (ex.: `MARS` → `files`) e a tabela de destino (`media`).
+3. Arrasta cada campo de origem para a coluna de destino (ou toca no campo e depois na coluna). **Sugerir** liga sozinho os nomes parecidos; o cadeado põe um valor fixo (ex.: `disk = library`).
+4. **Pré-visualizar** → **Migrar**.
+
+O contentor `movies-api` tem de chegar à base de dados de origem (mesma rede Docker ou IP acessível). A origem só é lida; pode repetir-se (com "Atualizar os que já existem" atualiza em vez de duplicar).
 
 ## Atualizar para uma versão nova
 

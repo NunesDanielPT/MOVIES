@@ -108,13 +108,13 @@ export default function ImportModal({ torrent, onClose, onDone }) {
       open
       onClose={onClose}
       size="lg"
-      title="Enviar para a biblioteca"
+      title="Guardar na biblioteca"
       subtitle={torrent.name}
       footer={<>
         <span className="muted small mr-auto">{type === 'series' ? `${selectedEps.length} episódio(s) selecionado(s)` : ''}</span>
         <button className="btn btn-ghost" onClick={onClose}>Cancelar</button>
         <button className="btn btn-primary" disabled={!canSubmit || saving} onClick={submit}>
-          {saving ? <Spinner /> : <FolderInput size={16} />} Importar
+          {saving ? <Spinner /> : <FolderInput size={16} />} Guardar na biblioteca
         </button>
       </>}
     >
@@ -137,7 +137,11 @@ export default function ImportModal({ torrent, onClose, onDone }) {
 
           <section>
             <div className="meta-preview">
-              {meta.poster ? <img src={meta.poster} alt="" /> : <div className="poster poster-empty"><span>{(meta.name || '?').slice(0, 1)}</span></div>}
+              <div className="meta-poster">
+                {meta.poster ? <img className="poster" src={meta.poster} alt={meta.name} /> : <div className="poster poster-empty"><span>{(meta.name || '?').slice(0, 1)}</span></div>}
+                {meta.imdbrating && <span className="meta-poster-rating">★ {String(meta.imdbrating).replace('/10', '')}</span>}
+                {meta.year && <span className="meta-poster-year">{meta.year}</span>}
+              </div>
               <div className="form-grid">
                 <Field label={type === 'series' ? 'Nome da série' : 'Nome'} span={2}>
                   <input className="input" value={meta.name} onChange={(e) => setMeta({ ...meta, name: e.target.value })} />

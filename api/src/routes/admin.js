@@ -3,6 +3,8 @@ import { Router } from 'express';
 import multer from 'multer';
 import path from 'node:path';
 import fsp from 'node:fs/promises';
+import fs from 'node:fs';
+import os from 'node:os';
 import { pool } from '../db.js';
 import { S, publicSettings, saveSettings } from '../settings.js';
 import { requireAdmin } from '../middleware/auth.js';
@@ -14,7 +16,7 @@ import { searchTitles, getTitle } from '../lib/imdb.js';
 import { ytsSearch, torznabSearch, torrentsForTitle, mapLimit, ytsConfigured, torznabConfigured } from '../lib/providers.js';
 import { diskReport, listMounts, torrentDirReport } from '../lib/disks.js';
 import { searchSubtitles, fetchSubtitle, bestSubtitle } from '../lib/opensubs.js';
-import { legacyBrowse, legacyPreview, legacyImport, legacyStatus } from '../lib/legacy.js';
+import { DRIVERS, browseSource, sourceFields, listTargets, previewMigration, startMigration, migrationStatus, cancelMigration } from '../lib/migration/index.js';
 import { queryLogs, getLog, logStats, clearLogs } from '../lib/httplog.js';
 import { auditMiddleware, queryAudit, auditFacets } from '../lib/audit.js';
 import { diagnoseHost, fallbackServers } from '../lib/netfix.js';
@@ -920,17 +922,60 @@ r.get('/admin/disks/check', asyncHandler(async (req, res) => {
 }));
 
 
-/* ---------------- Migração do sistema antigo (MongoDB) ---------------- */
+/* ---------------- Migração (MongoDB, MySQL/MariaDB, PostgreSQL, SQL Server, SQLite) ---------------- */
 
-const legacyBody = (b = {}) => ({ uri: String(b.uri || '').trim(), database: String(b.database || 'movies').trim(), collection: String(b.collection || 'files').trim() });
+const migUpload = multer({
+  storage: multer.diskStorage({
+    destination: (req, file, cb) => { const d = path.join(os.tmpdir(), 'movies-migration'); fs.mkdirSync(d, { recursive: true }); cb(null, d); },
+    filename: (req, file, cb) => cb(null, `${Date.now()}-${String(file.originalname || 'db.sqlite').replace(/[^\w.-]/g, '_')}`),
+  }),
+  limits: { fileSize: 4 * 1024 * 1024 * 1024 },
+});
+const migConn = (b = {}) => {
+  const c = b.conn || {};
+  return {
+    driver: String(c.driver || 'mongodb'), uri: String(c.uri || '').trim(), host: String(c.host || '').trim(), port: c.port ? Number(c.port) : undefined,
+    user: String(c.user || ''), password: String(c.password || ''), database: String(c.database || '').trim(), ssl: !!c.ssl, file: String(c.file || '').trim(),
+  };
+};
+const migJob = (b = {}) => ({
+  conn: migConn(b), database: String(b.database || '').trim(), table: String(b.table || '').trim(), target: String(b.target || 'media'),
+  mapping: b.mapping || {}, fixed: b.fixed || {},
+});
 
-r.post('/admin/legacy/browse', asyncHandler(async (req, res) => res.json(await legacyBrowse(legacyBody(req.body)))));
-r.post('/admin/legacy/preview', asyncHandler(async (req, res) => res.json(await legacyPreview(legacyBody(req.body)))));
-r.post('/admin/legacy/import', asyncHandler(async (req, res) => {
-  const b = req.body || {};
-  res.status(202).json(legacyImport({ ...legacyBody(b), overwrite: !!b.overwrite, onlyWithFile: !!b.onlyWithFile }));
+r.get('/admin/migration/drivers', (req, res) => res.json(DRIVERS));
+r.get('/admin/migration/targets', asyncHandler(async (req, res) => res.json(await listTargets())));
+r.post('/admin/migration/upload', migUpload.single('file'), (req, res) => {
+  if (!req.file) throw new HttpError(400, 'Sem ficheiro');
+  res.locals.audit = { summary: `Enviou ${req.file.originalname} (${req.file.size} bytes)` };
+  res.json({ file: req.file.path, name: req.file.originalname, size: req.file.size });
+});
+r.post('/admin/migration/connect', asyncHandler(async (req, res) => {
+  const conn = migConn(req.body);
+  const out = await browseSource(conn, String(req.body.database || conn.database || '').trim());
+  res.locals.audit = { summary: `${conn.driver} · ${conn.host || conn.file || conn.uri.replace(/\/\/[^@]*@/, '//')} · ${out.databases.length} BD, ${out.tables.length} tabelas` };
+  res.json(out);
 }));
-r.get('/admin/legacy/status', (req, res) => res.json(legacyStatus()));
+r.post('/admin/migration/fields', asyncHandler(async (req, res) => {
+  const j = migJob(req.body);
+  if (!j.table) throw new HttpError(400, 'Escolhe a tabela/coleção de origem');
+  res.json(await sourceFields(j.conn, j.database, j.table, j.target));
+}));
+r.post('/admin/migration/preview', asyncHandler(async (req, res) => {
+  const j = migJob(req.body);
+  const out = await previewMigration(j);
+  res.locals.audit = { summary: `${j.database}.${j.table} → ${j.target}: ${out.ok}/${out.analysed} válidos na amostra, ${out.total ?? '?'} no total`, after: { mapping: j.mapping, fixed: j.fixed } };
+  res.json(out);
+}));
+r.post('/admin/migration/import', asyncHandler(async (req, res) => {
+  const b = req.body || {};
+  const j = { ...migJob(b), overwrite: !!b.overwrite, onlyWithFile: !!b.onlyWithFile, downloadImages: b.downloadImages !== false };
+  const out = await startMigration(j);
+  res.locals.audit = { summary: `${j.conn.driver} ${j.database}.${j.table} → ${j.target} (${out.total} registos${j.overwrite ? ', atualizar existentes' : ''})`, after: { mapping: j.mapping, fixed: j.fixed } };
+  res.status(202).json(out);
+}));
+r.get('/admin/migration/status', (req, res) => res.json(migrationStatus()));
+r.post('/admin/migration/cancel', (req, res) => res.json(cancelMigration()));
 
 
 /* ---------------- Logs, auditoria e diagnóstico ---------------- */

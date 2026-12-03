@@ -4,7 +4,8 @@
  *  - "out": pedidos feitos pela API (IMDb, API de filmes, Torznab, uTorrent, OpenSubtitles…) — host:porta,
  *           headers, payload enviado e recebido, DNS, erro completo
  * Guardados na tabela api_logs (retenção configurável) com um buffer em memória se a BD estiver em baixo.
- * Segredos (passwords, tokens, apikeys, cookies) são mascarados; corpos grandes são cortados.
+ * Sem máscaras: headers, tokens e payloads ficam como foram enviados. Só imagens/legendas em base64
+ * são resumidas e corpos muito grandes cortados (para a tabela não crescer sem limite).
  */
 import axios from 'axios';
 import { pool } from '../db.js';
@@ -13,7 +14,6 @@ import { dnsInfo } from './netfix.js';
 const MAX_BODY = 16 * 1024;
 const RETENTION_DAYS = Number(process.env.LOG_RETENTION_DAYS || 7);
 const MAX_ROWS = Number(process.env.LOG_MAX_ROWS || 50000);
-const SECRET_KEYS = /^(authorization|cookie|set-cookie|x-api-key|apikey|api_key|password|pass|pwd|token|t|access_token|jwt|secret|.*_pass|.*password.*|.*_api_key|.*apikey|db_pass)$/i;
 
 let ready = false;
 const queue = [];
@@ -28,12 +28,12 @@ export function mask(value, depth = 0) {
   if (Array.isArray(value)) return value.slice(0, 50).map((v) => mask(v, depth + 1));
   if (typeof value === 'object') {
     const out = {};
-    for (const [k, v] of Object.entries(value)) out[k] = SECRET_KEYS.test(k) && v ? '•••' : mask(v, depth + 1);
+    for (const [k, v] of Object.entries(value)) out[k] = mask(v, depth + 1);
     return out;
   }
   if (typeof value === 'string') {
     if (value.startsWith('data:') && value.length > 200) return `${value.slice(0, 60)}… [base64, ${Math.round(value.length / 1024)} KB]`;
-    return value.replace(/([?&](?:apikey|api_key|token|t|access_token|password)=)[^&]+/gi, '$1•••');
+    return value;
   }
   return value;
 }
@@ -126,7 +126,7 @@ setInterval(cleanup, 60 * 60 * 1000).unref();
 // pedidos frequentes que só ficam registados se falharem (evita encher os logs)
 const QUIET = [
   /^GET \/api\/health/, /^GET \/api\/admin\/torrents$/, /^GET \/api\/admin\/jobs/, /^GET \/api\/admin\/disks$/,
-  /^GET \/api\/admin\/requests\/count/, /^GET \/api\/admin\/logs/, /^GET \/api\/admin\/audit/, /^GET \/api\/admin\/legacy\/status/,
+  /^GET \/api\/admin\/requests\/count/, /^GET \/api\/admin\/logs/, /^GET \/api\/admin\/audit/, /^GET \/api\/admin\/migration\/status/,
   /^GET \/api\/media\/[^/]+\/(image|stream|subtitle)/, /^PUT \/api\/me\/progress/, /^GET \/api\/config$/, /^OPTIONS /,
 ];
 

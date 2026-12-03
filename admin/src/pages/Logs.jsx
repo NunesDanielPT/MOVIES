@@ -76,7 +76,7 @@ export default function Logs() {
       <div className="page-head">
         <div>
           <h1>Logs</h1>
-          <p className="muted">Tudo o que a API recebe e pede a outros serviços (IMDb, API de filmes, Torznab, uTorrent, OpenSubtitles…), com headers, payloads, hosts e erros. Segredos aparecem mascarados.</p>
+          <p className="muted">Tudo o que a API recebe e pede a outros serviços (IMDb, API de filmes, Torznab, uTorrent, OpenSubtitles…), com headers, payloads, hosts e erros.</p>
         </div>
         <div className="head-actions">
           <button className="btn btn-ghost" onClick={runDiag} disabled={diagLoading}>{diagLoading ? <Spinner /> : <Wifi size={16} />}Diagnóstico de rede</button>
@@ -123,30 +123,36 @@ export default function Logs() {
         <button className="icon-btn" onClick={load} title="Atualizar"><RefreshCw size={16} /></button>
       </div>
 
-      <div className="card table-card">
+      <div className="card table-card logs-wrap">
         {!items ? <div className="loading-block"><Spinner size={22} /></div> : items.length === 0 ? (
           <Empty icon={ScrollText} title="Sem logs">Nada corresponde aos filtros.</Empty>
         ) : (
           <table className="table logs-table">
+            <colgroup>
+              <col className="c-time" /><col className="c-dir" /><col className="c-src" /><col /><col className="c-status" /><col className="c-ms" /><col className="c-user" /><col className="c-err" />
+            </colgroup>
             <thead>
-              <tr><th className="w-time">Quando</th><th className="w-dir" /><th>Origem</th><th>Pedido</th><th className="w-status-s">Estado</th><th className="w-ms">Duração</th><th>Utilizador</th><th>Erro</th></tr>
+              <tr><th>Quando</th><th /><th>Origem</th><th>Pedido</th><th className="ta-c">Estado</th><th className="ta-r">Duração</th><th>Utilizador</th><th>Erro</th></tr>
             </thead>
             <tbody>
               {items.map((l) => {
                 const t = fmtTs(l.ts);
+                const target = `${l.direction === 'out' ? `${l.host}${l.port ? `:${l.port}` : ''}` : ''}${l.path || ''}`;
                 return (
                   <tr key={l.id} className={l.ok ? '' : 'row-error'} onClick={() => setDetail(l.id)}>
-                    <td className="mono small"><div>{t.time}</div><div className="muted">{t.date}</div></td>
-                    <td>{l.direction === 'out' ? <ArrowUpRight size={16} className="dir-out" title="Enviado" /> : <ArrowDownLeft size={16} className="dir-in" title="Recebido" />}</td>
-                    <td><span className="tag">{l.source}</span></td>
-                    <td className="log-req">
-                      <span className={`method m-${(l.method || '').toLowerCase()}`}>{l.method}</span>
-                      <span className="mono small ellipsis" title={l.url}>{l.direction === 'out' ? `${l.host}${l.port ? `:${l.port}` : ''}` : ''}{l.path}</span>
+                    <td className="mono small nowrap"><span>{t.time}</span><span className="muted log-date">{t.date}</span></td>
+                    <td className="ta-c">{l.direction === 'out' ? <ArrowUpRight size={16} className="dir-out" title="Enviado" /> : <ArrowDownLeft size={16} className="dir-in" title="Recebido" />}</td>
+                    <td><span className="tag ellipsis-tag" title={l.source}>{l.source}</span></td>
+                    <td>
+                      <div className="log-req">
+                        <span className={`method m-${(l.method || '').toLowerCase()}`}>{l.method}</span>
+                        <span className="mono small ellipsis" title={l.url}>{target}</span>
+                      </div>
                     </td>
-                    <td>{l.status ? <span className={`pill pill-${l.ok ? 'success' : 'error'}`}>{l.status}</span> : <span className="pill pill-error">{l.error_code || 'falhou'}</span>}</td>
-                    <td className="mono small">{l.duration_ms != null ? `${l.duration_ms} ms` : '—'}</td>
-                    <td className="small">{l.username || <span className="muted">—</span>}</td>
-                    <td className="small err ellipsis log-err" title={l.error_message || ''}>{l.error_message || ''}</td>
+                    <td className="ta-c">{l.status ? <span className={`pill pill-${l.ok ? 'success' : 'error'}`}>{l.status}</span> : <span className="pill pill-error">{l.error_code || 'falhou'}</span>}</td>
+                    <td className="mono small ta-r nowrap">{l.duration_ms != null ? `${l.duration_ms} ms` : '—'}</td>
+                    <td className="small ellipsis" title={l.username || ''}>{l.username || <span className="muted">—</span>}</td>
+                    <td className="small ellipsis" title={l.error_message || ''}>{l.error_message ? <span className="log-errmsg">{l.error_message}</span> : <span className="muted">—</span>}</td>
                   </tr>
                 );
               })}

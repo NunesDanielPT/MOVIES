@@ -43,8 +43,11 @@ const ACTIONS = {
   'PUT /admin/settings': ['settings.update', 'Alterou definições', 'settings'],
   'POST /admin/settings/test-utorrent': ['settings.test_utorrent', 'Testou ligação ao uTorrent', 'settings'],
   'PUT /admin/disks/torrent': ['disk.torrent_dir', 'Alterou a pasta dos torrents', 'disk'],
-  'POST /admin/legacy/import': ['migration.import', 'Importou do sistema antigo', 'migration'],
-  'POST /admin/legacy/preview': ['migration.preview', 'Analisou o sistema antigo', 'migration'],
+  'POST /admin/migration/connect': ['migration.connect', 'Ligou a uma BD de origem', 'migration'],
+  'POST /admin/migration/upload': ['migration.upload', 'Enviou um ficheiro SQLite', 'migration'],
+  'POST /admin/migration/preview': ['migration.preview', 'Pré-visualizou a migração', 'migration'],
+  'POST /admin/migration/import': ['migration.import', 'Iniciou a migração', 'migration'],
+  'POST /admin/migration/cancel': ['migration.cancel', 'Cancelou a migração', 'migration'],
   'DELETE /admin/logs': ['logs.clear', 'Limpou os logs', 'logs'],
   'POST /admin/diagnostics/network': ['diagnostics.network', 'Correu diagnóstico de rede', 'system'],
 };
@@ -70,7 +73,7 @@ export async function writeAudit({ req, action, label, entityType, entityId, ent
   }
 }
 
-/** só os campos que mudaram (base64 resumido, segredos mascarados) */
+/** só os campos que mudaram (base64 resumido) */
 export function diff(before, after) {
   const short = (v) => (typeof v === 'string' && v.startsWith('data:') ? `[${v.slice(5, v.indexOf(';')) || 'ficheiro'} base64, ${Math.round(v.length / 1024)} KB]` : v);
   if (!before || !after || typeof before !== 'object' || typeof after !== 'object') {

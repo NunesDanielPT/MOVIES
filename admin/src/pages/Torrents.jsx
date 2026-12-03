@@ -394,7 +394,7 @@ function TorrentRow({ t, selected, onSelect, expanded, onExpand, busy, onAct, on
             <button className="icon-btn" disabled={!!busy} onClick={() => onAct(t.hash, t.state === 'paused' ? 'unpause' : 'start')} title="Iniciar">{busy ? <Spinner size={15} /> : <Play size={16} />}</button>
           )}
           <button className="icon-btn" disabled={!!busy} onClick={() => onAct(t.hash, 'recheck', 'A verificar ficheiros')} title="Verificar ficheiros"><RotateCcw size={16} /></button>
-          <button className="icon-btn accent" disabled={!done} onClick={onImport} title={done ? 'Enviar para a biblioteca' : 'Disponível quando terminar'}><FolderInput size={16} /></button>
+          <button className="icon-btn accent" disabled={!done} onClick={onImport} title={done ? 'Guardar na biblioteca' : 'Disponível quando terminar'}><FolderInput size={16} /></button>
           <button className="icon-btn danger" onClick={onRemove} title="Remover"><Trash2 size={16} /></button>
         </div>
       </td>
