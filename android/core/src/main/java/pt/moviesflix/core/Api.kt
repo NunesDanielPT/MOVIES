@@ -15,7 +15,6 @@ import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONArray
 import org.json.JSONObject
 import org.json.JSONTokener
-import java.util.concurrent.TimeUnit
 
 class ApiException(val code: Int, message: String) : Exception(message)
 
@@ -44,10 +43,14 @@ object Api {
 
     private val JSON = "application/json; charset=utf-8".toMediaType()
 
-    val http: OkHttpClient = OkHttpClient.Builder()
-        .connectTimeout(15, TimeUnit.SECONDS)
-        .readTimeout(40, TimeUnit.SECONDS)
-        .build()
+    lateinit var http: OkHttpClient
+
+    /** chamar no arranque da app */
+    fun init(ctx: Context) {
+        Tls.install()
+        prefs = Prefs(ctx.applicationContext)
+        http = Tls.client(ctx.applicationContext)
+    }
 
     /** para pedidos "dispara e esquece" (progresso, visualizações) que não devem morrer com o ecrã */
     val background = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -92,7 +95,7 @@ object Api {
         val res = try {
             http.newCall(req.build()).execute()
         } catch (e: Exception) {
-            throw ApiException(0, "Sem ligação a ${baseUrl ?: base()} (${e.javaClass.simpleName})")
+            throw ApiException(0, connectionError(baseUrl ?: base(), e))
         }
         res.use {
             val text = it.body?.string().orEmpty()
@@ -110,6 +113,18 @@ object Api {
             }
             data
         }
+    }
+
+    private fun connectionError(url: String, e: Exception): String {
+        val detail = generateSequence(e as Throwable) { it.cause }.mapNotNull { it.message }.lastOrNull()?.take(140)
+        val hint = when {
+            e is javax.net.ssl.SSLException && detail != null &&
+                (detail.contains("valid", true) || detail.contains("expired", true)) -> "\nConfirma a data e a hora do aparelho."
+            e is javax.net.ssl.SSLException -> "\nProblema com o certificado HTTPS do servidor."
+            e is java.net.UnknownHostException -> "\nO endereço não existe ou não há internet."
+            else -> ""
+        }
+        return "Sem ligação a $url (${e.javaClass.simpleName}${detail?.let { ": $it" } ?: ""})$hint"
     }
 
     suspend fun obj(path: String): JSONObject = call(path) as? JSONObject ?: JSONObject()

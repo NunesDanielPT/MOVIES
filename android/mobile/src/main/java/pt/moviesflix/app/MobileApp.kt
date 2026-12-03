@@ -17,7 +17,13 @@ import pt.moviesflix.core.*
 class MobileApp : Application() {
     override fun onCreate() {
         super.onCreate()
-        Api.prefs = Prefs(this)
+        Api.init(this)
+        // imagens pelo mesmo cliente HTTPS (raízes incluídas + Conscrypt)
+        com.bumptech.glide.Glide.get(this).registry.replace(
+            com.bumptech.glide.load.model.GlideUrl::class.java,
+            java.io.InputStream::class.java,
+            com.bumptech.glide.integration.okhttp3.OkHttpUrlLoader.Factory(Api.http),
+        )
     }
 }
 

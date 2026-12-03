@@ -22,4 +22,5 @@ android {
 dependencies {
     api("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
     api("com.squareup.okhttp3:okhttp:4.12.0")
+    api("org.conscrypt:conscrypt-android:2.5.3")
 }
