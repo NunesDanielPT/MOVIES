@@ -39,6 +39,7 @@ services:
       UTORRENT_PASS: ${UTORRENT_PASS:-}
       DISKS: ${DISKS}
       DEFAULT_DISK: ${DEFAULT_DISK}
+      DEFAULT_IMPORT_MODE: ${DEFAULT_IMPORT_MODE:-hardlink}
       TORRENT_DIR: ${TORRENT_DIR:-}
       TORRENT_DIR_CLIENT: ${TORRENT_DIR_CLIENT:-}
       MOVIE_PATH_PATTERN: ${MOVIE_PATH_PATTERN:-movies/{imdbid}.mp4}
@@ -51,6 +52,8 @@ services:
       # ⚠️ as tuas pastas (mesmo caminho dos dois lados) — acrescenta/remove linhas conforme os discos
       - ${DISK1_PATH}:${DISK1_PATH}
       - ${DISK2_PATH}:${DISK2_PATH}
+      # pasta dos downloads do uTorrent como esta máquina a vê (ex.: partilha NFS/SMB montada no servidor)
+      - ${TORRENT_DIR}:${TORRENT_DIR}
     ports:
       - "${API_PORT:-4000}:4000"
     # DNS público para o contentor conseguir resolver a API de filmes, o IMDb, etc.

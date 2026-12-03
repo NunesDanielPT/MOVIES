@@ -5,6 +5,7 @@ Nesta pasta:
 | Ficheiro | Para quê |
 |---|---|
 | [`stack-completo.yml`](stack-completo.yml) | **Tudo de raiz:** site + API + **MySQL + uTorrent + Jackett**, já ligados entre si (os valores vêm de *Environment variables* — cola o [`.env.example`](../.env.example) e muda as passwords). |
+| [`stack-env.yml`](stack-env.yml) + [`env.txt`](env.txt) + [`stack-maquina-mysql.yml`](stack-maquina-mysql.yml) + [`stack-maquina-torrents.yml`](stack-maquina-torrents.yml) | **Máquinas diferentes:** site+API numa máquina, MySQL noutra, uTorrent+Jackett noutra — ligados por IP (o `env.txt` já vem preparado para isto). |
 | [`stack.yml`](stack.yml) | **Já tens MySQL/uTorrent/Jackett.** Liga-se aos teus e cria a base de dados `movies` no teu MySQL. |
 | [`stack-env.yml`](stack-env.yml) + [`env.txt`](env.txt) | O mesmo, mas com os valores em *Environment variables* (Advanced mode → cola o `env.txt`). |
 | [`stack-com-mysql-novo.yml`](stack-com-mysql-novo.yml) | Só se **não** tiveres MySQL: traz um contentor MySQL próprio. |
