@@ -204,8 +204,17 @@ async function tableInfo(name) {
   return rows[0] || null;
 }
 
-async function addMissingColumns(table) {
-  for (const [, col, def] of COLUMNS) {
+const REQUEST_COLUMNS = [
+  ['requests', 'imdbrating', 'VARCHAR(16) NULL'],
+  ['requests', 'genre', 'VARCHAR(255) NULL'],
+  ['requests', 'plot', 'TEXT NULL'],
+  ['requests', 'stars', 'VARCHAR(500) NULL'],
+  ['requests', 'years', 'VARCHAR(32) NULL'],
+  ['requests', 'imdb_checked_at', 'DATETIME NULL'],
+];
+
+async function addMissingColumns(table, list = COLUMNS) {
+  for (const [, col, def] of list) {
     const [rows] = await pool.query(
       'SELECT 1 FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? AND COLUMN_NAME = ?',
       [table, col]
@@ -244,6 +253,7 @@ async function migrateOnce() {
   for (const sql of TABLES.slice(1)) {
     await pool.query(sql.replace(/DEFAULT CHARSET=\w+ COLLATE=\w+/, `DEFAULT CHARSET=${charset} COLLATE=${coll}`));
   }
+  await addMissingColumns('requests', REQUEST_COLUMNS);
 
   if (base !== 'media') {
     // recriada a cada arranque para incluir colunas novas

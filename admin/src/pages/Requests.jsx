@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Inbox, Check, X, CheckCheck, Trash2, ExternalLink, Library, Clock, Download, Magnet, Users, AlertTriangle, ChevronDown, ChevronUp, RefreshCw } from 'lucide-react';
+import { Inbox, Check, X, CheckCheck, Trash2, ExternalLink, Library, Clock, AlertTriangle, ChevronDown, ChevronUp, RefreshCw, Star, Sparkles } from 'lucide-react';
+import TorrentGroups from '../components/TorrentGroups.jsx';
 import { api, timeAgo } from '../api.js';
 import { Segmented, Spinner, Empty, useToast, Poster } from '../components/ui.jsx';
 
@@ -27,6 +28,10 @@ export default function Requests() {
     try {
       const r = await api('/admin/requests/check', { method: 'POST', body: { ids, fresh } });
       setChecks((c) => ({ ...c, ...r.results }));
+      // a verificação também atualiza o pedido com os dados do IMDb
+      setItems((l) => l && l.map((x) => (r.results[x.id]?.imdb?.request ? { ...x, ...r.results[x.id].imdb.request, imdb_checked_at: r.results[x.id].imdb.checkedAt } : x)));
+      const upd = Object.values(r.results).filter((x) => x.imdb?.updated).length;
+      if (fresh || upd) toast(`${ids.length} pedido(s) verificados${upd ? ` · ${upd} atualizado(s) com o IMDb` : ''}`);
     } catch (e) {
       toast(`Verificação de torrents: ${e.message}`, 'error');
     } finally {
@@ -84,7 +89,7 @@ export default function Requests() {
       </div>
 
       <div className="toolbar">
-        <button className="btn btn-ghost btn-sm" onClick={() => check(items, true)} disabled={checking || !items} title="Ao abrir a página usa resultados com até 15 min; este botão pergunta de novo às APIs">{checking ? <Spinner size={14} /> : <RefreshCw size={14} />}Verificar torrents</button>
+        <button className="btn btn-ghost btn-sm" onClick={() => check(items, true)} disabled={checking || !items} title="Ao abrir a página usa torrents com até 15 min e dados do IMDb com até 6 h; este botão pergunta de novo ao IMDb e às APIs de torrents">{checking ? <Spinner size={14} /> : <RefreshCw size={14} />}Verificar IMDb e torrents</button>
         <Segmented
           value={filter}
           onChange={setFilter}
@@ -109,7 +114,7 @@ export default function Requests() {
                 <Poster src={r.poster} alt={r.title} className="poster-sm" />
                 <div className="grow">
                   <div className="request-title">
-                    <b>{r.title}</b> <span className="muted">{r.year || ''}</span>
+                    <b>{r.title}</b> <span className="muted">{r.years || r.year || ''}</span>
                     <span className="tag">{r.type === 'series' ? 'Série' : 'Filme'}</span>
                     <span className={`pill pill-${st.tone}`}><span className="pill-dot" />{st.label}</span>
                     {r.in_library && <span className="tag tag-success"><Library size={11} />Já na biblioteca</span>}
@@ -119,6 +124,7 @@ export default function Requests() {
                     {r.display_name || r.username || 'utilizador apagado'} · <Clock size={12} /> {timeAgo(r.created_at)}
                     {r.imdbid && <a className="link" href={`https://www.imdb.com/title/${r.imdbid}/`} target="_blank" rel="noreferrer">{r.imdbid} <ExternalLink size={11} /></a>}
                   </div>
+                  <ImdbInfo r={r} c={checks[r.id]} />
                   {r.note && <p className="small request-note">“{r.note}”</p>}
                   {(r.status === 'pending' || r.status === 'approved') && (
                     <TorrentCheck r={r} c={checks[r.id]} checking={checking} open={open === r.id} onToggle={() => setOpen(open === r.id ? null : r.id)} onDownload={download} />
@@ -155,26 +161,29 @@ function TorrentCheck({ r, c, checking, open, onToggle, onDownload }) {
     <div className="req-check-wrap">
       <button className="req-check found small" onClick={onToggle}>
         <span className="dot-green" /><b>{c.count} torrent(s) disponíve{c.count === 1 ? 'l' : 'is'}</b>
-        {c.torrents[0]?.quality && <span className="muted">· melhor: {c.torrents[0].quality}, {c.torrents[0].seeds} seeds</span>}
+        <span className="muted">· {[...new Set(c.torrents.map((t) => t.source))].sort((a, b) => (/^yts/i.test(a) ? -1 : /^yts/i.test(b) ? 1 : 0)).join(', ')}</span>
         {c.cached && <span className="muted">· {timeAgo(c.checkedAt)}</span>}
         {open ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
       </button>
-      {open && (
-        <div className="torrent-list">
-          {c.torrents.map((t, i) => (
-            <div key={(t.hash || t.title) + i} className="torrent-row">
-              <span className="tag">{t.source}</span>
-              {t.quality && <span className="q-badge">{t.quality}</span>}
-              <span className="grow ellipsis small" title={t.title}>{t.title}</span>
-              <span className="mono small muted">{t.sizeText}</span>
-              <span className="mono small"><Users size={12} />{t.seeds >= 0 ? t.seeds : '?'}</span>
-              {t.inClient
-                ? <span className="pill pill-success"><Check size={12} />No uTorrent</span>
-                : <button className="btn btn-sm btn-primary" onClick={() => onDownload(r, t)}>{t.magnet ? <Magnet size={13} /> : <Download size={13} />}Descarregar</button>}
-            </div>
-          ))}
-        </div>
-      )}
+      {open && <TorrentGroups torrents={c.torrents} onDownload={(t) => onDownload(r, t)} />}
+    </div>
+  );
+}
+
+function ImdbInfo({ r, c }) {
+  const im = c?.imdb;
+  if (!r.imdbrating && !r.genre && !r.plot && !r.stars && !im) return null;
+  return (
+    <div className="req-imdb small">
+      <div className="req-imdb-line">
+        {r.imdbrating && <span className="imdb-r"><Star size={12} fill="currentColor" />{String(r.imdbrating).split('/')[0]}</span>}
+        {r.genre && <span>{r.genre}</span>}
+        {r.stars && <span className="muted ellipsis" title={r.stars}>{r.stars}</span>}
+        {im?.updated && <span className="tag tag-success" title={`Alterado: ${im.changed.join(', ')}`}><Sparkles size={11} />Atualizado do IMDb</span>}
+        {im?.error && <span className="err"><AlertTriangle size={12} />IMDb: {im.error}</span>}
+        {r.imdb_checked_at && !im?.error && <span className="muted">IMDb verificado {timeAgo(r.imdb_checked_at)}</span>}
+      </div>
+      {r.plot && <p className="req-plot muted">{r.plot}</p>}
     </div>
   );
 }

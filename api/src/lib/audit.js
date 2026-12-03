@@ -36,7 +36,7 @@ const ACTIONS = {
   'POST /admin/requests': ['request.create', 'Adicionou aos pedidos', 'request'],
   'PUT /admin/requests/:id': ['request.update', 'Mudou estado de pedido', 'request'],
   'DELETE /admin/requests/:id': ['request.delete', 'Apagou pedido', 'request'],
-  'POST /admin/requests/check': ['request.check', 'Verificou torrents dos pedidos', 'request'],
+  'POST /admin/requests/check': ['request.check', 'Verificou pedidos (IMDb + torrents)', 'request'],
   'POST /admin/users': ['user.create', 'Criou utilizador', 'user'],
   'PUT /admin/users/:id': ['user.update', 'Editou utilizador', 'user'],
   'DELETE /admin/users/:id': ['user.delete', 'Apagou utilizador', 'user'],

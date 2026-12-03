@@ -12,7 +12,7 @@ import { asyncHandler, HttpError, mapTorrentPath, parseReleaseName, parseEpisode
 import { listMedia, getMedia, createMedia, updateMedia, deleteMedia, toPublic, listSeries, getSeries } from '../lib/media.js';
 import { toVttDataUri } from '../lib/subtitles.js';
 import { imageUrlToDataUri } from '../lib/omdb.js';
-import { searchTitles, getTitle } from '../lib/imdb.js';
+import { searchTitles, getTitle, imdbSuggest } from '../lib/imdb.js';
 import { ytsSearch, torznabSearch, torrentsForTitle, mapLimit, ytsConfigured, torznabConfigured } from '../lib/providers.js';
 import { diskReport, listMounts, torrentDirReport } from '../lib/disks.js';
 import { searchSubtitles, fetchSubtitle, bestSubtitle } from '../lib/opensubs.js';
@@ -796,26 +796,84 @@ r.post('/admin/requests', asyncHandler(async (req, res) => {
 }));
 
 // verifica se já há torrents para os pedidos (pendentes/aprovados, ou os ids indicados)
+const IMDB_REFRESH_MS = Number(process.env.REQUEST_IMDB_REFRESH_HOURS || 6) * 3600 * 1000;
+
+/** atualiza a informação do pedido a partir do IMDb (nome, ano, poster, rating, géneros, sinopse, elenco) */
+async function refreshRequestFromImdb(rq, fresh) {
+  const last = rq.imdb_checked_at ? new Date(rq.imdb_checked_at).getTime() : 0;
+  if (!fresh && Date.now() - last < IMDB_REFRESH_MS) return { rq, updated: false, cached: true };
+  let imdbid = rq.imdbid;
+  let sug = null;
+  if (!imdbid) {
+    // pedido sem imdbid → procura pelo título/ano e fica com o melhor resultado do mesmo tipo
+    const list = await searchTitles(rq.title, { type: rq.type, year: rq.year });
+    sug = list.find((x) => x.title.toLowerCase() === String(rq.title).toLowerCase() && (!rq.year || x.year === Number(rq.year))) || list[0] || null;
+    imdbid = sug?.imdbid || null;
+  } else {
+    sug = (await imdbSuggest(imdbid)).find((x) => x.imdbid === imdbid) || null;
+  }
+  if (!imdbid) {
+    await pool.query('UPDATE requests SET imdb_checked_at = NOW() WHERE id = ?', [rq.id]);
+    return { rq, updated: false, error: 'não encontrado no IMDb' };
+  }
+  let full = null;
+  try { full = await getTitle(imdbid); } catch { /* sugestão chega */ }
+  if (full && !sug && !full.title) full = null;
+  if (!sug && !full) {
+    await pool.query('UPDATE requests SET imdb_checked_at = NOW() WHERE id = ?', [rq.id]);
+    return { rq, updated: false, error: `${imdbid} não encontrado no IMDb` };
+  }
+  const next = {
+    imdbid,
+    title: (sug?.title || full?.title || rq.title).slice(0, 255),
+    year: sug?.year || full?.year || rq.year || null,
+    poster: sug?.poster || full?.poster || rq.poster || null,
+    years: sug?.years || null,
+    stars: (sug?.stars || '').slice(0, 500) || rq.stars || null,
+    imdbrating: full?.imdbrating || rq.imdbrating || null,
+    genre: full?.genre || rq.genre || null,
+    plot: full?.plot || rq.plot || null,
+  };
+  const changed = Object.keys(next).filter((k) => String(next[k] ?? '') !== String(rq[k] ?? ''));
+  await pool.query(
+    'UPDATE requests SET imdbid = ?, title = ?, year = ?, poster = ?, years = ?, stars = ?, imdbrating = ?, genre = ?, plot = ?, imdb_checked_at = NOW() WHERE id = ?',
+    [next.imdbid, next.title, next.year, next.poster, next.years, next.stars, next.imdbrating, next.genre, next.plot, rq.id],
+  );
+  return { rq: { ...rq, ...next, imdb_checked_at: new Date() }, updated: changed.length > 0, changed };
+}
+
 r.post('/admin/requests/check', asyncHandler(async (req, res) => {
   const ids = Array.isArray(req.body?.ids) ? req.body.ids.slice(0, 50) : null;
-  const fresh = !!req.body?.fresh; // botão "Verificar torrents" → ignora a cache
+  const fresh = !!req.body?.fresh; // botão "Verificar" → ignora as caches (torrents 15 min, IMDb 6 h)
   const [rows] = ids?.length
     ? await pool.query('SELECT * FROM requests WHERE id IN (?)', [ids])
     : await pool.query("SELECT * FROM requests WHERE status IN ('pending','approved') ORDER BY created_at DESC LIMIT 50");
   let hashes = new Set();
   try { hashes = new Set((await ut().getTorrents()).map((t) => t.hash)); } catch { /* offline */ }
   const out = {};
-  await mapLimit(rows, 4, async (rq) => {
+  await mapLimit(rows, 4, async (row) => {
+    // 1) informação do título no IMDb
+    let imdb;
+    try { imdb = await refreshRequestFromImdb(row, fresh); } catch (e) { imdb = { rq: row, updated: false, error: e.message }; }
+    const rq = imdb.rq;
+    // 2) torrents (com o imdbid/título já atualizados)
     const found = await torrentsForTitle({ imdbid: rq.imdbid, title: rq.title, year: rq.year, type: rq.type }, { fresh });
+    const torrents = found.torrents.slice(0, 80).map((x) => ({ ...x, inClient: !!(x.hash && hashes.has(x.hash)) }));
     out[rq.id] = {
       cached: !!found.cached,
       checkedAt: found.cachedAt || new Date().toISOString(),
       count: found.torrents.length,
-      torrents: found.torrents.slice(0, 10).map((x) => ({ ...x, inClient: !!(x.hash && hashes.has(x.hash)) })),
+      torrents,
       meta: found.meta,
       errors: [...new Set(found.errors)],
+      imdb: {
+        updated: imdb.updated, changed: imdb.changed || [], error: imdb.error || null, checkedAt: rq.imdb_checked_at || null,
+        request: { imdbid: rq.imdbid, title: rq.title, year: rq.year, years: rq.years, poster: rq.poster, imdbrating: rq.imdbrating, genre: rq.genre, plot: rq.plot, stars: rq.stars },
+      },
     };
   });
+  const updated = Object.values(out).filter((x) => x.imdb.updated).length;
+  if (updated) res.locals.audit = { summary: `${rows.length} pedido(s) verificados · ${updated} atualizado(s) com dados do IMDb` };
   res.json({ results: out, sources: { yts: ytsConfigured(), torznab: torznabConfigured() } });
 }));
 

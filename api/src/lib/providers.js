@@ -161,36 +161,60 @@ export async function torznabSearch(o) {
   const url = torznabEndpoint();
   const isTv = o.type !== 'movies' && o.type !== 'all';
   const imdbDigits = o.imdbid ? String(o.imdbid).replace(/^tt/i, '') : undefined;
-  const params = {
-    apikey: S.torznabApiKey || undefined,
-    t: o.type === 'movies' && imdbDigits ? 'movie' : isTv && (o.season || o.episode || imdbDigits) ? 'tvsearch' : 'search',
-    q: o.q || undefined,
-    imdbid: imdbDigits,
-    season: o.season || undefined,
-    ep: o.episode || undefined,
-    cat: o.type === 'series' ? '5000' : o.type === 'movies' ? '2000' : undefined,
-    limit: 100,
-  };
-  const get = async (p) => {
+  const se = `${o.season ? `S${String(o.season).padStart(2, '0')}` : ''}${o.episode ? `E${String(o.episode).padStart(2, '0')}` : ''}`;
+  const cat = o.type === 'series' ? '5000' : o.type === 'movies' ? '2000' : undefined;
+
+  // Sequência de tentativas (para na primeira com resultados):
+  //  filmes → t=movie com imdbid → t=movie só com o título → t=search
+  //  séries → t=tvsearch só com o título (+ temporada/episódio) → t=search "Título S01E02"
+  // O imdbid NÃO vai no tvsearch: com "all", o Jackett recusa o pedido inteiro
+  // ("imdbid is not supported for TV search by this indexer") se um único indexador não o suportar.
+  const attempts = [];
+  if (o.type === 'movies') {
+    if (imdbDigits) attempts.push({ t: 'movie', imdbid: imdbDigits, q: undefined });
+    if (o.q) attempts.push({ t: 'movie', q: o.q });
+    if (o.q) attempts.push({ t: 'search', q: o.q });
+  } else if (isTv) {
+    if (o.q) attempts.push({ t: 'tvsearch', q: o.q, season: o.season || undefined, ep: o.episode || undefined });
+    if (o.q) attempts.push({ t: 'search', q: `${o.q} ${se}`.trim() });
+  } else if (o.q) {
+    attempts.push({ t: 'search', q: o.q });
+  }
+  if (!attempts.length) return [];
+
+  let lastError = null;
+  for (const at of attempts) {
     try {
-      const { data } = await axios.get(url, { params: p, timeout: 30000, headers: UA, responseType: 'text' });
-      return parseTorznab(data);
+      const { data } = await axios.get(url, { params: { apikey: S.torznabApiKey || undefined, cat, limit: 100, ...at }, timeout: 30000, headers: UA, responseType: 'text' });
+      const items = parseTorznab(data);
+      if (items.length) return items.sort((x, y) => y.seeders - x.seeders);
+      lastError = null;
     } catch (e) {
-      if (e instanceof HttpError) throw e;
-      throw netError('O indexador Torznab', e, url);
+      // 400/203 "Function Not Available" etc. → tenta a pesquisa seguinte em vez de desistir
+      lastError = e instanceof HttpError ? e : netError('O indexador Torznab', e, url);
+      if (!e.response && !(e instanceof HttpError)) break; // erro de rede: não vale a pena insistir
     }
-  };
-  let items = await get(params);
-  // pesquisa por imdbid sem resultados (nem todos os indexadores suportam) → tenta só pelo título
-  if (!items.length && imdbDigits && o.q) {
-    items = await get({ ...params, imdbid: undefined });
   }
-  // alguns indexadores não suportam tvsearch → tenta pesquisa normal com "S01E02" no texto
-  if (!items.length && params.t === 'tvsearch') {
-    const se = `${o.season ? `S${String(o.season).padStart(2, '0')}` : ''}${o.episode ? `E${String(o.episode).padStart(2, '0')}` : ''}`;
-    items = await get({ ...params, t: 'search', imdbid: undefined, season: undefined, ep: undefined, q: `${o.q} ${se}`.trim() });
+  if (lastError) throw lastError;
+  return [];
+}
+
+/**
+ * Agrupa por repositório (YTS.mx, e cada indexador do Jackett/Prowlarr).
+ * Ordem: YTS.mx primeiro, depois os outros pelo maior número de seeds.
+ */
+export function groupTorrents(list) {
+  const map = new Map();
+  for (const t of list) {
+    const k = t.source || 'Outro';
+    if (!map.has(k)) map.set(k, { source: k, repo: t.repo || null, torrents: [], best: -1 });
+    const g = map.get(k);
+    g.torrents.push(t);
+    g.best = Math.max(g.best, t.seeds ?? -1);
   }
-  return items.sort((a, b) => b.seeders - a.seeders);
+  const groups = [...map.values()];
+  groups.forEach((g) => g.torrents.sort((a, b) => (b.seeds ?? -1) - (a.seeds ?? -1)));
+  return groups.sort((a, b) => (a.repo === 'yts' ? 0 : 1) - (b.repo === 'yts' ? 0 : 1) || b.best - a.best);
 }
 
 /* ---------------- torrents para um título do IMDb (escolhe as fontes certas) ---------------- */
@@ -235,7 +259,7 @@ async function findTorrentsForTitle({ imdbid, title, year, type, season, episode
       if (!m) return;
       meta = { imdbrating: m.imdbrating, genre: m.genres.join(', '), plot: m.plot, poster: m.poster, runtime: m.runtime };
       m.torrents.forEach((t) => torrents.push({
-        source: 'YTS', title: `${m.title} (${m.year})`, quality: t.quality, kind: t.type, codec: t.codec,
+        source: 'YTS.mx', repo: 'yts', title: `${m.title} (${m.year})`, quality: t.quality, kind: t.type, codec: t.codec,
         size: t.sizeBytes, sizeText: t.size, seeds: t.seeds, peers: t.peers, hash: String(t.hash).toUpperCase(), magnet: t.magnet, download: null,
       }));
     }).catch((e) => errors.push(e.message)));
@@ -245,7 +269,7 @@ async function findTorrentsForTitle({ imdbid, title, year, type, season, episode
     const q = type === 'series' ? title : [title, year].filter(Boolean).join(' ');
     jobs.push(torznabSearch({ q, imdbid, type: type === 'series' ? 'series' : 'movies', season, episode }).then((items) => {
       items.slice(0, 40).forEach((x) => torrents.push({
-        source: x.indexer || 'Torznab', title: x.title, quality: (x.title.match(QUALITY_RE) || [])[1]?.toLowerCase() || null,
+        source: x.indexer || 'Torznab', repo: 'torznab', title: x.title, quality: (x.title.match(QUALITY_RE) || [])[1]?.toLowerCase() || null,
         kind: null, codec: (x.title.match(/\b(x265|hevc|x264|h\.?264|av1)\b/i) || [])[1] || null,
         size: x.size, sizeText: sizeText(x.size), seeds: x.seeders, peers: x.peers, hash: x.hash, magnet: x.magnet, download: x.download,
       }));
@@ -253,11 +277,11 @@ async function findTorrentsForTitle({ imdbid, title, year, type, season, episode
   }
 
   await Promise.all(jobs);
-  // remove duplicados (mesma hash) e ordena por seeds
+  // YTS primeiro: em hashes repetidas fica a do YTS; depois por seeds
+  torrents.sort((a, b) => (a.repo === 'yts' ? 0 : 1) - (b.repo === 'yts' ? 0 : 1) || (b.seeds ?? -1) - (a.seeds ?? -1));
   const seen = new Set();
   const unique = torrents.filter((t) => !t.hash || (!seen.has(t.hash) && seen.add(t.hash)));
-  unique.sort((a, b) => (b.seeds ?? -1) - (a.seeds ?? -1));
-  return { torrents: unique, meta, errors };
+  return { torrents: unique, groups: groupTorrents(unique), meta, errors };
 }
 
 /** corre fn sobre a lista com no máximo n em paralelo */

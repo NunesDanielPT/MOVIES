@@ -63,7 +63,8 @@ export async function searchTitles(q, { type, year } = {}) {
 /** detalhe de um título: IMDb (nome, ano, poster) + OMDb opcional (rating, sinopse, géneros) */
 export async function getTitle(imdbid) {
   const list = await imdbSuggest(imdbid);
-  const base = list.find((x) => x.imdbid === imdbid) || list[0];
+  // só o título exato: o primeiro resultado de uma pesquisa pode ser outro título
+  const base = list.find((x) => x.imdbid === imdbid) || null;
   let extra = {};
   if (S.omdbKey) extra = await omdbTitle(imdbid).catch(() => ({}));
   if (!base && !extra.imdbid) throw new HttpError(404, 'Título não encontrado no IMDb');

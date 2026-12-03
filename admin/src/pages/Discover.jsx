@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import {
   Search, Film, Tv, Download, Check, Star, Library, Magnet, Users, Settings as Cog, Copy, Inbox, AlertTriangle, ChevronDown, ChevronUp,
 } from 'lucide-react';
+import TorrentGroups from '../components/TorrentGroups.jsx';
 import { api } from '../api.js';
 import { Segmented, Spinner, Empty, useToast, Poster } from '../components/ui.jsx';
 
@@ -77,7 +78,7 @@ export default function Discover() {
       <div className="page-head">
         <div>
           <h1>Procurar</h1>
-          <p className="muted">Procura no IMDb e, para cada título, vai buscar os torrents às fontes certas — filmes à API YTS (pelo IMDb ID) e ao Torznab, séries ao Torznab. Sem torrents? Adiciona aos pedidos.</p>
+          <p className="muted">Procura no IMDb e, para cada título, vai buscar os torrents às fontes certas — filmes ao YTS.mx (pelo IMDb ID, prioritário) e ao Torznab, séries ao Torznab — agrupados por repositório. Sem torrents? Adiciona aos pedidos.</p>
         </div>
       </div>
 
@@ -112,11 +113,6 @@ export default function Discover() {
 const REQ_LABEL = { pending: 'Nos pedidos (pendente)', approved: 'Pedido aprovado', done: 'Pedido concluído', rejected: 'Pedido recusado' };
 
 function ResultCard({ item, onDownload, onRequest }) {
-  const toast = useToast();
-  const [all, setAll] = useState(false);
-  const shown = all ? item.torrents : item.torrents.slice(0, 6);
-  const copy = (t) => navigator.clipboard?.writeText(t.magnet).then(() => toast('Magnet copiado', 'info')).catch(() => {});
-
   return (
     <section className="card result">
       <div className="result-poster"><Poster src={item.poster} alt={item.title} /></div>
@@ -146,26 +142,7 @@ function ResultCard({ item, onDownload, onRequest }) {
               : <button className="btn btn-sm btn-primary" onClick={() => onRequest(item)}><Inbox size={14} />Adicionar aos pedidos</button>}
           </div>
         ) : (
-          <div className="torrent-list">
-            {shown.map((t, i) => (
-              <div key={(t.hash || t.title) + i} className="torrent-row">
-                <span className="tag">{t.source}</span>
-                {t.quality && <span className="q-badge">{t.quality}</span>}
-                <span className="grow ellipsis small" title={t.title}>{t.title}{t.codec ? ` · ${t.codec}` : ''}</span>
-                <span className="mono small muted">{t.sizeText}</span>
-                <span className={`mono small ${t.seeds > 10 ? 'ok' : t.seeds > 0 ? '' : 'err'}`} title="seeds"><Users size={12} />{t.seeds >= 0 ? t.seeds : '?'}</span>
-                {t.magnet && <button className="icon-btn" onClick={() => copy(t)} title="Copiar magnet"><Copy size={14} /></button>}
-                {t.inClient
-                  ? <span className="pill pill-success"><Check size={12} />No uTorrent</span>
-                  : <button className="btn btn-sm btn-primary" onClick={() => onDownload(item, t)}>{t.magnet ? <Magnet size={13} /> : <Download size={13} />}Descarregar</button>}
-              </div>
-            ))}
-            {item.torrents.length > 6 && (
-              <button className="btn btn-sm btn-ghost" onClick={() => setAll((v) => !v)}>
-                {all ? <><ChevronUp size={14} />Mostrar menos</> : <><ChevronDown size={14} />Mais {item.torrents.length - 6} torrents</>}
-              </button>
-            )}
-          </div>
+          <TorrentGroups torrents={item.torrents} onDownload={(t) => onDownload(item, t)} />
         )}
         {item.errors.length > 0 && <div className="small err result-err"><AlertTriangle size={13} />{item.errors.join(' · ')}</div>}
       </div>
