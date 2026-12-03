@@ -1,23 +1,32 @@
 # Alternativa: constrói as imagens a partir do código (Portainer → Repository, ou `docker compose -f docker-compose.build.yml up -d --build`)
-# Mesmo conteúdo do docker-compose.yml, mas com "build" em vez de imagens do GHCR.
+# Mesmo conteúdo do docker-compose.yml (stack completo), mas com "build" em vez das imagens do GHCR.
 
 services:
+  movies-mysql:
+    extends: { file: docker-compose.yml, service: movies-mysql }
+
+  movies-utorrent:
+    extends: { file: docker-compose.yml, service: movies-utorrent }
+
+  movies-jackett:
+    extends: { file: docker-compose.yml, service: movies-jackett }
+
   movies-api:
-    extends:
-      file: docker-compose.yml
-      service: movies-api
+    extends: { file: docker-compose.yml, service: movies-api }
     image: movies-api:local
     build:
       context: ./api
+    depends_on:
+      movies-mysql:
+        condition: service_healthy
 
   movies-web:
-    extends:
-      file: docker-compose.yml
-      service: movies-web
+    extends: { file: docker-compose.yml, service: movies-web }
     image: movies-web:local
     build:
       context: .
       dockerfile: docker/web.Dockerfile
+    depends_on: [movies-api]
 
 networks:
   movies:
