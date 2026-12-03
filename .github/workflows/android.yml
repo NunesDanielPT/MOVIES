@@ -1,0 +1,65 @@
+name: APKs Android (TV e telemóvel)
+
+on:
+  push:
+    branches: [main, android-tv]
+    paths: ['android/**', '.github/workflows/android.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: android-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: android
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.11.1'
+
+      - name: Compilar APKs
+        run: gradle :tv:assembleRelease :mobile:assembleRelease --no-daemon --stacktrace
+        env:
+          # opcional: chave própria guardada em segredos do repositório
+          TV_KEYSTORE_PASSWORD: ${{ secrets.TV_KEYSTORE_PASSWORD }}
+          TV_KEY_PASSWORD: ${{ secrets.TV_KEY_PASSWORD }}
+
+      - name: Nomes dos ficheiros
+        run: |
+          mkdir -p out
+          cp tv/build/outputs/apk/release/tv-release.apk out/MOVIESFLIX-TV.apk
+          cp mobile/build/outputs/apk/release/mobile-release.apk out/MOVIESFLIX.apk
+          ls -la out
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: MOVIESFLIX-apks-${{ github.run_number }}
+          path: android/out/*.apk
+
+      # releases com link fixo: tv-latest (Android TV) e mobile-latest (telemóvel)
+      - name: Publicar releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          publish() {
+            gh release delete "$1" --cleanup-tag --yes || true
+            gh release create "$1" "$2" --target "$GITHUB_SHA" --prerelease \
+              --title "$3 (build ${{ github.run_number }})" \
+              --notes "APK compilado automaticamente a partir de ${GITHUB_REF_NAME} (${GITHUB_SHA::7}). Instala por sideload."
+          }
+          publish tv-latest out/MOVIESFLIX-TV.apk "MOVIESFLIX para Android TV"
+          publish mobile-latest out/MOVIESFLIX.apk "MOVIESFLIX para telemóvel"
