@@ -191,4 +191,8 @@ services:
 
 networks:
   movies:
-    name: movies
+    # Rede dos contentores. Para usar uma rede tua que já existe (ex. a do Nginx Proxy Manager),
+    # define uma vez nas Environment variables do stack: NETWORK_NAME=nome-da-rede e NETWORK_EXTERNAL=true
+    # (o Portainer guarda-as, por isso ficam em todas as atualizações)
+    name: ${NETWORK_NAME:-movies}
+    external: ${NETWORK_EXTERNAL:-false}
