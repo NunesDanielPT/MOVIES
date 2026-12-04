@@ -114,7 +114,7 @@ flowchart LR
 - Destaque rotativo, filas *Continuar a ver*, *A minha lista*, *Adicionados recentemente*, *Mais vistos* (top 10), *Filmes*, *Séries*, *Melhor avaliados* e filas por género
 - Página de detalhe com sinopse, rating IMDb, géneros; nas séries: temporadas, episódios e progresso de cada um
 - **Introdução MOVIESFLIX** antes de cada filme/episódio (animação com o logotipo e som sintetizado; liga/desliga e frequência no painel)
-- Títulos de outros servidores do **APIMesh** numa fila própria por servidor, também em Filmes, Séries e na pesquisa
+- Títulos de outros servidores do **APIMesh** misturados com os teus, sem indicação de origem (sem duplicados: se já tiveres o título, fica o teu)
 - Player com **escolha de legendas** durante a reprodução: a legenda guardada na biblioteca ou qualquer uma do **OpenSubtitles** nas línguas configuradas (a última língua escolhida fica memorizada); retomar onde ficaste, contagem para o **próximo episódio**
 - Pesquisa instantânea, páginas Filmes/Séries com filtros e ordenação
 - No telemóvel: barra de navegação em baixo (Início, Séries, Filmes, Lista, Pedidos)
@@ -306,7 +306,7 @@ flowchart LR
 
 1. **Quem partilha** (ex.: o Zé) vai a **Admin → APIMesh**, confirma o *Endereço da minha API* (o público, ex.: `https://api-movies.dominio-do-ze.pt`) e carrega em **Gerar token**. Aparece um **convite** `mfx1:…` (endereço + token) para copiar — o token só se vê nessa altura.
 2. **Quem quer ver** (tu) vai a **Admin → APIMesh → Servidores ligados**, cola o convite, **Testar ligação** → **Ligar**.
-3. No teu site aparece a fila **Na rede · Servidor do Zé**, e os títulos dele entram em Filmes, Séries e na pesquisa (com o selo do servidor).
+3. No teu site os títulos dele aparecem **misturados com os teus, como se fossem teus** — nas filas da página inicial, Filmes, Séries, pesquisa, *Continuar a ver* e *A minha lista*. Os utilizadores não veem de onde vêm, e se já tiveres o mesmo título (mesmo IMDb ID) fica o teu.
 
 - Os vídeos, posters e legendas passam pela **tua** API (proxy, com avançar/recuar): o token nunca chega ao browser dos teus utilizadores
 - Cada token pode ser **só catálogo** ou **catálogo + vídeos**; vês quando e de onde foi usado, e podes **revogar** a qualquer momento

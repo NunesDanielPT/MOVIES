@@ -4,7 +4,7 @@ import { pool } from '../db.js';
 import { viewer } from '../middleware/auth.js';
 import { asyncHandler, HttpError } from '../lib/util.js';
 import { serveImage, serveSubtitle, serveStream } from '../lib/serve.js';
-import { isRemoteId, remoteLite, remoteImage, remoteSubtitle, remoteStream, remoteSeries, remoteMediaInfo, remoteCards, remoteRows, remoteSearch } from '../lib/mesh.js';
+import { isRemoteId, remoteLite, remoteImage, remoteSubtitle, remoteStream, remoteSeries, remoteMediaInfo, remoteMerged, remoteSearch } from '../lib/mesh.js';
 import { listMedia, getMedia, getMediaLite, toPublic, addHit, listSeries, getSeries, LITE_FIELDS } from '../lib/media.js';
 import { searchSubtitles, fetchSubtitle } from '../lib/opensubs.js';
 import { S } from '../settings.js';
@@ -54,19 +54,50 @@ async function movies(order, limit, where = '', args = []) {
   return rows.map(movieCard);
 }
 
+/* ---------- títulos da rede (APIMesh) misturados com os locais ---------- */
+
+/** o que já existe localmente (para não mostrar duplicados vindos da rede) */
+export async function localKeys() {
+  const [rows] = await pool.query("SELECT DISTINCT imdbid, LOWER(name) AS name, type FROM media");
+  return {
+    imdb: new Set(rows.filter((r) => r.imdbid).map((r) => r.imdbid)),
+    series: new Set(rows.filter((r) => r.type === 'series').map((r) => r.name)),
+  };
+}
+
+const rating = (c) => parseFloat(String(c.imdbrating || '').split('/')[0]) || 0;
+const SORTS = {
+  recent: (a, b) => new Date(b.added) - new Date(a.added),
+  hits: (a, b) => (b.hits || 0) - (a.hits || 0),
+  name: (a, b) => String(a.title).localeCompare(String(b.title), 'pt'),
+  year: (a, b) => (b.year || 0) - (a.year || 0) || String(a.title).localeCompare(String(b.title), 'pt'),
+  rating: (a, b) => rating(b) - rating(a),
+};
+const hasGenre = (genre) => (c) => !genre || (c.genre || '').toLowerCase().includes(String(genre).toLowerCase());
+// o cartão vai para o site sem dados internos
+const clean = ({ imdbid: _i, ...c }) => c;
+
+async function withRemote() {
+  try { return await remoteMerged(await localKeys()); } catch { return { movies: [], series: [] }; }
+}
+
 /* ---------- Home ---------- */
 
 r.get('/home', asyncHandler(async (req, res) => {
-  const [recentMovies, topMovies, ratedMovies, series] = await Promise.all([
+  const [recentLocal, topLocal, ratedLocal, seriesLocal, remote] = await Promise.all([
     movies('creation_date DESC', 30),
     movies('hits DESC, creation_date DESC', 30, 'AND hits > 0'),
     movies("CAST(SUBSTRING_INDEX(imdbrating, '/', 1) AS DECIMAL(3,1)) DESC", 30, 'AND imdbrating IS NOT NULL'),
     listSeries({ sort: 'recent', limit: 60 }),
+    withRemote(),
   ]);
-  const seriesCards = series.map(seriesCard);
+  const recentMovies = [...recentLocal, ...remote.movies].sort(SORTS.recent).slice(0, 30);
+  const topMovies = [...topLocal, ...remote.movies.filter((c) => c.hits > 0)].sort(SORTS.hits).slice(0, 30);
+  const ratedMovies = [...ratedLocal, ...remote.movies.filter((c) => rating(c) > 0)].sort(SORTS.rating).slice(0, 30);
+  const seriesCards = [...seriesLocal.map(seriesCard), ...remote.series].sort(SORTS.recent).slice(0, 60);
 
-  const recent = [...recentMovies, ...seriesCards].sort((a, b) => new Date(b.added) - new Date(a.added)).slice(0, 30);
-  const top = [...topMovies, ...seriesCards.filter((s) => s.hits > 0)].sort((a, b) => b.hits - a.hits).slice(0, 20);
+  const recent = [...recentMovies, ...seriesCards].sort(SORTS.recent).slice(0, 30);
+  const top = [...topMovies, ...seriesCards.filter((x) => x.hits > 0)].sort(SORTS.hits).slice(0, 20);
 
   // hero: títulos com imagem, preferindo os mais recentes/bem avaliados
   const heroPool = [...recent.slice(0, 10), ...ratedMovies.slice(0, 6)].filter((c) => c.image_id);
@@ -92,10 +123,9 @@ r.get('/home', asyncHandler(async (req, res) => {
     { key: 'series', title: 'Séries', items: seriesCards.slice(0, 30), link: '/series' },
     { key: 'rated', title: 'Melhor avaliados no IMDb', items: ratedMovies },
     ...genreRows,
-    ...(await remoteRows()),
-  ].filter((row) => row.items.length);
+  ].filter((row) => row.items.length).map((row) => ({ ...row, items: row.items.map(clean) }));
 
-  res.json({ hero, rows });
+  res.json({ hero: hero.map(clean), rows });
 }));
 
 /* ---------- Navegar / pesquisar ---------- */
@@ -103,28 +133,30 @@ r.get('/home', asyncHandler(async (req, res) => {
 // GET /api/browse?type=movies|series&sort=recent|hits|name|year|rating&genre=
 r.get('/browse', asyncHandler(async (req, res) => {
   const { type = 'movies', sort = 'recent', genre } = req.query;
+  const cmp = SORTS[sort] || SORTS.recent;
+  const remote = await withRemote();
   if (type === 'series') {
-    let list = [...(await listSeries({ sort: sort === 'rating' ? 'recent' : sort, limit: 1000 })).map(seriesCard), ...(await remoteCards('series'))];
-    if (genre) list = list.filter((c) => (c.genre || '').toLowerCase().includes(String(genre).toLowerCase()));
-    return res.json(list);
+    const local = (await listSeries({ sort: sort === 'rating' ? 'recent' : sort, limit: 1000 })).map(seriesCard);
+    return res.json([...local, ...remote.series].filter(hasGenre(genre)).sort(cmp).map(clean));
   }
   const order = {
     recent: 'creation_date DESC', hits: 'hits DESC', name: 'name ASC', year: 'year DESC, name ASC',
     rating: "CAST(SUBSTRING_INDEX(imdbrating, '/', 1) AS DECIMAL(3,1)) DESC",
   }[sort] || 'creation_date DESC';
-  let list = [...(await movies(order, 2000, genre ? 'AND genre LIKE ?' : '', genre ? [`%${genre}%`] : [])), ...(await remoteCards('movies')).filter((c) => !genre || (c.genre || '').toLowerCase().includes(String(genre).toLowerCase()))];
-  if (sort === 'name') list.sort((a, b) => String(a.title).localeCompare(String(b.title)));
-  res.json(list);
+  const local = await movies(order, 2000, genre ? 'AND genre LIKE ?' : '', genre ? [`%${genre}%`] : []);
+  res.json([...local, ...remote.movies.filter(hasGenre(genre))].sort(cmp).map(clean));
 }));
 
 r.get('/search', asyncHandler(async (req, res) => {
   const q = String(req.query.q || '').trim();
   if (!q) return res.json([]);
-  const [mv, sr] = await Promise.all([
+  const [mv, sr, keys] = await Promise.all([
     movies('hits DESC, name ASC', 60, 'AND (name LIKE ? OR genre LIKE ?)', [`%${q}%`, `%${q}%`]),
     listSeries({ q, limit: 40 }),
+    localKeys(),
   ]);
-  res.json([...sr.map(seriesCard), ...mv, ...(await remoteSearch(q))]);
+  const remote = await remoteSearch(q, keys).catch(() => []);
+  res.json([...sr.map(seriesCard), ...mv, ...remote].map(clean));
 }));
 
 /* ---------- Média (formato da base de dados) ---------- */
