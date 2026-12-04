@@ -47,7 +47,7 @@ fun Context.toast(msg: String) = Toast.makeText(this, msg, Toast.LENGTH_LONG).sh
 /** mostra o erro; se a sessão expirou leva para o ecrã de ligação */
 fun Activity.fail(e: Throwable, status: TextView? = null) {
     val msg = e.message ?: "Erro"
-    if (e is ApiException && e.code == 401) {
+    if (e is ApiException && (e.code == 401 || e.pending)) {
         toast(msg)
         Nav.setup(this)
         return

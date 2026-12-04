@@ -126,7 +126,7 @@ class MainActivity : AppCompatActivity() {
                 val mine = Card.list(Api.arr("/me/list"))
                 if (mine.isNotEmpty()) rows += Row("A minha lista", mine)
             } catch (e: ApiException) {
-                if (e.code == 401) throw e
+                if (e.code == 401 || e.pending) throw e
             }
         }
         home.optJSONArray("rows")?.objects()?.forEach { r ->

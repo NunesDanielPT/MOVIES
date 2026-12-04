@@ -132,7 +132,7 @@ fun Context.dp(v: Int): Int = (v * resources.displayMetrics.density).toInt()
 
 fun Activity.fail(e: Throwable, status: TextView? = null) {
     val msg = e.message ?: "Erro"
-    if (e is ApiException && e.code == 401) {
+    if (e is ApiException && (e.code == 401 || e.pending)) {
         toast(msg)
         Nav.login(this)
         return

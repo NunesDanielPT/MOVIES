@@ -131,9 +131,16 @@ class MainActivity : AppCompatActivity() {
         )
         navs.forEach { (t, v) -> v.setOnClickListener { onNav(t) } }
         findViewById<View>(R.id.navSearch).setOnClickListener { openSearch() }
-        val initial = (Api.prefs.userName ?: "?").trim().take(1).uppercase()
-        findViewById<TextView>(R.id.navAvatar).text = initial
-        findViewById<TextView>(R.id.avatar).text = initial
+        applyAvatar()
+        if (Api.prefs.loggedIn) lifecycleScope.launch {
+            // nome e cor do perfil atualizados (podem ter mudado no site)
+            try {
+                val me = Api.obj("/auth/me")
+                me.s("display_name")?.let { Api.prefs.userName = it }
+                me.s("color")?.let { Api.prefs.userColor = it }
+                applyAvatar()
+            } catch (_: Exception) { }
+        }
 
         findViewById<View>(R.id.btnSearch).setOnClickListener { openSearch() }
         findViewById<View>(R.id.btnSearch2).setOnClickListener { openSearch() }
@@ -145,10 +152,12 @@ class MainActivity : AppCompatActivity() {
         }
 
         findViewById<View>(R.id.rowServer).setOnClickListener { Nav.login(this) }
+        findViewById<View>(R.id.rowAccount).setOnClickListener {
+            AccountDialogs.open(this) { applyAvatar(); loadMy() }
+        }
         findViewById<View>(R.id.btnMyLogin).setOnClickListener { Nav.login(this) }
         findViewById<View>(R.id.rowLogout).setOnClickListener {
-            Api.prefs.token = null
-            Api.prefs.userName = null
+            Api.logout()
             startActivity(Intent(this, LoginActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK))
         }
         findViewById<TextView>(R.id.myVersion).text = "MOVIESFLIX v${BuildConfig.VERSION_NAME}"
@@ -319,7 +328,7 @@ class MainActivity : AppCompatActivity() {
                 val mine = Card.list(Api.arr("/me/list"))
                 if (mine.isNotEmpty()) out += HomeItem.RowItem(Row("A minha lista", mine), HomeItem.NORMAL)
             } catch (e: ApiException) {
-                if (e.code == 401) throw e
+                if (e.code == 401 || e.pending) throw e
             }
         }
         val news = recent.filter { it.imageId != null }.take(12).ifEmpty { recent.take(12) }
@@ -415,12 +424,29 @@ class MainActivity : AppCompatActivity() {
 
     /* ---------------- o meu ---------------- */
 
+    /** inicial + cor do perfil nos dois avatares */
+    private fun applyAvatar() {
+        val initial = (Api.prefs.userName ?: "?").trim().take(1).uppercase()
+        val color = try { Api.prefs.userColor?.let { Color.parseColor(it) } } catch (_: Exception) { null }
+        listOf(R.id.navAvatar, R.id.avatar).forEach { id ->
+            val v = findViewById<TextView>(id) ?: return@forEach
+            v.text = initial
+            if (color != null) {
+                v.background = GradientDrawable().apply {
+                    cornerRadius = 6f * resources.displayMetrics.density
+                    setColor(color)
+                }
+            }
+        }
+    }
+
     private fun loadMy() {
         val logged = Api.prefs.loggedIn
         findViewById<TextView>(R.id.userName).text = Api.prefs.userName ?: "Convidado"
         findViewById<TextView>(R.id.serverLabel).text = Api.base()
         findViewById<View>(R.id.btnMyLogin).visibility = if (logged) View.GONE else View.VISIBLE
         findViewById<View>(R.id.rowLogout).visibility = if (logged) View.VISIBLE else View.GONE
+        findViewById<View>(R.id.rowAccount).visibility = if (logged) View.VISIBLE else View.GONE
         val contTitle = findViewById<View>(R.id.myContinueTitle)
         val contList = findViewById<View>(R.id.myContinue)
         val listTitle = findViewById<View>(R.id.myListTitle)

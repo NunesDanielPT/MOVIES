@@ -79,6 +79,7 @@ class LoginActivity : AppCompatActivity() {
     private lateinit var status: TextView
     private lateinit var btnLogin: TextView
     private lateinit var busy: ProgressBar
+    private var pollJob: Job? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -99,10 +100,19 @@ class LoginActivity : AppCompatActivity() {
             logout.text = "Terminar a sessão de ${Api.prefs.userName ?: "utilizador"}"
         }
         logout.setOnClickListener {
-            Api.prefs.token = null
-            Api.prefs.userName = null
+            pollJob?.cancel()
+            Api.logout()
             logout.visibility = View.GONE
+            busy.visibility = View.GONE
+            btnLogin.isEnabled = true
+            status.visibility = View.GONE
             toast("Sessão terminada")
+        }
+        // aberto com uma sessão à espera de aprovação → continua à espera
+        if (Api.prefs.loggedIn && Api.prefs.server.isNotBlank()) {
+            lifecycleScope.launch {
+                try { Api.call("/auth/me") } catch (e: ApiException) { if (e.pending) waitApproval() } catch (_: Exception) { }
+            }
         }
 
         val show = findViewById<TextView>(R.id.showPass)
@@ -134,10 +144,17 @@ class LoginActivity : AppCompatActivity() {
                 val cfg = Api.call("/config", baseUrl = base, auth = false) as? JSONObject ?: JSONObject()
                 if (withLogin) {
                     val body = JSONObject().put("username", u).put("password", p).put("remember", true)
+                        .put("device", Api.deviceJson("android"))
                     val r = Api.call("/auth/login", "POST", body, baseUrl = base, auth = false) as? JSONObject
                         ?: throw ApiException(0, "Resposta inválida do servidor")
                     Api.prefs.token = r.getString("token")
                     Api.prefs.userName = r.optJSONObject("user")?.let { it.s("display_name") ?: it.s("username") } ?: u
+                    if (r.optBoolean("pending")) {
+                        // dispositivo novo: o administrador tem de aprovar
+                        Api.prefs.server = raw
+                        status.post { waitApproval() }
+                        return@launch
+                    }
                 } else {
                     if (cfg.bool("requireLogin")) throw ApiException(0, "Este servidor exige sessão — entra com o teu utilizador")
                     Api.prefs.token = null
@@ -158,6 +175,37 @@ class LoginActivity : AppCompatActivity() {
     private fun showError(msg: String) {
         status.text = msg
         status.visibility = View.VISIBLE
+    }
+
+    /** à espera que o administrador aprove este aparelho (verifica de 5 em 5 s e entra sozinho) */
+    private fun waitApproval() {
+        status.text = "À espera de aprovação do administrador…\nEste aparelho é novo nesta conta. Assim que for aprovado, entras sozinho."
+        status.visibility = View.VISIBLE
+        busy.visibility = View.VISIBLE
+        btnLogin.isEnabled = false
+        findViewById<TextView>(R.id.btnLogout).apply {
+            visibility = View.VISIBLE
+            text = "Cancelar e sair"
+        }
+        pollJob?.cancel()
+        pollJob = lifecycleScope.launch {
+            while (true) {
+                delay(5000)
+                try {
+                    Api.call("/auth/me")
+                    startActivity(Intent(this@LoginActivity, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK))
+                    finish()
+                    return@launch
+                } catch (e: ApiException) {
+                    if (!e.pending) {
+                        busy.visibility = View.GONE
+                        btnLogin.isEnabled = true
+                        showError(e.message ?: "Erro")
+                        return@launch
+                    }
+                } catch (_: Exception) { }
+            }
+        }
     }
 }
 

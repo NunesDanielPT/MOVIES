@@ -177,7 +177,16 @@ class PlayerActivity : AppCompatActivity() {
             }
 
             override fun onPlayerError(error: PlaybackException) {
-                toast("Não foi possível reproduzir (${error.errorCodeName})")
+                // pergunta à API o motivo (ecrãs a mais, sessão terminada, corte do administrador…)
+                lifecycleScope.launch {
+                    try {
+                        Api.play(mediaId)
+                        toast("Não foi possível reproduzir (${error.errorCodeName})")
+                    } catch (e: Exception) {
+                        fail(e)
+                        finish()
+                    }
+                }
             }
         })
         playerView.player = p
@@ -185,6 +194,7 @@ class PlayerActivity : AppCompatActivity() {
     }
 
     private fun load(id: String, resume: Boolean) = lifecycleScope.launch {
+        if (mediaId.isNotBlank() && mediaId != id) Api.stop(mediaId)
         mediaId = id
         nextId = null
         btnNext.visibility = View.GONE
@@ -202,14 +212,17 @@ class PlayerActivity : AppCompatActivity() {
             if (Resume.started(pos, dur)) startMs = pos * 1000L
         }
 
+        // reserva o ecrã + link do vídeo (protegido, se estiver ligado no servidor)
+        val q = try { Api.play(id) } catch (e: Exception) { fail(e); finish(); return@launch }
+
         hasSubs = m.bool("has_subtitle")
         btnSubs.alpha = if (hasSubs) 1f else 0.4f
         btnSubs.isEnabled = hasSubs
-        val item = MediaItem.Builder().setUri(Api.streamUrl(id))
+        val item = MediaItem.Builder().setUri(Api.streamUrl(id, q))
         if (hasSubs) {
             item.setSubtitleConfigurations(
                 listOf(
-                    MediaItem.SubtitleConfiguration.Builder(Uri.parse(Api.subtitleUrl(id)))
+                    MediaItem.SubtitleConfiguration.Builder(Uri.parse(Api.subtitleUrl(id, q)))
                         .setMimeType(MimeTypes.TEXT_VTT)
                         .setLanguage("pt")
                         .setLabel("Português")
@@ -324,6 +337,7 @@ class PlayerActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
+        Api.stop(mediaId)
         handler.removeCallbacksAndMessages(null)
         player?.release()
         player = null
