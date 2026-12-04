@@ -320,8 +320,31 @@ export class uTorrent {
   /** URL http(s) ou magnet. dirId vem de getDownloadDirs(); subPath é relativo a essa pasta. */
   async addUrl(url, { dirId, subPath } = {}) {
     if (!/^(https?:|magnet:)/i.test(url)) throw new UTorrentError('Apenas links http(s) ou magnet', 400);
-    await this.request({ action: 'add-url', s: url, download_dir: dirId, path: subPath });
+    // a WebUI recebe tudo no URL (GET) e recusa pedidos muito compridos com 400 "invalid request":
+    // os magnets de alguns indexadores (ex. TorrentGalaxy) trazem dezenas de trackers → encurta-os
+    let link = /^magnet:/i.test(url) && url.length > 1200 ? uTorrent.shortMagnet(url, 8) : url;
+    try {
+      await this.request({ action: 'add-url', s: link, download_dir: dirId, path: subPath });
+    } catch (e) {
+      // ainda recusado: última tentativa só com o hash, o nome e 3 trackers
+      if (!/^magnet:/i.test(url) || !(e instanceof UTorrentError) || !/400/.test(e.message)) throw e;
+      link = uTorrent.shortMagnet(url, 3);
+      await this.request({ action: 'add-url', s: link, download_dir: dirId, path: subPath });
+    }
     return { added: true, hash: uTorrent.hashFromMagnet(url) };
+  }
+
+  /** magnet só com o hash (xt), o nome (dn) e os primeiros `maxTrackers` trackers */
+  static shortMagnet(url, maxTrackers = 8) {
+    const q = url.replace(/^magnet:\?/i, '');
+    const keep = [];
+    let trackers = 0;
+    for (const part of q.split('&')) {
+      const key = part.split('=')[0].toLowerCase();
+      if (key === 'xt' || key === 'dn') keep.push(part);
+      else if (key === 'tr' && trackers < maxTrackers) { keep.push(part); trackers++; }
+    }
+    return `magnet:?${keep.join('&')}`;
   }
 
   /**
