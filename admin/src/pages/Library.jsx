@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { Film, Tv, Search, Plus, Captions, Star, Eye, Clapperboard, LayoutGrid, Rows3, Trash2, Pencil, X, Network, HardDrive, Layers } from 'lucide-react';
+import { Film, Tv, Search, Plus, Captions, Star, Eye, Clapperboard, LayoutGrid, Rows3, Trash2, Pencil, X, Network, HardDrive, Layers, RefreshCw } from 'lucide-react';
 import { api, imageUrl, timeAgo } from '../api.js';
 import { Segmented, Spinner, Empty, Poster, Modal } from '../components/ui.jsx';
 import MediaEditor from './MediaEditor.jsx';
 import SeriesModal from './SeriesModal.jsx';
 import BulkDeleteModal from '../components/BulkDeleteModal.jsx';
+import ImdbBulkModal from '../components/ImdbBulkModal.jsx';
 
 export default function Library() {
   const [params, setParams] = useSearchParams();
@@ -21,6 +22,7 @@ export default function Library() {
   const [deleting, setDeleting] = useState(null);
   const [source, setSource] = useState(() => { try { return localStorage.getItem('movies.admin.libsource') || 'local'; } catch { return 'local'; } });
   const [remoteInfo, setRemoteInfo] = useState(null);
+  const [bulkImdb, setBulkImdb] = useState(false);
   const changeSource = (v) => { setSource(v); setSelected(new Set()); try { localStorage.setItem('movies.admin.libsource', v); } catch { /* */ } };
 
   const changeView = (v) => { setView(v); setSelected(new Set()); try { localStorage.setItem('movies.admin.libview', v); } catch { /* */ } };
@@ -68,7 +70,10 @@ export default function Library() {
           <h1>Biblioteca</h1>
           <p className="muted">Tudo o que aparece no site. Edita metadados, posters, legendas e ficheiros.</p>
         </div>
-        <button className="btn btn-primary" onClick={() => setEditing('new')}><Plus size={16} />Adicionar manualmente</button>
+        <div className="head-actions">
+          <button className="btn btn-ghost" onClick={() => setBulkImdb(true)}><RefreshCw size={16} />Atualizar do IMDb</button>
+          <button className="btn btn-primary" onClick={() => setEditing('new')}><Plus size={16} />Adicionar manualmente</button>
+        </div>
       </div>
 
       <div className="toolbar">
@@ -227,6 +232,7 @@ export default function Library() {
           onDone={() => { setDeleting(null); setSelected(new Set()); refresh(); }}
         />
       )}
+      {bulkImdb && <ImdbBulkModal onClose={() => setBulkImdb(false)} onDone={refresh} />}
       {remoteInfo && <RemoteInfo it={remoteInfo} onClose={() => setRemoteInfo(null)} />}
       {series && (
         <SeriesModal

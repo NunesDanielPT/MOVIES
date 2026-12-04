@@ -127,7 +127,7 @@ setInterval(cleanup, 60 * 60 * 1000).unref();
 // pedidos frequentes que só ficam registados se falharem (evita encher os logs)
 const QUIET = [
   /^GET \/api\/health/, /^GET \/api\/admin\/torrents$/, /^GET \/api\/admin\/jobs/, /^GET \/api\/admin\/disks$/,
-  /^GET \/api\/admin\/requests\/count/, /^GET \/api\/admin\/logs/, /^GET \/api\/admin\/audit/, /^GET \/api\/admin\/migration\/status/,
+  /^GET \/api\/admin\/requests\/count/, /^GET \/api\/admin\/logs/, /^GET \/api\/admin\/audit/, /^GET \/api\/admin\/migration\/status/, /^GET \/api\/admin\/media\/refresh-imdb-all/,
   /^GET \/api\/media\/[^/]+\/(image|stream|subtitle)/, /^PUT \/api\/me\/progress/, /^GET \/api\/config$/, /^OPTIONS /,
   /^PUT \/api\/admin\/uploads\//, /^GET \/api\/mesh\/[^/]+\/(image|stream|subtitle)/, /^GET \/api\/remote\/[^/]+\/[^/]+\/(image|stream|subtitle)/,
 ];

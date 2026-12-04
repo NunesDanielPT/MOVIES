@@ -18,6 +18,7 @@ import { diskReport, listMounts, torrentDirReport } from '../lib/disks.js';
 import { searchSubtitles, fetchSubtitle, bestSubtitle } from '../lib/opensubs.js';
 import { detectHardware, pickBackend, OPTIONS as FFMPEG_OPTIONS } from '../lib/ffmpeg.js';
 import { listTokens, createToken, updateToken, deleteToken, listPeers, addPeer, updatePeer, deletePeer, checkPeer, testPeer, refreshPeerCatalog, meshOverview, makeInvite, parseInvite, localInfo, networkLibrary, networkAvailability } from '../lib/mesh.js';
+import { startImdbBulk, imdbBulkStatus, cancelImdbBulk } from '../lib/imdbBulk.js';
 import { DRIVERS, browseSource, sourceFields, listTargets, previewMigration, startMigration, migrationStatus, cancelMigration } from '../lib/migration/index.js';
 import { queryLogs, getLog, logStats, clearLogs } from '../lib/httplog.js';
 import { auditMiddleware, queryAudit, auditFacets } from '../lib/audit.js';
@@ -80,6 +81,17 @@ r.get('/admin/imdb/:imdbid', asyncHandler(async (req, res) => {
 r.get('/admin/parse-name', (req, res) => res.json(parseReleaseName(req.query.name)));
 
 /* ---------------- Biblioteca (media) ---------------- */
+
+// atualizar do IMDb todos os títulos (em segundo plano)
+r.post('/admin/media/refresh-imdb-all', asyncHandler(async (req, res) => {
+  const b = req.body || {};
+  const opts = { fields: b.fields === 'all' ? 'all' : 'missing', posters: ['all', 'none'].includes(b.posters) ? b.posters : 'missing', type: ['movies', 'series'].includes(b.type) ? b.type : 'all' };
+  const job = await startImdbBulk(opts).catch((e) => { throw new HttpError(e.status || 500, e.message); });
+  res.locals.audit = { summary: `${job.total} título(s) · campos: ${opts.fields === 'all' ? 'todos' : 'só os vazios'} · posters: ${{ all: 'todos', missing: 'só os que faltam', none: 'não' }[opts.posters]}` };
+  res.status(202).json(job);
+}));
+r.get('/admin/media/refresh-imdb-all', (req, res) => res.json(imdbBulkStatus()));
+r.post('/admin/media/refresh-imdb-all/cancel', (req, res) => res.json(cancelImdbBulk()));
 
 r.get('/admin/media', asyncHandler(async (req, res) => {
   const { q, type, disk, sort, page, limit } = req.query;
