@@ -84,6 +84,7 @@ export async function ytsSearch(o = {}) {
       genres: m.genres || [],
       plot: m.summary || m.description_full || m.synopsis || null,
       poster: m.large_cover_image || m.medium_cover_image || null,
+      trailer: m.yt_trailer_code || null,
       language: m.language || null,
       torrents: (m.torrents || []).map((t) => ({
         hash: t.hash,

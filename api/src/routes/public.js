@@ -4,13 +4,14 @@ import { pool } from '../db.js';
 import { viewer } from '../middleware/auth.js';
 import { asyncHandler, HttpError } from '../lib/util.js';
 import { serveImage, serveSubtitle, serveStream } from '../lib/serve.js';
+import { titleDetails } from '../lib/imdbDetails.js';
 import { isRemoteId, remoteLite, remoteImage, remoteSubtitle, remoteStream, remoteSeries, remoteMediaInfo, remoteMerged, remoteSearch } from '../lib/mesh.js';
 import { listMedia, getMedia, getMediaLite, toPublic, addHit, listSeries, getSeries, LITE_FIELDS } from '../lib/media.js';
 import { searchSubtitles, fetchSubtitle } from '../lib/opensubs.js';
 import { S } from '../settings.js';
 
 const r = Router();
-r.use(['/media', '/series', '/home', '/browse', '/search'], viewer);
+r.use(['/media', '/series', '/home', '/browse', '/search', '/title'], viewer);
 
 const LITE_SQL = `${LITE_FIELDS.join(', ')}, image IS NOT NULL AS has_image, subtitle IS NOT NULL AS has_subtitle`;
 
@@ -232,6 +233,15 @@ r.post('/media/:id/hit', asyncHandler(async (req, res) => {
 r.get('/media/:id/stream', asyncHandler(async (req, res) => {
   if (isRemoteId(req.params.id)) return remoteStream(req.params.id, req, res);
   await serveStream(req.params.id, req, res);
+}));
+
+/* ---------- Ficha do IMDb (detalhe tipo Netflix) ---------- */
+
+// GET /api/title/tt1234567?type=movies|series → sinopse, elenco, realização, trailer, episódios…
+r.get('/title/:imdbid', asyncHandler(async (req, res) => {
+  const d = await titleDetails(req.params.imdbid, { type: req.query.type });
+  if (!d) throw new HttpError(400, 'IMDb ID inválido');
+  res.set('Cache-Control', 'private, max-age=600').json(d);
 }));
 
 /* ---------- Séries ---------- */
