@@ -320,17 +320,23 @@ export class uTorrent {
   /** URL http(s) ou magnet. dirId vem de getDownloadDirs(); subPath é relativo a essa pasta. */
   async addUrl(url, { dirId, subPath } = {}) {
     if (!/^(https?:|magnet:)/i.test(url)) throw new UTorrentError('Apenas links http(s) ou magnet', 400);
-    // a WebUI recebe tudo no URL (GET) e recusa pedidos muito compridos com 400 "invalid request":
-    // os magnets de alguns indexadores (ex. TorrentGalaxy) trazem dezenas de trackers → encurta-os
-    let link = /^magnet:/i.test(url) && url.length > 1200 ? uTorrent.shortMagnet(url, 8) : url;
-    try {
-      await this.request({ action: 'add-url', s: link, download_dir: dirId, path: subPath });
-    } catch (e) {
-      // ainda recusado: última tentativa só com o hash, o nome e 3 trackers
-      if (!/^magnet:/i.test(url) || !(e instanceof UTorrentError) || !/400/.test(e.message)) throw e;
-      link = uTorrent.shortMagnet(url, 3);
-      await this.request({ action: 'add-url', s: link, download_dir: dirId, path: subPath });
+    // a WebUI recebe tudo no URL (GET) e o utserver recusa pedidos compridos com 400 "invalid request":
+    // os magnets de alguns indexadores (ex. TorrentGalaxy) trazem dezenas de trackers → encurtados logo,
+    // e se ainda assim forem recusados, tenta com menos trackers e por fim só com o hash e o nome
+    const isMagnet = /^magnet:/i.test(url);
+    const attempts = isMagnet ? [...new Set([8, 3, 0].map((n) => uTorrent.shortMagnet(url, n)))] : [url];
+    let lastErr;
+    for (const link of attempts) {
+      try {
+        await this.request({ action: 'add-url', s: link, download_dir: dirId, path: subPath });
+        lastErr = null;
+        break;
+      } catch (e) {
+        lastErr = e;
+        if (!isMagnet || !(e instanceof UTorrentError) || !/400/.test(e.message)) throw e;
+      }
     }
+    if (lastErr) throw lastErr;
     return { added: true, hash: uTorrent.hashFromMagnet(url) };
   }
 
