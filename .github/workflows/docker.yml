@@ -10,6 +10,12 @@ permissions:
   contents: read
   packages: write
 
+# uma publicação de cada vez por ramo: a mais recente cancela as anteriores
+# (assim o "latest" nunca é substituído por uma imagem mais antiga)
+concurrency:
+  group: docker-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   build:
     runs-on: ubuntu-latest
