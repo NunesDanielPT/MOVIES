@@ -25,5 +25,6 @@ dependencies {
     api("org.conscrypt:conscrypt-android:2.5.3")
     // aspeto das legendas (partilhado pelas apps TV e telemóvel)
     api("androidx.media3:media3-ui:1.5.1")
+    api("androidx.media3:media3-common:1.5.1")
     implementation("androidx.appcompat:appcompat:1.7.0")
 }
