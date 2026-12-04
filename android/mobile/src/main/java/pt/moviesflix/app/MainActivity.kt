@@ -428,6 +428,9 @@ class MainActivity : AppCompatActivity() {
     /** inicial + cor do perfil nos dois avatares */
     private fun applyAvatar() {
         val initial = (Api.prefs.userName ?: "?").trim().take(1).uppercase()
+        // menu de baixo: o nome do utilizador (em vez de "O meu MOVIESFLIX")
+        findViewById<TextView>(R.id.navMyLabel)?.text = Api.prefs.userName?.trim()?.takeIf { it.isNotEmpty() }
+            ?.let { if (Api.prefs.loggedIn) it else null } ?: "Convidado"
         val color = try { Api.prefs.userColor?.let { Color.parseColor(it) } } catch (_: Exception) { null }
         listOf(R.id.navAvatar, R.id.avatar).forEach { id ->
             val v = findViewById<TextView>(id) ?: return@forEach

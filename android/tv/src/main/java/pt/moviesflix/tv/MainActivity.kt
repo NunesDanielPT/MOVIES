@@ -6,13 +6,16 @@ import android.content.Intent
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
+import android.view.KeyEvent
 import android.view.View
 import android.widget.ImageView
 import android.widget.ProgressBar
 import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.content.ContextCompat
+import androidx.core.widget.TextViewCompat
 import androidx.lifecycle.lifecycleScope
-import androidx.recyclerview.widget.GridLayoutManager
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import com.bumptech.glide.Glide
@@ -62,7 +65,7 @@ class MainActivity : AppCompatActivity() {
         rowsList.layoutManager = LinearLayoutManager(this)
         rowsList.adapter = rowsAdapter
         rowsList.itemAnimator = null
-        grid.layoutManager = GridLayoutManager(this, 7)
+        grid.layoutManager = TvGridLayoutManager(this, 7)
         grid.adapter = gridAdapter
         grid.itemAnimator = null
 
@@ -73,9 +76,13 @@ class MainActivity : AppCompatActivity() {
             "list" to findViewById(R.id.navList),
         )
         navs.forEach { (t, v) -> v.setOnClickListener { load(t) } }
-        findViewById<TextView>(R.id.navSearch).setOnClickListener { startActivity(Intent(this, SearchActivity::class.java)) }
+        findViewById<TextView>(R.id.navSearch).apply {
+            navIcon(this, R.drawable.ic_search)
+            setOnClickListener { startActivity(Intent(this@MainActivity, SearchActivity::class.java)) }
+        }
         findViewById<TextView>(R.id.navSettings).apply {
-            text = Api.prefs.userName?.let { "⚙  $it" } ?: "⚙  Definições"
+            text = Api.prefs.userName ?: "Definições"
+            navIcon(this, R.drawable.ic_settings)
             setOnClickListener { Nav.setup(this@MainActivity) }
         }
 
@@ -184,6 +191,36 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun openCard(c: Card) = Nav.open(this, c)
+
+    /** ícone monocromático com a mesma cor (normal/selecionado/foco) e altura do texto do menu */
+    private fun navIcon(tv: TextView, res: Int) {
+        val d = ContextCompat.getDrawable(this, res)?.mutate() ?: return
+        val size = (tv.textSize * 1.15f).toInt()
+        d.setBounds(0, 0, size, size)
+        tv.setCompoundDrawablesRelative(d, null, null, null)
+        tv.compoundDrawablePadding = (6 * resources.displayMetrics.density).toInt()
+        TextViewCompat.setCompoundDrawableTintList(tv, tv.textColors)
+    }
+
+    // manter ▼/▲ carregado: no máximo um passo a cada ~140 ms, para o scroll acompanhar o foco
+    // (sem isto o foco chegava a sair da grelha para o menu de cima e voltava — um "loop")
+    private var lastRepeat = 0L
+
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        val vertical = event.keyCode == KeyEvent.KEYCODE_DPAD_DOWN || event.keyCode == KeyEvent.KEYCODE_DPAD_UP
+        val horizontal = event.keyCode == KeyEvent.KEYCODE_DPAD_LEFT || event.keyCode == KeyEvent.KEYCODE_DPAD_RIGHT
+        if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount > 0 && (vertical || horizontal)) {
+            val now = SystemClock.uptimeMillis()
+            if (now - lastRepeat < (if (vertical) 140 else 70)) return true
+            lastRepeat = now
+            // a repetir para cima a partir da 1.ª linha da grelha não salta para o menu (só com um toque)
+            if (event.keyCode == KeyEvent.KEYCODE_DPAD_UP && grid.visibility == View.VISIBLE) {
+                val item = currentFocus?.let { grid.findContainingItemView(it) }
+                if (item != null && grid.getChildAdapterPosition(item) in 0 until 7) return true
+            }
+        }
+        return super.dispatchKeyEvent(event)
+    }
 
     override fun onDestroy() {
         handler.removeCallbacksAndMessages(null)

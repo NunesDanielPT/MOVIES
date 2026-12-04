@@ -207,7 +207,7 @@
                 android:textColor="@color/text"
                 android:textSize="13sp"
                 android:textStyle="bold" />
-            <TextView style="@style/NavLabel" android:text="O meu MOVIESFLIX" />
+            <TextView android:id="@+id/navMyLabel" style="@style/NavLabel" android:layout_width="match_parent" android:gravity="center_horizontal" android:text="Convidado" />
         </LinearLayout>
     </LinearLayout>
 </FrameLayout>

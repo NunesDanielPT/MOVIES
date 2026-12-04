@@ -202,3 +202,44 @@ class EpisodeAdapter(
         h.itemView.setOnKeyListener(edgeKeys(h) { episodes.size })
     }
 }
+
+/* ---------------- grelha (Filmes / Séries / A minha lista) com o comando ---------------- */
+
+/**
+ * GridLayoutManager para o D-pad: ao descer/subir para uma linha que ainda não está desenhada
+ * (a manter o botão carregado o foco anda mais depressa do que o scroll), faz scroll primeiro e
+ * só depois passa o foco — em vez de o sistema procurar "o mais próximo" fora da grelha
+ * (que era o menu de cima, e daí voltava para a grelha: o loop).
+ * Na última linha ▼ fica onde está; no fim de cada linha ▶/◀ não salta para a linha seguinte.
+ */
+class TvGridLayoutManager(context: android.content.Context, span: Int) :
+    androidx.recyclerview.widget.GridLayoutManager(context, span) {
+
+    override fun onInterceptFocusSearch(focused: View, direction: Int): View? {
+        val item = findContainingItemView(focused) ?: return super.onInterceptFocusSearch(focused, direction)
+        val pos = getPosition(item)
+        val count = itemCount
+        if (pos == RecyclerView.NO_POSITION || count == 0) return super.onInterceptFocusSearch(focused, direction)
+        var target = when (direction) {
+            View.FOCUS_DOWN -> pos + spanCount
+            View.FOCUS_UP -> pos - spanCount
+            View.FOCUS_RIGHT -> if ((pos + 1) % spanCount == 0) return focused else pos + 1
+            View.FOCUS_LEFT -> if (pos % spanCount == 0) return focused else pos - 1
+            else -> return super.onInterceptFocusSearch(focused, direction)
+        }
+        if (target < 0) return null // ▲ na 1.ª linha → menu de cima (comportamento normal)
+        if (target >= count) {
+            if (direction != View.FOCUS_DOWN) return focused
+            // linha seguinte incompleta → último cartaz; já na última linha → fica
+            val lastRowStart = (count - 1) - (count - 1) % spanCount
+            if (pos >= lastRowStart) return focused
+            target = count - 1
+        }
+        findViewByPosition(target)?.let { return it }
+        // ainda não existe: scroll até lá e foco quando estiver desenhado
+        scrollToPosition(target)
+        val t = target
+        postOnAnimation { findViewByPosition(t)?.requestFocus() ?: postOnAnimation { findViewByPosition(t)?.requestFocus() } }
+        return focused
+    }
+}

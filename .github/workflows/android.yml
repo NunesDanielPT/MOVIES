@@ -2,7 +2,8 @@ name: APKs Android (TV e telemóvel)
 
 on:
   push:
-    branches: [main, android-tv]
+    # todos os ramos compilam (verificação); só main e android-tv publicam as releases *-latest
+    branches: ['**']
     paths: ['android/**', '.github/workflows/android.yml']
   workflow_dispatch:
 
@@ -52,6 +53,7 @@ jobs:
 
       # releases com link fixo: tv-latest (Android TV) e mobile-latest (telemóvel)
       - name: Publicar releases
+        if: github.ref == 'refs/heads/main' || github.ref == 'refs/heads/android-tv'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |

@@ -371,25 +371,44 @@ class NewsAdapter(
 class SearchRowAdapter(
     private val onOpen: (Card) -> Unit,
     private val onPlay: (Card) -> Unit,
+    private val ranked: Boolean = false,
 ) : RecyclerView.Adapter<SearchRowAdapter.VH>() {
+
+    /** lista completa (antes dos filtros Tudo/Filmes/Séries) */
+    var allItems: List<Card> = emptyList()
 
     var items: List<Card> = emptyList()
         @SuppressLint("NotifyDataSetChanged")
         set(v) { field = v; notifyDataSetChanged() }
 
     class VH(v: View) : RecyclerView.ViewHolder(v) {
+        val rank: TextView = v.findViewById(R.id.sRank)
         val image: ImageView = v.findViewById(R.id.sImage)
         val title: TextView = v.findViewById(R.id.sTitle)
+        val meta: TextView = v.findViewById(R.id.sMeta)
         val play: View = v.findViewById(R.id.sPlay)
     }
 
-    override fun onCreateViewHolder(parent: ViewGroup, viewType: Int) = VH(inflate(parent, R.layout.item_search_row))
+    override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): VH {
+        val vh = VH(inflate(parent, R.layout.item_search_row))
+        vh.image.clipToOutline = true // cantos arredondados (fundo thumb_round)
+        return vh
+    }
+
     override fun getItemCount() = items.size
 
     override fun onBindViewHolder(h: VH, position: Int) {
         val c = items[position]
         h.image.poster(c.imageId)
         h.title.text = c.title
+        h.meta.text = listOfNotNull(
+            if (c.isSeries) "Série" else "Filme",
+            c.year,
+            c.rating?.substringBefore('/')?.let { "★ $it" },
+            c.genre?.split(',')?.firstOrNull()?.trim()?.takeIf { it.isNotEmpty() },
+        ).joinToString("  ·  ")
+        h.rank.visibility = if (ranked) View.VISIBLE else View.GONE
+        h.rank.text = (position + 1).toString()
         h.itemView.setOnClickListener { onOpen(c) }
         h.play.setOnClickListener { onPlay(c) }
     }

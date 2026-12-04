@@ -6,6 +6,7 @@ import android.net.Uri
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.view.KeyEvent
 import android.view.WindowManager
 import android.widget.TextView
@@ -23,6 +24,7 @@ import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.ui.DefaultTimeBar
 import androidx.media3.ui.PlayerView
 import kotlinx.coroutines.launch
 import org.json.JSONObject
@@ -32,6 +34,9 @@ class PlayerActivity : AppCompatActivity() {
 
     companion object {
         private var subHintShown = false
+        private const val SEEK_FIRST_MS = 5_000L
+        private const val SEEK_MAX_MS = 30_000L
+        private const val SEEK_REPEAT_MS = 260L
     }
 
     private lateinit var playerView: PlayerView
@@ -78,8 +83,8 @@ class PlayerActivity : AppCompatActivity() {
         val dataSource = DefaultDataSource.Factory(this, http)
         val p = ExoPlayer.Builder(this)
             .setMediaSourceFactory(DefaultMediaSourceFactory(dataSource))
-            .setSeekBackIncrementMs(10_000)
-            .setSeekForwardIncrementMs(10_000)
+            .setSeekBackIncrementMs(SEEK_FIRST_MS)
+            .setSeekForwardIncrementMs(SEEK_FIRST_MS)
             .build()
         p.trackSelectionParameters = p.trackSelectionParameters.buildUpon()
             .setPreferredTextLanguage("pt")
@@ -103,6 +108,8 @@ class PlayerActivity : AppCompatActivity() {
             }
         })
         playerView.player = p
+        // barra de tempo com o foco: o mesmo passo (e aceleração) que com os controlos escondidos
+        playerView.findViewById<DefaultTimeBar>(androidx.media3.ui.R.id.exo_progress)?.setKeyTimeIncrement(SEEK_FIRST_MS)
         applySubStyle()
         player = p
     }
@@ -186,6 +193,52 @@ class PlayerActivity : AppCompatActivity() {
         Api.fire("/me/progress/${Api.enc(mediaId)}", "PUT", body)
     }
 
+    private val seek = Seek()
+
+    /**
+     * Avançar/recuar com aceleração: 1.º toque 5 s; a manter carregado 5 → 10 → 20 → 30 s por passo,
+     * no máximo um passo a cada [SEEK_REPEAT_MS] (as repetições do comando chegam a ~20 por segundo).
+     * A posição pretendida acumula-se aqui (não depende do player já ter acabado o seek anterior).
+     */
+    private inner class Seek {
+        var active = false
+        private var forward = true
+        private var target = 0L
+        private var startedAt = 0L
+        private var lastStep = 0L
+
+        fun press(fwd: Boolean, repeat: Int) {
+            val p = player ?: return
+            val now = SystemClock.uptimeMillis()
+            if (!active || repeat == 0 || fwd != forward) {
+                active = true
+                forward = fwd
+                startedAt = now
+                lastStep = 0L
+                target = p.currentPosition
+            }
+            if (lastStep != 0L && now - lastStep < SEEK_REPEAT_MS) return
+            lastStep = now
+            val held = now - startedAt
+            val step = when {
+                held < 1_200 -> SEEK_FIRST_MS
+                held < 2_500 -> 10_000L
+                held < 4_000 -> 20_000L
+                else -> SEEK_MAX_MS
+            }
+            val dur = p.duration.takeIf { it > 0 && it != C.TIME_UNSET }
+            target = (if (forward) target + step else target - step).coerceAtLeast(0L)
+            if (dur != null) target = target.coerceAtMost((dur - 1_000).coerceAtLeast(0L))
+            p.seekTo(target)
+            playerView.showController()
+        }
+
+        fun release() {
+            active = false
+            lastStep = 0L
+        }
+    }
+
     /** estilo e ligar/desligar das legendas, tal como escolhido em "Aspeto das legendas" */
     private fun applySubStyle() {
         SubStyle.apply(playerView.subtitleView, this)
@@ -203,11 +256,19 @@ class PlayerActivity : AppCompatActivity() {
             SubtitleSettingsActivity.open(this)
             return true
         }
-        // com os controlos escondidos, esquerda/direita avançam/recuam 10 s
-        if (event.action == KeyEvent.ACTION_DOWN && !playerView.isControllerFullyVisible) {
-            when (event.keyCode) {
-                KeyEvent.KEYCODE_DPAD_LEFT -> { player?.seekBack(); playerView.showController(); return true }
-                KeyEvent.KEYCODE_DPAD_RIGHT -> { player?.seekForward(); playerView.showController(); return true }
+        // esquerda/direita (controlos escondidos ou barra de tempo com o foco): avança/recua 5 s;
+        // a manter carregado o passo vai aumentando até 30 s (como no YouTube)
+        if (event.keyCode == KeyEvent.KEYCODE_DPAD_LEFT || event.keyCode == KeyEvent.KEYCODE_DPAD_RIGHT ||
+            event.keyCode == KeyEvent.KEYCODE_MEDIA_FAST_FORWARD || event.keyCode == KeyEvent.KEYCODE_MEDIA_REWIND) {
+            val onTimeBar = currentFocus?.id == androidx.media3.ui.R.id.exo_progress
+            val media = event.keyCode == KeyEvent.KEYCODE_MEDIA_FAST_FORWARD || event.keyCode == KeyEvent.KEYCODE_MEDIA_REWIND
+            if (media || onTimeBar || !playerView.isControllerFullyVisible || seek.active) {
+                val forward = event.keyCode == KeyEvent.KEYCODE_DPAD_RIGHT || event.keyCode == KeyEvent.KEYCODE_MEDIA_FAST_FORWARD
+                when (event.action) {
+                    KeyEvent.ACTION_DOWN -> seek.press(forward, event.repeatCount)
+                    KeyEvent.ACTION_UP -> seek.release()
+                }
+                return true
             }
         }
         return playerView.dispatchKeyEvent(event) || super.dispatchKeyEvent(event)

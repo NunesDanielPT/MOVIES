@@ -50,14 +50,14 @@
             <TextView android:id="@+id/navMovies" style="@style/NavItem" android:text="Filmes" />
             <TextView android:id="@+id/navSeries" style="@style/NavItem" android:text="Séries" />
             <TextView android:id="@+id/navList" style="@style/NavItem" android:text="A minha lista" />
-            <TextView android:id="@+id/navSearch" style="@style/NavItem" android:text="🔍  Pesquisar" />
+            <TextView android:id="@+id/navSearch" style="@style/NavItem" android:text="Pesquisar" />
 
             <Space
                 android:layout_width="0dp"
                 android:layout_height="1dp"
                 android:layout_weight="1" />
 
-            <TextView android:id="@+id/navSettings" style="@style/NavItem" android:text="⚙  Definições" />
+            <TextView android:id="@+id/navSettings" style="@style/NavItem" android:text="Definições" />
         </LinearLayout>
 
         <LinearLayout
@@ -100,11 +100,13 @@
                 android:textSize="13sp" />
         </LinearLayout>
 
+        <!-- clipChildren=true: as capas ao fazer scroll já não passam por cima do menu/destaque;
+             fadingEdge: em vez de um corte seco, desvanecem para o fundo (preto) -->
         <FrameLayout
             android:layout_width="match_parent"
             android:layout_height="0dp"
             android:layout_weight="1"
-            android:clipChildren="false">
+            android:clipChildren="true">
 
             <androidx.recyclerview.widget.RecyclerView
                 android:id="@+id/rowsList"
@@ -112,7 +114,10 @@
                 android:layout_height="match_parent"
                 android:clipChildren="false"
                 android:clipToPadding="false"
-                android:paddingBottom="60dp" />
+                android:fadingEdgeLength="56dp"
+                android:paddingTop="8dp"
+                android:paddingBottom="60dp"
+                android:requiresFadingEdge="vertical" />
 
             <androidx.recyclerview.widget.RecyclerView
                 android:id="@+id/grid"
@@ -120,8 +125,10 @@
                 android:layout_height="match_parent"
                 android:clipChildren="false"
                 android:clipToPadding="false"
+                android:fadingEdgeLength="64dp"
+                android:requiresFadingEdge="vertical"
                 android:paddingStart="36dp"
-                android:paddingTop="10dp"
+                android:paddingTop="22dp"
                 android:paddingEnd="36dp"
                 android:paddingBottom="60dp"
                 android:visibility="gone" />
