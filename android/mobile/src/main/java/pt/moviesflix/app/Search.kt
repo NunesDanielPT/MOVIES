@@ -49,7 +49,7 @@ class SearchActivity : AppCompatActivity() {
     private lateinit var topTitle: TextView
     private lateinit var filters: Map<String, TextView>
 
-    private val top = SearchRowAdapter({ Preview.show(this, it) }, { Preview.play(this, it) }, ranked = true)
+    private val topAdapter = SearchRowAdapter({ Preview.show(this, it) }, { Preview.play(this, it) }, ranked = true)
     private val results by lazy { PosterAdapter({ open(it) }, columns = 3) }
     private var job: Job? = null
     private var filter = "all"
@@ -97,7 +97,7 @@ class SearchActivity : AppCompatActivity() {
 
         findViewById<RecyclerView>(R.id.topList).apply {
             layoutManager = LinearLayoutManager(this@SearchActivity)
-            adapter = top
+            adapter = topAdapter
         }
         findViewById<RecyclerView>(R.id.results).apply {
             layoutManager = GridLayoutManager(this@SearchActivity, 3)
@@ -134,7 +134,7 @@ class SearchActivity : AppCompatActivity() {
             fun row(key: String) = rows.firstOrNull { it.s("key") == key }?.let { Card.list(it.optJSONArray("items") ?: JSONArray()) } ?: emptyList()
             var pick = row("top") + row("recent")
             if (pick.isEmpty()) pick = rows.flatMap { Card.list(it.optJSONArray("items") ?: JSONArray()) }
-            top.allItems = pick.distinctBy { it.key }.take(30)
+            topAdapter.allItems = pick.distinctBy { it.key }.take(30)
             applyFilterToTop()
 
             // géneros mais frequentes no catálogo
@@ -214,8 +214,8 @@ class SearchActivity : AppCompatActivity() {
     }
 
     private fun applyFilterToTop() {
-        top.items = top.allItems.filter(::matches).take(15)
-        topTitle.visibility = if (top.items.isEmpty()) View.GONE else View.VISIBLE
+        topAdapter.items = topAdapter.allItems.filter(::matches).take(15)
+        topTitle.visibility = if (topAdapter.items.isEmpty()) View.GONE else View.VISIBLE
     }
 
     /* ---------------- pesquisa ---------------- */
