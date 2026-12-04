@@ -446,7 +446,7 @@ r.post('/admin/torrents/add-url', asyncHandler(async (req, res) => {
   const urls = String(url).split(/\r?\n|\s+(?=magnet:|https?:)/i).map((s) => s.trim()).filter(Boolean);
   const results = [];
   for (const u of urls) {
-    const r1 = await ut().addUrl(u, { dirId, subPath });
+    const r1 = await ut().addLink(u, { dirId, subPath });
     if (label && r1.hash) {
       await new Promise((ok) => setTimeout(ok, 800));
       await ut().setProperties(r1.hash, { label }).catch(() => {});
@@ -981,7 +981,7 @@ r.post('/admin/discover/download', asyncHandler(async (req, res) => {
   const { magnet, url, label, meta, requestId } = req.body || {};
   const link = magnet || url;
   if (!link) throw new HttpError(400, 'Sem magnet/URL');
-  const added = await ut().addUrl(link);
+  const added = await ut().addLink(link);
   const hash = added.hash;
   res.locals.audit = { entityId: hash, entityName: meta?.title || null, summary: `${meta?.type || ''} ${meta?.imdbid || ''}${requestId ? ' · a partir de um pedido' : ''}` };
   if (hash && meta) {
