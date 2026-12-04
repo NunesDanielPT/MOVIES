@@ -318,9 +318,12 @@ r.post('/admin/media/:id/refresh-imdb', asyncHandler(async (req, res) => {
   const imdbid = req.body?.imdbid || m.imdbid;
   if (!imdbid) throw new HttpError(400, 'Sem imdbid');
   const t = await getTitle(imdbid);
-  const patch = { imdbid, imdbrating: t.imdbrating, year: t.year, plot: t.plot, genre: t.genre };
+  // só muda o que o IMDb devolveu (não apaga o que já existe)
+  const patch = { imdbid };
+  for (const k of ['imdbrating', 'year', 'plot', 'genre']) if (t[k] != null && t[k] !== '') patch[k] = t[k];
   if (t.poster && (req.body?.poster !== false)) patch.image = await imageUrlToDataUri(t.poster);
-  res.json(toPublic(await updateMedia(m.id, patch)));
+  const after = await updateMedia(m.id, patch);
+  res.json({ ...toPublic(after), plot: after.plot, genre: after.genre });
 }));
 
 
