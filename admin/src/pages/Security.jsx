@@ -404,7 +404,7 @@ export function SecuritySettings() {
           <Toggle checked={s.sec_secure_links} onChange={(v) => set('sec_secure_links', v)} title="Links de vídeo que não servem para partilhar" desc="O link do vídeo deixa de levar a sessão: vale só para aquele título, naquele dispositivo, e expira. Terminar a sessão mata o link no momento." />
           {s.sec_secure_links && <>
             <div className="form-grid"><Field label="Validade do link (horas)"><input {...num('sec_link_hours', 1, 72)} /></Field></div>
-            <div className="note note-warn small"><AlertTriangle size={14} />Quem tiver o APK antigo deixa de conseguir ver vídeos até instalar o novo. Liga só depois de toda a gente atualizar.</div>
+            <div className="note small"><Info size={14} />Os APK (antigos e novos) continuam a funcionar. Quem tiver o site aberto há muito tempo pode ter de recarregar a página (Ctrl+F5).</div>
           </>}
         </section>
 

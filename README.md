@@ -298,7 +298,7 @@ Tudo em **Admin → Segurança** e **Admin → Tráfego**. Vem **tudo desligado*
 | **Dispositivos** | Cada login (site, APK telemóvel, APK TV, painel) é um dispositivo com IP, cidade aproximada e última atividade. Terminas a sessão ou bloqueias um a um, na hora. |
 | **Aprovação** | `Desligado`, `Só acima do limite` ou `Sempre`. Um dispositivo novo mostra *"À espera de aprovação"* e entra sozinho quando aprovares. Administradores nunca ficam à espera. |
 | **Limites** | Máx. de dispositivos e de ecrãs em simultâneo por conta (com exceções por utilizador). |
-| **Links protegidos** | O link do vídeo deixa de levar a sessão: vale só para aquele título, naquele dispositivo, e expira. ⚠️ Liga só depois de todos terem o APK novo. |
+| **Links protegidos** | O link do vídeo deixa de levar a sessão: vale só para aquele título, naquele dispositivo, e expira. Os APK (antigos e novos) continuam a funcionar. |
 | **Ao vivo** | Quem está a ver, o quê, de onde, a que velocidade. Botão para cortar. |
 | **Alertas** | Dois IPs ao mesmo tempo, demasiados IPs por semana, logins falhados (com bloqueio temporário do IP), teto de tráfego. Ação automática: avisar, bloquear dispositivo ou bloquear conta. |
 | **Tráfego** | Velocidade máx. por stream e do servidor, teto mensal de GB por conta, estatísticas por dia/hora/utilizador/dispositivo/título e exportação CSV. |

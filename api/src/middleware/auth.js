@@ -52,7 +52,8 @@ async function resolveAuth(req) {
   if (!token) return;
   let p;
   try { p = jwt.verify(String(token), config.jwtSecret); } catch { return; }
-  if (fromQuery && S.security.secureLinks && p.role !== 'admin') {
+  // links protegidos: a sessão deixa de valer em links de vídeo/legenda copiáveis (os posters continuam — APK antigos)
+  if (fromQuery && S.security.secureLinks && p.role !== 'admin' && !/\/media\/[^/]+\/image$/.test(req.originalUrl.split('?')[0])) {
     req.sessionError = { status: 401, body: { error: 'Link protegido: abre o título a partir do site ou da app.', code: 'secure_links' } };
     return;
   }
