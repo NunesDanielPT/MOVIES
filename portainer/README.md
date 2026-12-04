@@ -22,6 +22,19 @@ Escolhe **um**.
 
 Tudo já vem ligado: a API fala com `movies-mysql`, `movies-utorrent` e `movies-jackett` pela rede interna, e a chave do Jackett é lida sozinha. O uTorrent fica em `http://IP:8081/gui`.
 
+## Usar uma rede Docker que já tens (ex. a do Nginx Proxy Manager)
+
+Em vez de mudar a secção `networks:` do ficheiro (que volta ao original a cada atualização), define **uma vez** nas
+*Environment variables* do stack:
+
+```
+NETWORK_NAME=nome-da-tua-rede
+NETWORK_EXTERNAL=true
+```
+
+O Portainer guarda estas variáveis, por isso a rede mantém-se em todas as atualizações (*Update the stack* / *Pull and redeploy*).
+Sem elas, o stack cria e usa a rede `movies`, como antes.
+
 ## 1. Pôr as imagens públicas (só uma vez)
 
 O Portainer descarrega as imagens `ghcr.io/nunesdanielpt/movies-api` e `movies-web`, que o GitHub Actions constrói a cada push.

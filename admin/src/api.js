@@ -51,7 +51,14 @@ export async function api(path, { method = 'GET', body, form, signal } = {}) {
     headers['Content-Type'] = 'application/json';
     payload = JSON.stringify(body);
   }
-  const res = await fetch(`${BASE}${path}`, { method, headers, body: payload, signal });
+  let res;
+  try {
+    res = await fetch(`${BASE}${path}`, { method, headers, body: payload, signal });
+  } catch (e) {
+    if (e?.name === 'AbortError') throw e;
+    // sem resposta legível: API em baixo, ou o proxy/Cloudflare respondeu por ela (sem CORS)
+    throw new Error(`Sem resposta da API (${BASE}). Pode estar em baixo, ou o proxy/Cloudflare bloqueou ou substituiu a resposta.`);
+  }
   const text = await res.text();
   let data;
   try { data = text ? JSON.parse(text) : null; } catch { data = text; }

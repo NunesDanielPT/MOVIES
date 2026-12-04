@@ -68,7 +68,10 @@ app.use('/api', (req, res) => res.status(404).json({ error: 'Rota não encontrad
 app.use((err, req, res, next) => {
   const status = err.status || (err.code === 'LIMIT_FILE_SIZE' ? 413 : 500);
   if (!err.status) console.error('[erro]', err);
-  res.status(status).json({ error: err.message || 'Erro interno', ...(err.extra || {}) });
+  else if (status >= 500) console.warn(`[erro] ${req.method} ${req.originalUrl} → ${status}: ${err.message}`);
+  // 502/504 são substituídos pela página de erro do Cloudflare (sem CORS → "Failed to fetch" no browser
+  // e a mensagem perde-se); 424 "Failed Dependency" passa intacto e diz o mesmo: falhou um serviço externo
+  res.status(status === 502 || status === 504 ? 424 : status).json({ error: err.message || 'Erro interno', ...(err.extra || {}) });
 });
 
 app.listen(config.port, () => {

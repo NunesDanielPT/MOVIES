@@ -208,6 +208,9 @@ export default function Watch() {
           src={playQ === undefined ? undefined : streamUrl(id, playQ)}
           onError={onVideoError}
           controls
+          // sem botão "Transferir" no menu do leitor nem "Guardar vídeo como…" no clique direito
+          controlsList="nodownload"
+          onContextMenu={(e) => e.preventDefault()}
           autoPlay={intro === false}
           crossOrigin={API_IS_CROSS_ORIGIN ? 'anonymous' : undefined}
           playsInline

@@ -14,6 +14,7 @@
  *  - formatBytes corrigido (1024 B passava a "1024 B" em vez de "1.00 KB")
  */
 import axios from 'axios';
+import { createHash } from 'node:crypto';
 import FormData from 'form-data';
 import path from 'node:path';
 import { instrumentAxios } from './httplog.js';
@@ -319,8 +320,79 @@ export class uTorrent {
   /** URL http(s) ou magnet. dirId vem de getDownloadDirs(); subPath é relativo a essa pasta. */
   async addUrl(url, { dirId, subPath } = {}) {
     if (!/^(https?:|magnet:)/i.test(url)) throw new UTorrentError('Apenas links http(s) ou magnet', 400);
-    await this.request({ action: 'add-url', s: url, download_dir: dirId, path: subPath });
+    // a WebUI recebe tudo no URL (GET) e o utserver recusa pedidos compridos com 400 "invalid request":
+    // os magnets de alguns indexadores (ex. TorrentGalaxy) trazem dezenas de trackers → encurtados logo,
+    // e se ainda assim forem recusados, tenta com menos trackers e por fim só com o hash e o nome
+    const isMagnet = /^magnet:/i.test(url);
+    const attempts = isMagnet ? [...new Set([8, 3, 0].map((n) => uTorrent.shortMagnet(url, n)))] : [url];
+    let lastErr;
+    for (const link of attempts) {
+      try {
+        await this.request({ action: 'add-url', s: link, download_dir: dirId, path: subPath });
+        lastErr = null;
+        break;
+      } catch (e) {
+        lastErr = e;
+        if (!isMagnet || !(e instanceof UTorrentError) || !/400/.test(e.message)) throw e;
+      }
+    }
+    if (lastErr) throw lastErr;
     return { added: true, hash: uTorrent.hashFromMagnet(url) };
+  }
+
+  /** magnet só com o hash (xt), o nome (dn) e os primeiros `maxTrackers` trackers */
+  static shortMagnet(url, maxTrackers = 8) {
+    const q = url.replace(/^magnet:\?/i, '');
+    const keep = [];
+    let trackers = 0;
+    for (const part of q.split('&')) {
+      const key = part.split('=')[0].toLowerCase();
+      if (key === 'xt' || key === 'dn') keep.push(part);
+      else if (key === 'tr' && trackers < maxTrackers) { keep.push(part); trackers++; }
+    }
+    return `magnet:?${keep.join('&')}`;
+  }
+
+  /**
+   * Link de um indexador (Jackett/Prowlarr/Torznab) ou magnet.
+   * Os links http dos indexadores costumam redirecionar para um magnet ou devolver um .torrent, e o
+   * uTorrent nem sempre os consegue abrir (não segue o redirecionamento para magnet, ou não chega ao
+   * Jackett na rede Docker). Por isso é a API que abre o link e entrega ao uTorrent o magnet ou o ficheiro.
+   */
+  async addLink(url, opts = {}) {
+    if (/^magnet:/i.test(url)) return this.addUrl(url, opts);
+    let current = url;
+    try {
+      for (let hop = 0; hop < 6; hop++) {
+        const r = await axios.get(current, {
+          maxRedirects: 0,
+          responseType: 'arraybuffer',
+          timeout: 25000,
+          validateStatus: () => true,
+          headers: { 'User-Agent': 'Mozilla/5.0 MOVIESFLIX' },
+        });
+        if (r.status >= 300 && r.status < 400 && r.headers.location) {
+          const next = new URL(r.headers.location, current).toString();
+          if (/^magnet:/i.test(next)) return this.addUrl(next, opts);
+          current = next;
+          continue;
+        }
+        const buf = Buffer.from(r.data || []);
+        if (r.status === 200 && buf[0] === 0x64 /* "d" → .torrent (bencode) */) {
+          await this.addFile(buf, 'link.torrent', opts);
+          return { added: true, hash: uTorrent.infoHash(buf) };
+        }
+        const text = buf.toString('utf8', 0, Math.min(buf.length, 4096));
+        const mag = /magnet:\?xt=urn:btih:[^"'<>\s]+/i.exec(text);
+        if (mag) return this.addUrl(mag[0].replace(/&amp;/g, '&'), opts);
+        if (r.status >= 400) throw new UTorrentError(`O indexador recusou o link (${r.status})`, 424);
+        break;
+      }
+    } catch (e) {
+      if (e instanceof UTorrentError) throw e;
+      // sem acesso ao link a partir da API → deixa o uTorrent tentar sozinho
+    }
+    return this.addUrl(url, opts);
   }
 
   /** Ficheiro .torrent (Buffer) */
@@ -343,6 +415,34 @@ export class uTorrent {
   /* ------------------------------------------------------------------ */
   /* Utilitários                                                         */
   /* ------------------------------------------------------------------ */
+
+  /** info hash (SHA-1 do dicionário "info") de um ficheiro .torrent */
+  static infoHash(buf) {
+    try {
+      const skip = (i) => {
+        const c = buf[i];
+        if (c === 0x69) return buf.indexOf(0x65, i) + 1; // i…e
+        if (c === 0x6c || c === 0x64) { // l…e / d…e
+          i++;
+          while (buf[i] !== 0x65) i = skip(i);
+          return i + 1;
+        }
+        const colon = buf.indexOf(0x3a, i); // <len>:<bytes>
+        return colon + 1 + Number(buf.toString('ascii', i, colon));
+      };
+      let i = 1; // dicionário de topo
+      while (buf[i] !== 0x65) {
+        const colon = buf.indexOf(0x3a, i);
+        const len = Number(buf.toString('ascii', i, colon));
+        const key = buf.toString('utf8', colon + 1, colon + 1 + len);
+        const vStart = colon + 1 + len;
+        const vEnd = skip(vStart);
+        if (key === 'info') return createHash('sha1').update(buf.subarray(vStart, vEnd)).digest('hex').toUpperCase();
+        i = vEnd;
+      }
+    } catch { /* ficheiro estranho */ }
+    return null;
+  }
 
   static hashFromMagnet(url) {
     const m = /xt=urn:btih:([a-z0-9]+)/i.exec(url || '');
