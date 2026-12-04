@@ -48,21 +48,21 @@ export function optionalAuth(req, res, next) {
 /** exige utilizador se a definição "require_login" estiver ligada */
 export function viewer(req, res, next) {
   optionalAuth(req, res, () => {
-    if (S.requireLogin && !req.user) return res.status(401).json({ error: 'Sessão necessária' });
+    if (S.requireLogin && !req.user) return res.status(401).json({ error: 'Sessão necessária', session: false });
     next();
   });
 }
 
 export function requireUser(req, res, next) {
   optionalAuth(req, res, () => {
-    if (!req.user) return res.status(401).json({ error: 'Sessão necessária' });
+    if (!req.user) return res.status(401).json({ error: 'Sessão necessária', session: false });
     next();
   });
 }
 
 export function requireAdmin(req, res, next) {
   optionalAuth(req, res, () => {
-    if (!req.user) return res.status(401).json({ error: 'Sessão necessária' });
+    if (!req.user) return res.status(401).json({ error: 'Sessão necessária', session: false });
     if (req.user.role !== 'admin') return res.status(403).json({ error: 'Apenas administradores' });
     next();
   });

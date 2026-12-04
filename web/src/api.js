@@ -43,7 +43,8 @@ export async function api(path, { method = 'GET', body, keepalive } = {}) {
   if (typeof data === 'string' && /^\s*</.test(data)) {
     throw new Error(`A API não respondeu (${res.status}) em ${BASE} — verifica o API_URL do movies-web e o proxy da API`);
   }
-  if (res.status === 401 && !path.startsWith('/auth/login')) {
+  // só termina a sessão quando é a própria sessão que é recusada (não um serviço externo)
+  if (res.status === 401 && !path.startsWith('/auth/login') && (path.startsWith('/auth') || !data || typeof data !== 'object' || data.session === false)) {
     auth.clear();
     onUnauthorized();
   }

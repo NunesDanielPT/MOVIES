@@ -180,7 +180,7 @@ export class uTorrent {
     if (err.response) {
       const d = err.response.data;
       const msg = typeof d === 'string' ? d.replace(/<[^>]+>/g, '').trim() : JSON.stringify(d);
-      if (err.response.status === 401) return new UTorrentError('uTorrent: credenciais inválidas', 401);
+      if (err.response.status === 401) return new UTorrentError('uTorrent: utilizador ou palavra-passe do uTorrent errados (Definições → uTorrent)', 502);
       return new UTorrentError(`uTorrent respondeu ${err.response.status}: ${msg || err.message}`, 502);
     }
     if (err.code === 'ECONNREFUSED' || err.code === 'EHOSTUNREACH' || err.code === 'ENOTFOUND') {
