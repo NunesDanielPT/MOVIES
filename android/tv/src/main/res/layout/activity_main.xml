@@ -101,7 +101,7 @@
         </LinearLayout>
 
         <!-- clipChildren=true: as capas ao fazer scroll já não passam por cima do menu/destaque;
-             fadingEdge: em vez de um corte seco, desvanecem para o fundo (preto) -->
+             gridFade: por cima, as capas desvanecem para o fundo (preto) ao fazer scroll -->
         <FrameLayout
             android:layout_width="match_parent"
             android:layout_height="0dp"
@@ -114,10 +114,8 @@
                 android:layout_height="match_parent"
                 android:clipChildren="false"
                 android:clipToPadding="false"
-                android:fadingEdgeLength="56dp"
                 android:paddingTop="8dp"
-                android:paddingBottom="60dp"
-                android:requiresFadingEdge="vertical" />
+                android:paddingBottom="60dp" />
 
             <androidx.recyclerview.widget.RecyclerView
                 android:id="@+id/grid"
@@ -125,13 +123,18 @@
                 android:layout_height="match_parent"
                 android:clipChildren="false"
                 android:clipToPadding="false"
-                android:fadingEdgeLength="64dp"
-                android:requiresFadingEdge="vertical"
                 android:paddingStart="36dp"
                 android:paddingTop="22dp"
                 android:paddingEnd="36dp"
                 android:paddingBottom="60dp"
                 android:visibility="gone" />
+
+            <View
+                android:id="@+id/gridFade"
+                android:layout_width="match_parent"
+                android:layout_height="36dp"
+                android:background="@drawable/fade_top"
+                android:visibility="invisible" />
 
             <ProgressBar
                 android:id="@+id/loading"
