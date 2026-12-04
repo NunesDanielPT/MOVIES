@@ -27,4 +27,6 @@ dependencies {
     api("androidx.media3:media3-ui:1.5.1")
     api("androidx.media3:media3-common:1.5.1")
     implementation("androidx.appcompat:appcompat:1.7.0")
+    // atualizações da app (lifecycleScope)
+    implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.8.7")
 }

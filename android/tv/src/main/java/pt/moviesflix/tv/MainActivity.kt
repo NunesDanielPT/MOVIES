@@ -69,6 +69,16 @@ class MainActivity : AppCompatActivity() {
         grid.adapter = gridAdapter
         grid.itemAnimator = null
 
+        // desvanecer por cima só quando a lista já desceu (no topo não tapa nada)
+        val fade = findViewById<View>(R.id.gridFade)
+        val fadeOnScroll = object : RecyclerView.OnScrollListener() {
+            override fun onScrolled(rv: RecyclerView, dx: Int, dy: Int) {
+                fade.visibility = if (rv.canScrollVertically(-1)) View.VISIBLE else View.INVISIBLE
+            }
+        }
+        rowsList.addOnScrollListener(fadeOnScroll)
+        grid.addOnScrollListener(fadeOnScroll)
+
         navs = mapOf(
             "home" to findViewById(R.id.navHome),
             "movies" to findViewById(R.id.navMovies),
@@ -87,6 +97,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         load("home")
+        Updater.checkOnStart(this, "tv-latest", BuildConfig.VERSION_CODE)
     }
 
     override fun onRestart() {
@@ -97,6 +108,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun load(t: String) {
         tab = t
+        findViewById<View>(R.id.gridFade).visibility = View.INVISIBLE
         navs.forEach { (k, v) -> v.isSelected = k == t }
         loadJob?.cancel()
         status.visibility = View.GONE
