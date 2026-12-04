@@ -40,7 +40,7 @@ class DetailActivity : AppCompatActivity() {
     private lateinit var credits: TextView
 
     private val chipAdapter = ChipAdapter { pickSeason(it) }
-    private val episodeAdapter = EpisodeAdapter(
+    private val episodeAdapter: EpisodeAdapter = EpisodeAdapter(
         onFocus = { e ->
             val info = episodeAdapter.imdb[e.n("season") to e.n("episode")]
             meta.text = "T${e.n("season")}:E${e.n("episode")}" + (info?.s("title")?.let { "  ·  $it" } ?: "") +
