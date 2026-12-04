@@ -34,12 +34,18 @@ class DetailActivity : AppCompatActivity() {
     private var playId: String? = null
     private var playResume = true
     private var firstLoad = true
+    private var detailsLoaded = false
+    private var imdbid: String? = null
+    private var baseMeta = ""
+    private lateinit var credits: TextView
 
     private val chipAdapter = ChipAdapter { pickSeason(it) }
     private val episodeAdapter = EpisodeAdapter(
         onFocus = { e ->
-            meta.text = "T${e.n("season")}:E${e.n("episode")}" + (card.year?.let { "   ·   $it" } ?: "")
-            plot.text = e.s("plot") ?: seriesPlot ?: ""
+            val info = episodeAdapter.imdb[e.n("season") to e.n("episode")]
+            meta.text = "T${e.n("season")}:E${e.n("episode")}" + (info?.s("title")?.let { "  ·  $it" } ?: "") +
+                (info?.n("runtime")?.takeIf { it > 0 }?.let { "   ·   $it min" } ?: "")
+            plot.text = e.s("plot") ?: info?.s("plot") ?: seriesPlot ?: ""
         },
         onClick = { e -> e.s("id")?.let { Nav.play(this, it, resume = true) } },
     )
@@ -58,6 +64,7 @@ class DetailActivity : AppCompatActivity() {
         seasonsList = findViewById(R.id.seasonsList)
         episodesList = findViewById(R.id.episodesList)
         loading = findViewById(R.id.loading)
+        credits = findViewById(R.id.credits)
 
         seasonsList.layoutManager = LinearLayoutManager(this, RecyclerView.HORIZONTAL, false)
         seasonsList.adapter = chipAdapter
@@ -99,14 +106,43 @@ class DetailActivity : AppCompatActivity() {
             loading.visibility = View.GONE
             firstLoad = false
         }
+        if (!detailsLoaded) loadDetails()
+    }
+
+    /** ficha do IMDb: sinopse, duração, classificação, elenco, realização e nomes dos episódios */
+    private suspend fun loadDetails() {
+        val id = imdbid ?: return
+        detailsLoaded = true
+        val d = try {
+            Api.obj("/title/${Api.enc(id)}?type=${if (card.isSeries) "series" else "movies"}")
+        } catch (e: Exception) { return }
+        d.s("plot")?.let { plot.text = it; if (card.isSeries) seriesPlot = it }
+        val runtime = d.n("runtime").takeIf { it > 0 && !card.isSeries }?.let { if (it >= 60) "${it / 60}h ${it % 60}m" else "${it}m" }
+        val rating = if (d.has("rating") && !d.isNull("rating")) "★ " + "%.1f".format(d.optDouble("rating")).replace('.', ',') else null
+        val genres = d.optJSONArray("genres")?.strings().orEmpty().take(3).joinToString(", ").takeIf { it.isNotEmpty() }
+        baseMeta = listOfNotNull(d.s("years") ?: card.year, d.s("certificate"), runtime, rating, genres ?: card.genre).joinToString("   ·   ")
+        meta.text = baseMeta
+        val cast = d.optJSONArray("cast")?.objects().orEmpty().take(4).mapNotNull { it.s("name") }
+        val directors = d.optJSONArray("directors")?.strings().orEmpty().ifEmpty { d.optJSONArray("creators")?.strings().orEmpty() }
+        val crew = listOfNotNull(
+            cast.takeIf { it.isNotEmpty() }?.let { "Com: " + it.joinToString(", ") },
+            directors.takeIf { it.isNotEmpty() }?.let { (if (card.isSeries) "Criação: " else "Realização: ") + it.take(2).joinToString(", ") },
+        ).joinToString("\n")
+        if (crew.isNotEmpty()) { credits.text = crew; credits.visibility = View.VISIBLE }
+        val eps = d.optJSONArray("episodes")?.objects().orEmpty()
+        if (eps.isNotEmpty()) {
+            episodeAdapter.imdb = eps.associateBy { it.n("season") to it.n("episode") }
+            episodeAdapter.refresh()
+        }
     }
 
     private suspend fun loadMovie() {
         val id = card.id ?: return
         playId = id
-        if (card.plot == null) {
+        if (imdbid == null) {
             val m = Api.obj("/media/${Api.enc(id)}?lite=1")
-            m.s("plot")?.let { plot.text = it }
+            imdbid = m.s("imdbid")
+            if (card.plot == null) m.s("plot")?.let { plot.text = it }
         }
         var pos = 0
         var dur = 0
@@ -123,7 +159,8 @@ class DetailActivity : AppCompatActivity() {
     private suspend fun loadSeries() {
         val key = card.seriesKey ?: card.title
         val s = Api.obj("/series/${Api.enc(key)}")
-        seriesPlot = s.s("plot") ?: card.plot
+        imdbid = imdbid ?: s.s("imdbid")
+        if (seriesPlot == null) seriesPlot = s.s("plot") ?: card.plot
         if (plot.text.isNullOrEmpty()) plot.text = seriesPlot ?: ""
         seasons = (s.optJSONArray("seasons")?.objects() ?: emptyList()).map { se ->
             se.n("season") to (se.optJSONArray("episodes")?.objects() ?: emptyList())

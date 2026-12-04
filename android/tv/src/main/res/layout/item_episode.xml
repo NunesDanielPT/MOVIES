@@ -23,11 +23,14 @@
 
     <TextView
         android:id="@+id/epLabel"
-        android:layout_width="wrap_content"
+        android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_gravity="bottom|start"
         android:layout_marginStart="8dp"
+        android:layout_marginEnd="8dp"
         android:layout_marginBottom="9dp"
+        android:ellipsize="end"
+        android:maxLines="1"
         android:textColor="@color/text"
         android:textSize="13sp"
         android:textStyle="bold" />

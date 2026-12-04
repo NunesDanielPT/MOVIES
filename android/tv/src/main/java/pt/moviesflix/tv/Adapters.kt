@@ -162,6 +162,11 @@ class EpisodeAdapter(
 
     var coverId: String? = null
     var progress: Map<String, Pair<Int, Int>> = emptyMap()
+    /** ficha do IMDb por (temporada, episódio) */
+    var imdb: Map<Pair<Int, Int>, JSONObject> = emptyMap()
+
+    @SuppressLint("NotifyDataSetChanged")
+    fun refresh() = notifyDataSetChanged()
 
     class VH(v: View) : RecyclerView.ViewHolder(v) {
         val image: ImageView = v.findViewById(R.id.epImage)
@@ -180,7 +185,9 @@ class EpisodeAdapter(
     override fun onBindViewHolder(h: VH, position: Int) {
         val e = episodes[position]
         val id = e.s("id") ?: ""
-        h.label.text = "Episódio ${e.n("episode")}"
+        val info = imdb[e.n("season") to e.n("episode")]
+        val name = info?.s("title")?.takeUnless { Regex("^(Episode|Episódio) #?\\d", RegexOption.IGNORE_CASE).containsMatchIn(it) }
+        h.label.text = if (name != null) "${e.n("episode")}. $name" else "Episódio ${e.n("episode")}"
         val img = if (e.bool("has_image")) id else coverId
         val url = Api.imageUrl(img)
         if (url != null) Glide.with(h.image).load(url).centerCrop().into(h.image)

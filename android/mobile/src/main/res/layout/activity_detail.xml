@@ -14,14 +14,14 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:orientation="vertical"
-            android:paddingBottom="32dp">
+            android:paddingBottom="40dp">
 
+            <!-- topo: imagem / trailer sem som -->
             <FrameLayout
                 android:id="@+id/backdropBox"
                 android:layout_width="match_parent"
                 android:layout_height="220dp"
-                android:background="@color/surface2"
-                android:foreground="?attr/selectableItemBackground">
+                android:background="@color/surface2">
 
                 <ImageView
                     android:id="@+id/backdrop"
@@ -30,54 +30,93 @@
                     android:importantForAccessibility="no"
                     android:scaleType="centerCrop" />
 
-                <View
+                <androidx.media3.ui.PlayerView
+                    android:id="@+id/trailerView"
                     android:layout_width="match_parent"
                     android:layout_height="match_parent"
-                    android:background="#40000000" />
+                    android:visibility="invisible"
+                    app:resize_mode="zoom"
+                    app:shutter_background_color="@android:color/transparent"
+                    app:use_controller="false" />
 
                 <View
+                    android:id="@+id/backdropShade"
                     android:layout_width="match_parent"
-                    android:layout_height="80dp"
-                    android:layout_gravity="bottom"
-                    android:background="@drawable/fade_up" />
+                    android:layout_height="match_parent"
+                    android:background="#33000000"
+                    android:foreground="?attr/selectableItemBackground" />
 
                 <ImageView
+                    android:id="@+id/playBig"
                     android:layout_width="64dp"
                     android:layout_height="64dp"
                     android:layout_gravity="center"
                     android:importantForAccessibility="no"
                     android:src="@drawable/play_circle" />
+
+                <ImageView
+                    android:id="@+id/btnMute"
+                    android:layout_width="38dp"
+                    android:layout_height="38dp"
+                    android:layout_gravity="bottom|end"
+                    android:layout_margin="10dp"
+                    android:background="@drawable/glass_circle"
+                    android:contentDescription="Som"
+                    android:padding="9dp"
+                    android:src="@drawable/ic_volume_off"
+                    android:visibility="gone" />
+
+                <ProgressBar
+                    android:id="@+id/trailerProgress"
+                    style="?android:attr/progressBarStyleHorizontal"
+                    android:layout_width="match_parent"
+                    android:layout_height="3dp"
+                    android:layout_gravity="bottom"
+                    android:max="1000"
+                    android:progressDrawable="@drawable/progress_red"
+                    android:visibility="gone" />
             </FrameLayout>
 
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:orientation="vertical"
-                android:paddingStart="12dp"
-                android:paddingEnd="12dp">
+                android:paddingStart="14dp"
+                android:paddingEnd="14dp">
+
+                <TextView
+                    style="@style/MLogo"
+                    android:layout_marginTop="12dp"
+                    android:textSize="26sp" />
 
                 <TextView
                     android:id="@+id/dTitle"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="8dp"
+                    android:layout_marginTop="2dp"
                     android:textColor="@color/text"
-                    android:textSize="24sp"
+                    android:textSize="26sp"
                     android:textStyle="bold" />
 
-                <TextView
-                    android:id="@+id/dMeta"
+                <LinearLayout
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="4dp"
-                    android:textColor="@color/muted"
-                    android:textSize="13sp" />
+                    android:layout_marginTop="8dp"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal">
+
+                    <TextView android:id="@+id/mYear" style="@style/MetaBox" android:paddingStart="0dp" android:textSize="15sp" android:textStyle="normal" />
+                    <TextView android:id="@+id/mCert" style="@style/MetaBox" android:background="@drawable/box_gray" android:visibility="gone" />
+                    <TextView android:id="@+id/mRuntime" style="@style/MetaBox" android:paddingStart="0dp" android:textSize="15sp" android:textStyle="normal" android:visibility="gone" />
+                    <TextView android:id="@+id/mHd" style="@style/MetaBox" android:background="@drawable/box_outline" android:text="HD" />
+                    <TextView android:id="@+id/mRating" style="@style/MetaBox" android:paddingStart="0dp" android:textColor="#F5C518" android:textSize="14sp" android:visibility="gone" />
+                </LinearLayout>
 
                 <TextView
                     android:id="@+id/btnPlay"
-                    style="@style/BigButton"
-                    android:layout_marginTop="12dp"
-                    android:background="@drawable/btn_white"
+                    style="@style/Pill"
+                    android:layout_marginTop="16dp"
+                    android:background="@drawable/pill_white"
                     android:text="▶  Ver"
                     android:textColor="#000000" />
 
@@ -88,6 +127,8 @@
                     android:layout_marginTop="10dp"
                     android:gravity="center_vertical"
                     android:orientation="horizontal"
+                    android:paddingStart="6dp"
+                    android:paddingEnd="6dp"
                     android:visibility="gone">
 
                     <ProgressBar
@@ -110,8 +151,8 @@
 
                 <TextView
                     android:id="@+id/btnRestart"
-                    style="@style/BigButton"
-                    android:background="@drawable/btn_gray"
+                    style="@style/Pill"
+                    android:background="@drawable/pill_dark"
                     android:text="↺  Ver do início"
                     android:textColor="@color/text"
                     android:visibility="gone" />
@@ -120,105 +161,109 @@
                     android:id="@+id/dPlot"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="14dp"
-                    android:lineSpacingExtra="2dp"
+                    android:layout_marginTop="16dp"
+                    android:lineSpacingExtra="3dp"
                     android:textColor="@color/text"
-                    android:textSize="14sp" />
+                    android:textSize="15sp" />
+
+                <TextView
+                    android:id="@+id/dCast"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="12dp"
+                    android:ellipsize="end"
+                    android:maxLines="2"
+                    android:textColor="@color/muted"
+                    android:textSize="13sp"
+                    android:visibility="gone" />
+
+                <TextView
+                    android:id="@+id/dCrew"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="4dp"
+                    android:textColor="@color/muted"
+                    android:textSize="13sp"
+                    android:visibility="gone" />
 
                 <TextView
                     android:id="@+id/dGenres"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="8dp"
+                    android:layout_marginTop="4dp"
                     android:textColor="@color/muted"
-                    android:textSize="12sp" />
+                    android:textSize="13sp" />
 
                 <LinearLayout
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="14dp"
+                    android:layout_marginTop="18dp"
                     android:orientation="horizontal">
 
                     <LinearLayout android:id="@+id/btnList" style="@style/ActionItem">
-                        <ImageView android:id="@+id/btnListIcon" android:layout_width="26dp" android:layout_height="26dp" android:src="@drawable/ic_add" />
-                        <TextView style="@style/ActionLabel" android:text="A minha lista" />
+                        <ImageView android:id="@+id/btnListIcon" android:layout_width="30dp" android:layout_height="30dp" android:src="@drawable/ic_add" />
+                        <TextView style="@style/ActionLabel" android:text="A minha lista" android:textColor="@color/text" android:textSize="13sp" android:textStyle="bold" />
+                    </LinearLayout>
+
+                    <LinearLayout android:id="@+id/btnTrailer" style="@style/ActionItem" android:visibility="gone">
+                        <ImageView android:layout_width="28dp" android:layout_height="28dp" android:src="@drawable/ic_trailer" />
+                        <TextView style="@style/ActionLabel" android:text="Trailer" android:textColor="@color/text" android:textSize="13sp" android:textStyle="bold" />
                     </LinearLayout>
 
                     <LinearLayout android:id="@+id/btnShare" style="@style/ActionItem">
-                        <ImageView android:layout_width="24dp" android:layout_height="24dp" android:src="@drawable/ic_share" />
-                        <TextView style="@style/ActionLabel" android:text="Partilhar" />
+                        <ImageView android:layout_width="28dp" android:layout_height="28dp" android:src="@drawable/ic_share" />
+                        <TextView style="@style/ActionLabel" android:text="Partilhar" android:textColor="@color/text" android:textSize="13sp" android:textStyle="bold" />
                     </LinearLayout>
 
-                    <Space android:layout_width="0dp" android:layout_height="1dp" android:layout_weight="1" />
+                    <Space android:id="@+id/actionsSpace" android:layout_width="0dp" android:layout_height="1dp" android:layout_weight="1" />
                 </LinearLayout>
             </LinearLayout>
 
-            <View
-                android:layout_width="match_parent"
-                android:layout_height="1dp"
-                android:layout_marginTop="10dp"
-                android:background="#262626" />
-
-            <LinearLayout
+            <!-- separadores com a barra vermelha por cima -->
+            <HorizontalScrollView
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:orientation="horizontal"
-                android:paddingStart="12dp">
+                android:layout_marginTop="14dp"
+                android:scrollbars="none">
 
                 <LinearLayout
-                    android:id="@+id/tabEpisodes"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:layout_marginEnd="22dp"
-                    android:orientation="vertical">
+                    android:orientation="horizontal"
+                    android:paddingStart="14dp"
+                    android:paddingEnd="14dp">
 
-                    <View android:layout_width="match_parent" android:layout_height="4dp" android:background="@drawable/tab_indicator" android:duplicateParentState="true" />
-                    <TextView
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:duplicateParentState="true"
-                        android:paddingTop="10dp"
-                        android:paddingBottom="10dp"
-                        android:text="Episódios"
-                        android:textColor="@color/tab_text"
-                        android:textSize="15sp"
-                        android:textStyle="bold" />
+                    <LinearLayout android:id="@+id/tabEpisodes" style="@style/TabBox">
+                        <View style="@style/TabBar" />
+                        <TextView style="@style/TabText" android:text="Episódios" />
+                    </LinearLayout>
+
+                    <LinearLayout android:id="@+id/tabSimilar" style="@style/TabBox">
+                        <View style="@style/TabBar" />
+                        <TextView style="@style/TabText" android:text="Títulos semelhantes" />
+                    </LinearLayout>
+
+                    <LinearLayout android:id="@+id/tabCast" style="@style/TabBox" android:visibility="gone">
+                        <View style="@style/TabBar" />
+                        <TextView style="@style/TabText" android:text="Elenco" />
+                    </LinearLayout>
                 </LinearLayout>
-
-                <LinearLayout
-                    android:id="@+id/tabSimilar"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:orientation="vertical">
-
-                    <View android:layout_width="match_parent" android:layout_height="4dp" android:background="@drawable/tab_indicator" android:duplicateParentState="true" />
-                    <TextView
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:duplicateParentState="true"
-                        android:paddingTop="10dp"
-                        android:paddingBottom="10dp"
-                        android:text="Mais títulos semelhantes"
-                        android:textColor="@color/tab_text"
-                        android:textSize="15sp"
-                        android:textStyle="bold" />
-                </LinearLayout>
-            </LinearLayout>
+            </HorizontalScrollView>
 
             <TextView
                 android:id="@+id/btnSeason"
                 android:layout_width="wrap_content"
-                android:layout_height="38dp"
-                android:layout_marginStart="12dp"
-                android:layout_marginTop="6dp"
+                android:layout_height="40dp"
+                android:layout_marginStart="14dp"
+                android:layout_marginTop="10dp"
                 android:layout_marginBottom="4dp"
-                android:background="@drawable/btn_gray"
+                android:background="@drawable/glass_pill"
                 android:drawableEnd="@drawable/ic_drop"
                 android:gravity="center_vertical"
-                android:paddingStart="14dp"
-                android:paddingEnd="8dp"
+                android:paddingStart="18dp"
+                android:paddingEnd="10dp"
                 android:textColor="@color/text"
-                android:textSize="14sp"
+                android:textSize="15sp"
                 android:textStyle="bold"
                 android:visibility="gone" />
 
@@ -233,23 +278,34 @@
                 android:id="@+id/similar"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="6dp"
+                android:layout_marginTop="10dp"
                 android:nestedScrollingEnabled="false"
-                android:paddingStart="8dp"
-                android:paddingEnd="8dp"
+                android:paddingStart="10dp"
+                android:paddingEnd="10dp"
+                android:visibility="gone" />
+
+            <androidx.recyclerview.widget.RecyclerView
+                android:id="@+id/castList"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="10dp"
+                android:nestedScrollingEnabled="false"
+                android:paddingStart="10dp"
+                android:paddingEnd="10dp"
                 android:visibility="gone" />
         </LinearLayout>
     </androidx.core.widget.NestedScrollView>
 
     <ImageView
         android:id="@+id/btnBack"
-        android:layout_width="36dp"
-        android:layout_height="36dp"
-        android:layout_margin="10dp"
-        android:background="@drawable/circle_dark"
-        android:contentDescription="Voltar"
-        android:padding="7dp"
-        android:src="@drawable/ic_back" />
+        android:layout_width="40dp"
+        android:layout_height="40dp"
+        android:layout_gravity="top|end"
+        android:layout_margin="12dp"
+        android:background="@drawable/glass_circle"
+        android:contentDescription="Fechar"
+        android:padding="9dp"
+        android:src="@drawable/ic_close" />
 
     <ProgressBar
         android:id="@+id/loading"

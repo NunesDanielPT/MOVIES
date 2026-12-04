@@ -34,6 +34,8 @@ class PosterAdapter(
         val poster: ImageView = v.findViewById(R.id.poster)
         val title: TextView = v.findViewById(R.id.fallbackTitle)
         val badge: TextView = v.findViewById(R.id.badge)
+        val top: TextView = v.findViewById(R.id.badgeTop)
+        val recent: TextView = v.findViewById(R.id.badgeRecent)
     }
 
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): VH {
@@ -55,7 +57,12 @@ class PosterAdapter(
         val c = items[position]
         h.title.text = c.title
         h.poster.poster(c.imageId)
-        h.badge.visibility = if (c.isSeries) View.VISIBLE else View.GONE
+        val isTop = c.key in Badges.top
+        val recent = Badges.recentLabel(c)
+        h.top.visibility = if (isTop) View.VISIBLE else View.GONE
+        h.recent.text = recent ?: ""
+        h.recent.visibility = if (recent != null) View.VISIBLE else View.GONE
+        h.badge.visibility = if (c.isSeries && !isTop && recent == null) View.VISIBLE else View.GONE
         h.itemView.setOnClickListener { onClick(c) }
     }
 }
@@ -147,6 +154,7 @@ class Top10Adapter(private val onClick: (Card) -> Unit) : RecyclerView.Adapter<T
 sealed class HomeItem {
     data class Hero(val card: Card) : HomeItem()
     data class RowItem(val row: Row, val type: Int) : HomeItem()
+    data class Feature(val title: String, val items: List<Card>) : HomeItem()
 
     companion object {
         const val NORMAL = 0
@@ -169,11 +177,30 @@ class HomeAdapter(
 
     private val pool = RecyclerView.RecycledViewPool()
 
+    inner class FeatureVH(v: View) : RecyclerView.ViewHolder(v) {
+        val section: TextView = v.findViewById(R.id.fSection)
+        val box: View = v.findViewById(R.id.fImageBox)
+        val image: ImageView = v.findViewById(R.id.fImage)
+        val info: View = v.findViewById(R.id.fInfo)
+        val title: TextView = v.findViewById(R.id.fTitle)
+        val meta: TextView = v.findViewById(R.id.fMeta)
+        val plot: TextView = v.findViewById(R.id.fPlot)
+        val list: RecyclerView = v.findViewById(R.id.fList)
+        val wide = WideAdapter(onOpen)
+
+        init {
+            list.layoutManager = LinearLayoutManager(v.context, RecyclerView.HORIZONTAL, false)
+            list.adapter = wide
+            list.itemAnimator = null
+        }
+    }
+
     class HeroVH(v: View) : RecyclerView.ViewHolder(v) {
         val card: View = v.findViewById(R.id.heroCard)
         val img: ImageView = v.findViewById(R.id.heroImg)
         val title: TextView = v.findViewById(R.id.heroTitle)
         val genres: TextView = v.findViewById(R.id.heroGenres)
+        val plot: TextView = v.findViewById(R.id.heroPlot)
         val play: TextView = v.findViewById(R.id.heroPlay)
         val list: TextView = v.findViewById(R.id.heroList)
     }
@@ -199,18 +226,23 @@ class HomeAdapter(
 
     override fun getItemViewType(position: Int) = when (val it = items[position]) {
         is HomeItem.Hero -> 100
+        is HomeItem.Feature -> 101
         is HomeItem.RowItem -> it.type
     }
 
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): RecyclerView.ViewHolder =
-        if (viewType == 100) HeroVH(inflate(parent, R.layout.item_hero)).also { it.card.clipToOutline = true }
-        else RowVH(inflate(parent, R.layout.item_row), viewType)
+        when (viewType) {
+            100 -> HeroVH(inflate(parent, R.layout.item_hero)).also { it.card.clipToOutline = true }
+            101 -> FeatureVH(inflate(parent, R.layout.item_feature))
+            else -> RowVH(inflate(parent, R.layout.item_row), viewType)
+        }
 
     override fun getItemCount() = items.size
 
     override fun onBindViewHolder(holder: RecyclerView.ViewHolder, position: Int) {
         when (val item = items[position]) {
             is HomeItem.Hero -> bindHero(holder as HeroVH, item.card)
+            is HomeItem.Feature -> bindFeature(holder as FeatureVH, item)
             is HomeItem.RowItem -> {
                 val h = holder as RowVH
                 h.title.text = item.row.title
@@ -226,9 +258,17 @@ class HomeAdapter(
     private fun bindHero(h: HeroVH, c: Card) {
         val ctx = h.itemView.context
         val w = ctx.resources.displayMetrics.widthPixels - ctx.dp(32)
-        h.card.layoutParams = h.card.layoutParams.apply { height = (w * 1.4f).toInt() }
+        h.card.layoutParams = h.card.layoutParams.apply { height = (w * 1.45f).toInt() }
         h.title.text = c.title
-        h.genres.text = genresText(c.genre).ifEmpty { c.meta() }
+        val kind = if (c.isSeries) "Série" else "Filme"
+        val g = genresText(c.genre)
+        h.genres.text = android.text.SpannableStringBuilder().apply {
+            append(kind, android.text.style.StyleSpan(android.graphics.Typeface.BOLD), android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            if (g.isNotEmpty()) append("  •  ").append(g)
+        }
+        h.plot.text = c.plot ?: ""
+        h.plot.visibility = if (c.plot.isNullOrBlank()) View.GONE else View.VISIBLE
+        h.play.text = if (c.isSeries) "▶  Ver série" else "▶  Ver filme"
         val url = Api.imageUrl(c.imageId)
         if (url != null) {
             Glide.with(h.img).asBitmap().load(url).centerCrop().into(object : BitmapImageViewTarget(h.img) {
@@ -242,6 +282,26 @@ class HomeAdapter(
         h.card.setOnClickListener { onOpen(c) }
         h.play.setOnClickListener { onPlay(c) }
         h.list.setOnClickListener { onHeroList(c, h.list) }
+    }
+
+    private fun bindFeature(h: FeatureVH, f: HomeItem.Feature) {
+        val c = f.items.first()
+        h.section.text = f.title
+        val w = h.itemView.context.resources.displayMetrics.widthPixels
+        h.box.layoutParams = h.box.layoutParams.apply { height = w * 9 / 16 }
+        h.image.poster(c.imageId)
+        h.title.text = c.title
+        h.meta.text = listOfNotNull(
+            c.genre?.split(',')?.firstOrNull()?.trim()?.takeIf { it.isNotEmpty() },
+            if (c.isSeries) JSONObjectEpisodes.of(c)?.let { "$it episódios" } else null,
+            c.year,
+        ).joinToString("  •  ")
+        h.plot.text = c.plot ?: ""
+        h.plot.visibility = if (c.plot.isNullOrBlank()) View.GONE else View.VISIBLE
+        h.box.setOnClickListener { onPlay(c) }
+        h.info.setOnClickListener { onOpen(c) }
+        h.wide.items = f.items.drop(1)
+        h.list.visibility = if (f.items.size > 1) View.VISIBLE else View.GONE
     }
 
     companion object {
@@ -344,6 +404,11 @@ class EpisodeAdapter(private val onPlay: (JSONObject) -> Unit) : RecyclerView.Ad
 
     var coverId: String? = null
     var progress: Map<String, Pair<Int, Int>> = emptyMap()
+    /** ficha do IMDb por (temporada, episódio): nome, sinopse, imagem, duração */
+    var imdb: Map<Pair<Int, Int>, JSONObject> = emptyMap()
+
+    @SuppressLint("NotifyDataSetChanged")
+    fun refresh() = notifyDataSetChanged()
 
     class VH(v: View) : RecyclerView.ViewHolder(v) {
         val box: View = v.findViewById(R.id.eThumbBox)
@@ -365,8 +430,13 @@ class EpisodeAdapter(private val onPlay: (JSONObject) -> Unit) : RecyclerView.Ad
     override fun onBindViewHolder(h: VH, position: Int) {
         val e = episodes[position]
         val id = e.s("id") ?: ""
-        h.title.text = "${e.n("episode")}. Episódio ${e.n("episode")}"
-        h.thumb.poster(if (e.bool("has_image")) id else coverId)
+        val info = imdb[e.n("season") to e.n("episode")]
+        val name = info?.s("title")?.takeUnless { Regex("^(Episode|Episódio) #?\\d", RegexOption.IGNORE_CASE).containsMatchIn(it) }
+        h.title.text = "${e.n("episode")}. ${name ?: "Episódio ${e.n("episode")}"}"
+        val imdbImage = info?.s("image")
+        if (!e.bool("has_image") && imdbImage != null) Glide.with(h.thumb).load(imdbImage).centerCrop().into(h.thumb)
+        else h.thumb.poster(if (e.bool("has_image")) id else coverId)
+        val runtime = info?.n("runtime")?.takeIf { it > 0 }
         val p = progress[id]
         if (p != null && p.first > 20 && p.second > 0) {
             h.bar.progress = (p.first * 100 / p.second).coerceIn(3, 100)
@@ -374,11 +444,68 @@ class EpisodeAdapter(private val onPlay: (JSONObject) -> Unit) : RecyclerView.Ad
             h.info.text = if (Resume.finished(p.first, p.second)) "Visto" else minutesLeft(p.first, p.second)
         } else {
             h.bar.visibility = View.GONE
-            h.info.text = if (p != null && p.second > 0) "${(p.second + 59) / 60} min" else ""
+            h.info.text = when {
+                runtime != null -> "$runtime min"
+                p != null && p.second > 0 -> "${(p.second + 59) / 60} min"
+                else -> ""
+            }
         }
-        val plot = e.s("plot")
+        val plot = e.s("plot") ?: info?.s("plot")
         h.plot.text = plot ?: ""
         h.plot.visibility = if (plot.isNullOrBlank()) View.GONE else View.VISIBLE
         h.itemView.setOnClickListener { onPlay(e) }
     }
+}
+
+/* ---------------- cartões largos (linha das novidades) ---------------- */
+
+class WideAdapter(private val onClick: (Card) -> Unit) : RecyclerView.Adapter<WideAdapter.VH>() {
+    var items: List<Card> = emptyList()
+        @SuppressLint("NotifyDataSetChanged")
+        set(v) { field = v; notifyDataSetChanged() }
+
+    class VH(v: View) : RecyclerView.ViewHolder(v) {
+        val poster: ImageView = v.findViewById(R.id.poster)
+        val fallback: TextView = v.findViewById(R.id.fallbackTitle)
+        val title: TextView = v.findViewById(R.id.wTitle)
+        val top: View = v.findViewById(R.id.badgeTop)
+    }
+
+    override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): VH {
+        val v = inflate(parent, R.layout.item_wide)
+        v.clipToOutline = true
+        return VH(v)
+    }
+
+    override fun getItemCount() = items.size
+
+    override fun onBindViewHolder(h: VH, position: Int) {
+        val c = items[position]
+        h.fallback.text = c.title
+        h.title.text = c.title
+        h.poster.poster(c.imageId)
+        h.top.visibility = if (c.key in Badges.top) View.VISIBLE else View.GONE
+        h.itemView.setOnClickListener { onClick(c) }
+    }
+}
+
+/** selos das capas: TOP 10 e "Adicionado recentemente" */
+object Badges {
+    var top: Set<String> = emptySet()
+    private val fmt = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US)
+
+    fun recentLabel(c: Card): String? {
+        val added = try { JSONObject(c.json).s("added") } catch (e: Exception) { null } ?: return null
+        val day = try { fmt.parse(added.take(10)) } catch (e: Exception) { null } ?: return null
+        val days = (System.currentTimeMillis() - day.time) / 86_400_000L
+        return when {
+            days < 0 -> null
+            days <= 7 -> if (c.isSeries) "Novos episódios" else "Adicionado recentemente"
+            else -> null
+        }
+    }
+}
+
+object JSONObjectEpisodes {
+    fun of(c: Card): Int? = try { JSONObject(c.json).n("episodes").takeIf { it > 0 } } catch (e: Exception) { null }
 }
