@@ -127,6 +127,7 @@ function Sidebar({ me, onLogout }) {
           <div className="speed-box-row"><ArrowUp size={13} /><span className="mono">{summary ? formatSpeed(summary.uploadSpeed) : '—'}</span></div>
         </div>
         <a className="side-link" href={SITE_URL} target="_blank" rel="noreferrer"><ExternalLink size={15} />Abrir o site</a>
+        <Versions />
         <div className="me">
           <div className="avatar" style={{ background: me.color }}>{(me.display_name || me.username).slice(0, 1).toUpperCase()}</div>
           <div className="me-text">
@@ -137,5 +138,18 @@ function Sidebar({ me, onLogout }) {
         </div>
       </div>
     </aside>
+  );
+}
+
+/** versões do painel e da API (commit) — se forem diferentes, alguma imagem não foi atualizada */
+function Versions() {
+  const { site } = useSite();
+  const web = (import.meta.env.VITE_APP_VERSION || 'dev').slice(0, 7);
+  const apiV = site?.version || '?';
+  const diff = web !== 'dev' && apiV !== 'dev' && apiV !== '?' && web !== apiV;
+  return (
+    <div className={`versions ${diff ? 'diff' : ''}`} title={diff ? 'O painel e a API são de versões diferentes — faz Update the stack com Re-pull image nas duas imagens (movies-web e movies-api)' : 'Versão (commit) do painel e da API'}>
+      painel <span className="mono">{web}</span> · API <span className="mono">{apiV}</span>{diff ? ' ⚠️' : ''}
+    </div>
   );
 }

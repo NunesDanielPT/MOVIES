@@ -44,9 +44,25 @@ export default function Intro({ name = 'MOVIESFLIX', sound = true, onDone }) {
     };
   })).current;
 
+  // feixes largos que se mexem por trás do nome desde o início
+  const beams = useRef(Array.from({ length: 16 }, (_, i) => {
+    const hue = [356, 345, 0, 330, 350, 8, 320, 352][i % 8];
+    const c = `hsla(${hue}, 95%, ${48 + (i % 4) * 6}%, .85)`;
+    return {
+      left: `${18 + (i / 16) * 64}%`,
+      width: `${1.2 + (i % 4) * 0.9}%`,
+      delay: `${-((i * 173) % 1400)}ms`,
+      dur: `${1100 + ((i * 97) % 900)}ms`,
+      bg: `linear-gradient(180deg, transparent 0%, ${c} 35%, ${c} 65%, transparent 100%)`,
+    };
+  })).current;
+
   return (
     <div className="intro" onClick={(e) => e.stopPropagation()}>
       <div className="intro-stage">
+        <div className="intro-beams">
+          {beams.map((b, i) => <span key={i} style={{ left: b.left, width: b.width, animationDelay: b.delay, animationDuration: b.dur, background: b.bg }} />)}
+        </div>
         <div className="intro-streaks">
           {streaks.map((s, i) => <span key={i} style={{ left: s.left, width: s.width, animationDelay: s.delay, background: `linear-gradient(180deg, transparent, ${s.color} 30%, ${s.color} 70%, transparent)` }} />)}
         </div>

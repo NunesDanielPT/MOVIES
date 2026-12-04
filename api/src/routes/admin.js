@@ -13,11 +13,12 @@ import { listMedia, getMedia, createMedia, updateMedia, deleteMedia, toPublic, l
 import { toVttDataUri } from '../lib/subtitles.js';
 import { imageUrlToDataUri } from '../lib/omdb.js';
 import { searchTitles, getTitle, imdbSuggest } from '../lib/imdb.js';
-import { ytsSearch, torznabSearch, torrentsForTitle, mapLimit, ytsConfigured, torznabConfigured } from '../lib/providers.js';
+import { ytsSearch, torznabSearch, torrentsForTitle, mapLimit, ytsConfigured, torznabConfigured, torznabKey, jackettAutoKey } from '../lib/providers.js';
 import { diskReport, listMounts, torrentDirReport } from '../lib/disks.js';
 import { searchSubtitles, fetchSubtitle, bestSubtitle } from '../lib/opensubs.js';
 import { detectHardware, pickBackend, OPTIONS as FFMPEG_OPTIONS } from '../lib/ffmpeg.js';
-import { listTokens, createToken, updateToken, deleteToken, listPeers, addPeer, updatePeer, deletePeer, checkPeer, testPeer, refreshPeerCatalog, meshOverview, makeInvite, parseInvite, localInfo } from '../lib/mesh.js';
+import { listTokens, createToken, updateToken, deleteToken, listPeers, addPeer, updatePeer, deletePeer, checkPeer, testPeer, refreshPeerCatalog, meshOverview, makeInvite, parseInvite, localInfo, networkLibrary, networkAvailability } from '../lib/mesh.js';
+import { startImdbBulk, imdbBulkStatus, cancelImdbBulk } from '../lib/imdbBulk.js';
 import { DRIVERS, browseSource, sourceFields, listTargets, previewMigration, startMigration, migrationStatus, cancelMigration } from '../lib/migration/index.js';
 import { queryLogs, getLog, logStats, clearLogs } from '../lib/httplog.js';
 import { auditMiddleware, queryAudit, auditFacets } from '../lib/audit.js';
@@ -80,6 +81,17 @@ r.get('/admin/imdb/:imdbid', asyncHandler(async (req, res) => {
 r.get('/admin/parse-name', (req, res) => res.json(parseReleaseName(req.query.name)));
 
 /* ---------------- Biblioteca (media) ---------------- */
+
+// atualizar do IMDb todos os títulos (em segundo plano)
+r.post('/admin/media/refresh-imdb-all', asyncHandler(async (req, res) => {
+  const b = req.body || {};
+  const opts = { fields: b.fields === 'all' ? 'all' : 'missing', posters: ['all', 'none'].includes(b.posters) ? b.posters : 'missing', type: ['movies', 'series'].includes(b.type) ? b.type : 'all' };
+  const job = await startImdbBulk(opts).catch((e) => { throw new HttpError(e.status || 500, e.message); });
+  res.locals.audit = { summary: `${job.total} título(s) · campos: ${opts.fields === 'all' ? 'todos' : 'só os vazios'} · posters: ${{ all: 'todos', missing: 'só os que faltam', none: 'não' }[opts.posters]}` };
+  res.status(202).json(job);
+}));
+r.get('/admin/media/refresh-imdb-all', (req, res) => res.json(imdbBulkStatus()));
+r.post('/admin/media/refresh-imdb-all/cancel', (req, res) => res.json(cancelImdbBulk()));
 
 r.get('/admin/media', asyncHandler(async (req, res) => {
   const { q, type, disk, sort, page, limit } = req.query;
@@ -318,9 +330,12 @@ r.post('/admin/media/:id/refresh-imdb', asyncHandler(async (req, res) => {
   const imdbid = req.body?.imdbid || m.imdbid;
   if (!imdbid) throw new HttpError(400, 'Sem imdbid');
   const t = await getTitle(imdbid);
-  const patch = { imdbid, imdbrating: t.imdbrating, year: t.year, plot: t.plot, genre: t.genre };
+  // só muda o que o IMDb devolveu (não apaga o que já existe)
+  const patch = { imdbid };
+  for (const k of ['imdbrating', 'year', 'plot', 'genre']) if (t[k] != null && t[k] !== '') patch[k] = t[k];
   if (t.poster && (req.body?.poster !== false)) patch.image = await imageUrlToDataUri(t.poster);
-  res.json(toPublic(await updateMedia(m.id, patch)));
+  const after = await updateMedia(m.id, patch);
+  res.json({ ...toPublic(after), plot: after.plot, genre: after.genre });
 }));
 
 
@@ -715,7 +730,8 @@ r.get('/admin/requests', asyncHandler(async (req, res) => {
       ORDER BY FIELD(rq.status, 'pending', 'approved', 'done', 'rejected'), rq.created_at DESC`,
     status ? [status] : []
   );
-  res.json(rows.map((x) => ({ ...x, in_library: Number(x.in_library) > 0 })));
+  const net = await networkAvailability(rows.map((x) => x.imdbid)).catch(() => ({}));
+  res.json(rows.map((x) => ({ ...x, in_library: Number(x.in_library) > 0, in_network: (net[x.imdbid] || []).map((n) => n.server) })));
 }));
 
 r.put('/admin/requests/:id', asyncHandler(async (req, res) => {
@@ -737,7 +753,7 @@ r.delete('/admin/requests/:id', asyncHandler(async (req, res) => {
 
 /* ---------------- Definições ---------------- */
 
-r.get('/admin/settings', (req, res) => res.json(publicSettings()));
+r.get('/admin/settings', (req, res) => res.json({ ...publicSettings(), _jackett_auto_key: !!jackettAutoKey() }));
 
 r.put('/admin/settings', asyncHandler(async (req, res) => {
   const body = { ...(req.body || {}) };
@@ -823,9 +839,18 @@ r.get('/admin/discover/search', asyncHandler(async (req, res) => {
   const ids = titles.map((t) => t.imdbid);
   const have = new Set();
   const reqs = {};
+  const localInfo = {};
+  let network = {};
   if (ids.length) {
-    const [rows] = await pool.query('SELECT DISTINCT imdbid FROM media WHERE imdbid IN (?)', [ids]);
-    rows.forEach((x) => have.add(x.imdbid));
+    const [rows] = await pool.query('SELECT imdbid, type, season, episode FROM media WHERE imdbid IN (?)', [ids]);
+    for (const x of rows) {
+      have.add(x.imdbid);
+      const li = (localInfo[x.imdbid] ||= { type: x.type, count: 0, seasons: {} });
+      li.count++;
+      if (x.type === 'series') (li.seasons[x.season ?? 0] ||= []).push(x.episode);
+    }
+    Object.values(localInfo).forEach((li) => Object.values(li.seasons).forEach((l) => l.sort((a, b) => a - b)));
+    network = await networkAvailability(ids).catch(() => ({}));
     const [rq] = await pool.query('SELECT id, imdbid, status FROM requests WHERE imdbid IN (?)', [ids]);
     rq.forEach((x) => { reqs[x.imdbid] = { id: x.id, status: x.status }; });
   }
@@ -839,6 +864,8 @@ r.get('/admin/discover/search', asyncHandler(async (req, res) => {
       ...(found.meta || {}),
       poster: t.poster || found.meta?.poster || null,
       inLibrary: have.has(t.imdbid),
+      library: localInfo[t.imdbid] || null,
+      network: network[t.imdbid] || [],
       request: reqs[t.imdbid] || null,
       torrents: found.torrents.map((x) => ({ ...x, inClient: !!(x.hash && hashes.has(x.hash)) })),
       errors: [...new Set(found.errors)],
@@ -1079,6 +1106,11 @@ r.get('/admin/mesh', asyncHandler(async (req, res) => {
     peers: await meshOverview(),
   });
 }));
+// biblioteca da rede (títulos dos servidores ligados) — só leitura
+r.get('/admin/mesh/library', asyncHandler(async (req, res) => {
+  res.json(await networkLibrary({ type: req.query.type, q: req.query.q, sort: req.query.sort }));
+}));
+
 r.post('/admin/mesh/tokens', asyncHandler(async (req, res) => {
   const b = req.body || {};
   const t = await createToken({ label: b.label, allowStream: b.allowStream !== false, by: req.user?.username });
@@ -1186,7 +1218,7 @@ r.post('/admin/diagnostics/network', asyncHandler(async (req, res) => {
   const add = (name, url) => { if (url) targets.push({ name, url }); };
   add('IMDb', (S.imdbSuggestUrl || '').replace('{search}', 'matrix'));
   add('API de filmes (YTS)', S.ytsApiUrl ? `${S.ytsApiUrl.split('?')[0].replace(/\/+$/, '')}${/list_movies/.test(S.ytsApiUrl) ? '' : '/v2/list_movies.json'}?limit=1` : null);
-  add('Torznab', S.torznabUrl ? `${S.torznabUrl.replace(/\/+$/, '').replace(/\/api$/, '')}/api?t=caps${S.torznabApiKey ? `&apikey=${encodeURIComponent(S.torznabApiKey)}` : ''}` : null);
+  add('Torznab', S.torznabUrl ? `${S.torznabUrl.replace(/\/+$/, '').replace(/\/api$/, '')}/api?t=caps${torznabKey() ? `&apikey=${encodeURIComponent(torznabKey())}` : ''}` : null);
   add('OpenSubtitles', (S.openSubsUrl || '').replace('{imdbid}', '133093').replace('{imdbid_tt}', 'tt0133093'));
   add('uTorrent', `${S.utorrent.ssl ? 'https' : 'http'}://${S.utorrent.host}:${S.utorrent.port}/gui/token.html`);
   if (S.omdbKey) add('OMDb', 'https://www.omdbapi.com/');

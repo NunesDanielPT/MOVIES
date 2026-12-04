@@ -9,7 +9,9 @@
  *                         Imagens, legendas e vídeo passam pela tua API (proxy), por isso o
  *                         token nunca chega ao browser dos teus utilizadores.
  *
- * Ids remotos no site: r.<id do servidor>.<id do título no servidor remoto>
+ * No site os títulos da rede aparecem misturados com os locais, sem indicação da origem:
+ *   id de um título remoto = <id do servidor (8 hex)><id do título no servidor (24 hex)> → 32 hex
+ *   chave de uma série remota = rs.<id do servidor>.<nome>  (só usada nos pedidos à API)
  * Só se partilha o catálogo local de cada servidor (não há reencaminhamento entre redes).
  */
 import crypto from 'node:crypto';
@@ -26,9 +28,18 @@ const http = axios.create({ timeout: 15000, headers: { 'User-Agent': 'Mozilla/5.
 instrumentAxios(http, 'mesh');
 
 const sha = (t) => crypto.createHash('sha256').update(String(t)).digest('hex');
-const REMOTE_RE = /^r\.([a-f0-9]{8})\.(.+)$/;
-export const isRemoteId = (id) => REMOTE_RE.test(String(id || ''));
-const remoteId = (peerId, id) => `r.${peerId}.${id}`;
+const REMOTE_MEDIA_RE = /^([a-f0-9]{8})([a-f0-9]{24})$/i;
+const REMOTE_SERIES_RE = /^rs\.([a-f0-9]{8})\.(.+)$/;
+export const isRemoteId = (id) => REMOTE_MEDIA_RE.test(String(id || '')) || REMOTE_SERIES_RE.test(String(id || ''));
+const remoteId = (peerId, id) => `${peerId}${String(id).toLowerCase()}`;
+const remoteSeriesKey = (peerId, name) => `rs.${peerId}.${name}`;
+const parseRemote = (rid) => {
+  const s = String(rid || '');
+  let m = s.match(REMOTE_MEDIA_RE);
+  if (m) return { peerId: m[1].toLowerCase(), id: m[2].toLowerCase() };
+  m = s.match(REMOTE_SERIES_RE);
+  return m ? { peerId: m[1], id: m[2] } : {};
+};
 
 /* ================= tokens (quem pode ver o meu catálogo) ================= */
 
@@ -217,7 +228,7 @@ async function peerCatalog(p) {
   if (c && Date.now() - c.at < CATALOG_TTL) return c;
   try {
     const { data } = await http.get(`${p.url}/mesh/catalog`, { headers: peerHeaders(p), timeout: 30000 });
-    const items = (data.items || []).map((m) => ({ ...m, peer_id: p.id, peer_name: p.name, rid: remoteId(p.id, m.id) }));
+    const items = (data.items || []).filter((m) => /^[a-f0-9]{24}$/i.test(String(m.id))).map((m) => ({ ...m, peer_id: p.id, peer_name: p.name, rid: remoteId(p.id, m.id) }));
     const entry = { at: Date.now(), items, error: null };
     cache.set(p.id, entry);
     pool.query("UPDATE mesh_peers SET status = 'ok', last_error = NULL, last_checked = NOW() WHERE id = ?", [p.id]).catch(() => {});
@@ -254,7 +265,7 @@ async function allRemote() {
 
 const movieCard = (m) => ({
   kind: 'movie', key: `m:${m.rid}`, id: m.rid, title: m.name, year: m.year, imdbrating: m.imdbrating, genre: m.genre, plot: m.plot,
-  hits: m.hits, image_id: m.has_image ? m.rid : null, added: m.creation_date, peer: m.peer_name,
+  hits: m.hits, image_id: m.has_image ? m.rid : null, added: m.creation_date, imdbid: m.imdbid || null,
 });
 
 function seriesCards(items) {
@@ -267,65 +278,91 @@ function seriesCards(items) {
   return [...by.values()].map((eps) => {
     eps.sort((a, b) => (a.season ?? 0) - (b.season ?? 0) || (a.episode ?? 0) - (b.episode ?? 0));
     const f = eps[0];
-    const skey = remoteId(f.peer_id, f.name);
+    const skey = remoteSeriesKey(f.peer_id, f.name);
     return {
       kind: 'series', key: `s:${skey}`, name: f.name, series_key: skey, title: f.name,
       year: Math.min(...eps.map((e) => e.year || 9999)) === 9999 ? null : Math.min(...eps.map((e) => e.year || 9999)),
       imdbrating: eps.find((e) => e.imdbrating)?.imdbrating || null, genre: eps.find((e) => e.genre)?.genre || null, plot: eps.find((e) => e.plot)?.plot || null,
       hits: eps.reduce((a, e) => a + (e.hits || 0), 0), seasons: new Set(eps.map((e) => e.season)).size, episodes: eps.length,
       image_id: eps.find((e) => e.has_image)?.rid || null, first_id: f.rid,
-      added: eps.reduce((a, e) => (new Date(e.creation_date) > new Date(a) ? e.creation_date : a), f.creation_date), peer: f.peer_name,
+      added: eps.reduce((a, e) => (new Date(e.creation_date) > new Date(a) ? e.creation_date : a), f.creation_date),
+      imdbid: eps.find((e) => e.imdbid)?.imdbid || null,
     };
   });
 }
 
-export async function remoteCards(type) {
+/**
+ * Cartões da rede para juntar aos locais, sem duplicados:
+ * ignora o que já existe localmente (mesmo IMDb ID, ou série com o mesmo nome)
+ * e, entre servidores, fica com o primeiro.
+ * local = { imdb: Set(imdbids locais), series: Set(nomes de séries locais em minúsculas) }
+ */
+export async function remoteMerged(local = { imdb: new Set(), series: new Set() }) {
   const items = await allRemote();
-  if (type === 'series') return seriesCards(items);
-  return items.filter((m) => m.type !== 'series').map(movieCard);
-}
-
-/** linhas da página inicial: uma por servidor ligado */
-export async function remoteRows() {
-  const peers = await activePeers();
-  const rows = [];
-  for (const p of peers) {
-    const c = await peerCatalog(p).catch(() => null);
-    if (!c?.items.length) continue;
-    const cards = [...c.items.filter((m) => m.type !== 'series').map(movieCard), ...seriesCards(c.items)]
-      .sort((a, b) => new Date(b.added) - new Date(a.added)).slice(0, 40);
-    rows.push({ key: `mesh:${p.id}`, title: `Na rede · ${p.name}`, items: cards, mesh: true });
+  const seenImdb = new Set(local.imdb);
+  const movies = [];
+  for (const c of items.filter((m) => m.type !== 'series').map(movieCard)) {
+    const k = c.imdbid || `${String(c.title).toLowerCase()}|${c.year || ''}`;
+    if (seenImdb.has(k)) continue;
+    seenImdb.add(k);
+    movies.push(c);
   }
-  return rows;
+  const seenSeries = new Set(local.series);
+  const series = [];
+  for (const c of seriesCards(items)) {
+    const k = String(c.name).toLowerCase();
+    if (seenSeries.has(k) || (c.imdbid && local.imdb.has(c.imdbid))) continue;
+    seenSeries.add(k);
+    series.push(c);
+  }
+  return { movies, series };
 }
 
-export async function remoteSearch(q) {
+export async function remoteSearch(q, local) {
   const needle = String(q || '').toLowerCase();
   if (!needle) return [];
-  const items = (await allRemote()).filter((m) => `${m.name} ${m.genre || ''}`.toLowerCase().includes(needle));
-  return [...seriesCards(items), ...items.filter((m) => m.type !== 'series').map(movieCard)].slice(0, 60);
+  const { movies, series } = await remoteMerged(local);
+  const hit = (c) => `${c.title} ${c.genre || ''}`.toLowerCase().includes(needle);
+  return [...series.filter(hit), ...movies.filter(hit)].slice(0, 60);
 }
 
 /* ---------- títulos remotos individuais ---------- */
 
 async function resolveRemote(rid) {
-  const [, peerId, id] = String(rid).match(REMOTE_RE) || [];
+  const { peerId, id } = parseRemote(rid);
   const p = peerId && (await getPeer(peerId));
-  if (!p || !p.enabled) throw new HttpError(404, 'Servidor da rede não encontrado ou desligado');
+  if (!p || !p.enabled) throw new HttpError(404, 'Não encontrado');
   return { p, id };
 }
 
 function liteOut(m) {
-  const { peer_id: _p, rid, ...rest } = m;
-  return { ...rest, id: rid, series_key: m.type === 'series' ? remoteId(m.peer_id, m.name) : undefined, peer: m.peer_name };
+  const { peer_id: _p, peer_name: _n, rid, ...rest } = m;
+  return { ...rest, id: rid, series_key: m.type === 'series' ? remoteSeriesKey(m.peer_id, m.name) : undefined };
 }
 
 export async function remoteLite(rid) {
   const { p, id } = await resolveRemote(rid);
   const c = await peerCatalog(p);
-  const m = c.items.find((x) => String(x.id) === id);
-  if (!m) throw new HttpError(404, c.error ? `${p.name}: ${c.error}` : 'Não encontrado no servidor da rede');
+  const m = c.items.find((x) => String(x.id).toLowerCase() === id);
+  if (!m) throw new HttpError(404, 'Não encontrado');
   return liteOut(m);
+}
+
+/** vários títulos remotos de uma vez (ignora os que já não existem) */
+export async function remoteLiteMany(rids) {
+  const out = {};
+  for (const rid of rids) {
+    try { out[rid] = await remoteLite(rid); } catch { /* servidor desligado ou título removido */ }
+  }
+  return out;
+}
+
+/** cartões das séries remotas pelas chaves rs.… (para "A minha lista") */
+export async function remoteSeriesCardsByKey(keys) {
+  if (!keys.length) return {};
+  const items = await allRemote();
+  const cards = seriesCards(items);
+  return Object.fromEntries(cards.filter((c) => keys.includes(c.series_key)).map((c) => [c.series_key, c]));
 }
 
 export async function remoteMediaInfo(rid) {
@@ -338,11 +375,11 @@ export async function remoteSeries(skey) {
   const c = await peerCatalog(p);
   const eps = c.items.filter((m) => m.type === 'series' && m.name === name)
     .sort((a, b) => (a.season ?? 0) - (b.season ?? 0) || (a.episode ?? 0) - (b.episode ?? 0));
-  if (!eps.length) throw new HttpError(404, 'Série não encontrada no servidor da rede');
+  if (!eps.length) throw new HttpError(404, 'Série não encontrada');
   const seasons = {};
   for (const e of eps) (seasons[e.season ?? 0] ||= []).push(liteOut(e));
   return {
-    name, series_key: skey, peer: p.name,
+    name, series_key: skey,
     plot: eps.find((e) => e.plot)?.plot || null, genre: eps.find((e) => e.genre)?.genre || null, imdbid: eps[0].imdbid, year: eps[0].year,
     imdbrating: eps.find((e) => e.imdbrating)?.imdbrating || null, cover_id: eps.find((e) => e.has_image)?.rid || null, episodes: eps.length,
     seasons: Object.entries(seasons).map(([season, episodes]) => ({ season: Number(season), episodes })),
@@ -363,11 +400,11 @@ async function proxy(rid, kind, req, res) {
     });
   } catch (e) {
     if (e.name === 'CanceledError') return;
-    throw new HttpError(502, `${p.name}: ${peerError(e, p)}`);
+    throw new HttpError(502, 'Não foi possível abrir este título agora');
   }
   if (r.status >= 400) {
     r.data.resume();
-    throw new HttpError(r.status === 401 ? 502 : r.status, r.status === 401 ? `${p.name} recusou o token` : `${p.name} respondeu ${r.status}`);
+    throw new HttpError(r.status === 401 || r.status >= 500 ? 502 : r.status, r.status === 404 ? 'Não encontrado' : 'Não foi possível abrir este título agora');
   }
   const pass = ['content-type', 'content-length', 'content-range', 'accept-ranges', 'cache-control', 'last-modified', 'etag'];
   const out = {};
@@ -380,6 +417,83 @@ async function proxy(rid, kind, req, res) {
 export const remoteImage = (rid, req, res) => proxy(rid, 'image', req, res);
 export const remoteSubtitle = (rid, req, res) => proxy(rid, 'subtitle', req, res);
 export const remoteStream = (rid, req, res) => proxy(rid, 'stream', req, res);
+
+/* ================= painel: biblioteca da rede e duplicados ================= */
+
+/** todos os títulos dos servidores ligados e ativos (independente de "mostrar no site") */
+async function networkItems() {
+  const [peers] = await pool.query('SELECT * FROM mesh_peers WHERE enabled = 1 ORDER BY created_at');
+  const lists = await Promise.all(peers.map((p) => peerCatalog(p).then((c) => c.items).catch(() => [])));
+  return lists.flat();
+}
+
+const ratingNum = (r) => parseFloat(String(r || '').split('/')[0]) || 0;
+const LIB_SORT = {
+  recent: (a, b) => new Date(b.added) - new Date(a.added),
+  name: (a, b) => String(a.name).localeCompare(String(b.name), 'pt'),
+  year: (a, b) => (b.year || 0) - (a.year || 0),
+  hits: (a, b) => (b.hits || 0) - (a.hits || 0),
+  rating: (a, b) => ratingNum(b.imdbrating) - ratingNum(a.imdbrating),
+};
+
+/** Biblioteca da rede para o painel (com o nome do servidor de cada título) */
+export async function networkLibrary({ type = 'movies', q = '', sort = 'recent' } = {}) {
+  const needle = String(q || '').toLowerCase().trim();
+  const items = await networkItems();
+  const match = (m) => !needle || `${m.name} ${m.imdbid || ''}`.toLowerCase().includes(needle);
+  if (type === 'series') {
+    const by = new Map();
+    for (const m of items.filter((x) => x.type === 'series' && match(x))) {
+      const k = `${m.peer_id}|${m.name}`;
+      if (!by.has(k)) by.set(k, []);
+      by.get(k).push(m);
+    }
+    return [...by.values()].map((eps) => {
+      eps.sort((a, b) => (a.season ?? 0) - (b.season ?? 0) || (a.episode ?? 0) - (b.episode ?? 0));
+      const f = eps[0];
+      const seasons = {};
+      eps.forEach((e) => { (seasons[e.season ?? 0] ||= []).push(e.episode); });
+      return {
+        remote: true, key: remoteSeriesKey(f.peer_id, f.name), name: f.name, imdbid: eps.find((e) => e.imdbid)?.imdbid || null,
+        year: f.year, imdbrating: eps.find((e) => e.imdbrating)?.imdbrating || null, plot: eps.find((e) => e.plot)?.plot || null,
+        genre: eps.find((e) => e.genre)?.genre || null, seasons: Object.keys(seasons).length, episodes: eps.length, season_list: seasons,
+        hits: eps.reduce((a, e) => a + (e.hits || 0), 0), cover_id: eps.find((e) => e.has_image)?.rid || null,
+        added: eps.reduce((a, e) => (new Date(e.creation_date) > new Date(a) ? e.creation_date : a), f.creation_date),
+        last_added: null, server: f.peer_name, server_id: f.peer_id,
+      };
+    }).map((x) => ({ ...x, last_added: x.added })).sort(LIB_SORT[sort] || LIB_SORT.recent);
+  }
+  return items.filter((m) => m.type !== 'series' && match(m)).map((m) => ({
+    remote: true, id: m.rid, name: m.name, year: m.year, imdbid: m.imdbid, imdbrating: m.imdbrating, genre: m.genre, plot: m.plot,
+    has_image: m.has_image, has_subtitle: m.has_subtitle, hits: m.hits, ext: m.ext, creation_date: m.creation_date, added: m.creation_date,
+    server: m.peer_name, server_id: m.peer_id,
+  })).sort(LIB_SORT[sort] || LIB_SORT.recent);
+}
+
+/**
+ * Onde já existe cada IMDb ID na rede.
+ * → { tt123: [{ server, type, count, seasons: { "1": [1,2,3] } }] }
+ */
+export async function networkAvailability(imdbids) {
+  const want = new Set((imdbids || []).filter(Boolean));
+  if (!want.size) return {};
+  const out = {};
+  const acc = new Map();
+  for (const m of await networkItems()) {
+    if (!m.imdbid || !want.has(m.imdbid)) continue;
+    const k = `${m.imdbid}|${m.peer_id}`;
+    if (!acc.has(k)) acc.set(k, { imdbid: m.imdbid, server: m.peer_name, type: m.type, count: 0, seasons: {} });
+    const a = acc.get(k);
+    a.count++;
+    if (m.type === 'series') (a.seasons[m.season ?? 0] ||= []).push(m.episode);
+  }
+  for (const a of acc.values()) {
+    Object.values(a.seasons).forEach((l) => l.sort((x, y) => x - y));
+    const { imdbid, ...rest } = a;
+    (out[imdbid] ||= []).push(rest);
+  }
+  return out;
+}
 
 /** estado para o painel */
 export async function meshOverview() {

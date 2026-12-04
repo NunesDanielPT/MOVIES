@@ -131,7 +131,7 @@ export default function Mesh() {
           </Field>
         </div>
         <Toggle checked={cfg.enabled} onChange={(v) => setCfg({ ...cfg, enabled: v })} title="Partilhar o meu catálogo" desc="Quem tiver um token teu vê os teus filmes e séries. Desligado, todos os tokens deixam de funcionar." />
-        <Toggle checked={cfg.showRemote} onChange={(v) => setCfg({ ...cfg, showRemote: v })} title="Mostrar no meu site os títulos da rede" desc="Uma fila por servidor na página inicial, e os títulos aparecem também em Filmes, Séries e na pesquisa." />
+        <Toggle checked={cfg.showRemote} onChange={(v) => setCfg({ ...cfg, showRemote: v })} title="Mostrar no meu site os títulos da rede" desc="Aparecem misturados com os teus, como se fossem teus — nas filas da página inicial, em Filmes, Séries, pesquisa, Continuar a ver e A minha lista. Se já tiveres o mesmo título, fica o teu." />
       </section>
 
       {/* ---------- tokens ---------- */}

@@ -107,10 +107,10 @@ services:
       # ─────────────────────────────────────────────────────────────
       - /media/earth:/media/earth          # ⚠️ disco "earth"
       - /media/jupiter:/media/jupiter      # ⚠️ disco "jupiter" (apaga se não tiveres)
-    # ⚠️ Só se a API tiver subdomínio próprio: expõe a porta para o teu reverse proxy
-    #    (ex.: api.dominio.pt → IP:4000). Se usares o mesmo domínio, deixa comentado.
-    # ports:
-    #   - "4000:4000"
+    # Porta da API exposta no servidor — o reverse proxy do subdomínio da API aponta para aqui
+    #    (ex.: api.dominio.pt → IP:4000). Se a 4000 estiver ocupada, muda só o 1.º número.
+    ports:
+      - "4000:4000"                        # ⚠️ API: http://IP:4000/api (muda o 1.º número se a porta estiver ocupada)
     # DNS público para o contentor conseguir resolver a API de filmes, o IMDb, etc.
     # (resolve o erro EAI_AGAIN; os nomes dos outros contentores continuam a funcionar)
     dns:

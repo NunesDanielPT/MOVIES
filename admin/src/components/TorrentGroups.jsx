@@ -19,16 +19,16 @@ export function groupTorrents(list = []) {
 
 const PER_GROUP = 5;
 
-export default function TorrentGroups({ torrents, onDownload, showCopy = true }) {
+export default function TorrentGroups({ torrents, onDownload, showCopy = true, existsFor }) {
   const groups = groupTorrents(torrents);
   return (
     <div className="tgroups">
-      {groups.map((g, i) => <Group key={g.source} g={g} first={i === 0} onDownload={onDownload} showCopy={showCopy} />)}
+      {groups.map((g, i) => <Group key={g.source} g={g} first={i === 0} onDownload={onDownload} showCopy={showCopy} existsFor={existsFor} />)}
     </div>
   );
 }
 
-function Group({ g, onDownload, showCopy }) {
+function Group({ g, onDownload, showCopy, existsFor }) {
   const toast = useToast();
   const [open, setOpen] = useState(true);
   const [all, setAll] = useState(false);
@@ -50,6 +50,7 @@ function Group({ g, onDownload, showCopy }) {
             <div key={(t.hash || t.title) + i} className="torrent-row">
               {t.quality ? <span className="q-badge">{t.quality}</span> : <span className="q-badge q-none">—</span>}
               <span className="grow ellipsis small" title={t.title}>{t.title}{t.codec ? ` · ${t.codec}` : ''}{t.kind ? ` · ${t.kind}` : ''}</span>
+              {existsFor?.(t) && <span className="tag tag-warn nowrap" title={existsFor(t)}>Já existe</span>}
               <span className="mono small muted nowrap">{t.sizeText}</span>
               <span className={`mono small nowrap ${t.seeds > 10 ? 'ok' : t.seeds > 0 ? '' : 'err'}`} title="seeds"><Users size={12} />{t.seeds >= 0 ? t.seeds : '?'}</span>
               {showCopy && t.magnet && <button className="icon-btn" onClick={() => copy(t)} title="Copiar magnet"><Copy size={14} /></button>}

@@ -37,7 +37,6 @@ export function Card({ card, rank, progress, onRemove }) {
       <div className="card-inner" onClick={() => openDetail(card)}>
         <Art id={card.image_id} title={card.title} />
         {card.kind === 'series' && <span className="card-flag">SÉRIE</span>}
-        {card.peer && <span className="card-peer" title={`Na rede: ${card.peer}`}>{card.peer}</span>}
         {pct != null && <div className="card-progress"><div style={{ width: `${Math.min(100, pct)}%` }} /></div>}
         <div className="card-hover">
           <div className="card-actions">

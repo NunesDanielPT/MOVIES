@@ -6,6 +6,7 @@ import { asyncHandler, HttpError, newId } from '../lib/util.js';
 import { LITE_FIELDS, getSeries, listSeries } from '../lib/media.js';
 import { searchTitles } from '../lib/imdb.js';
 import { movieCard, seriesCard } from './public.js';
+import { isRemoteId, remoteLiteMany, remoteSeriesCardsByKey } from '../lib/mesh.js';
 
 const r = Router();
 r.use('/me', requireUser);
@@ -47,10 +48,26 @@ r.get('/me/continue', asyncHandler(async (req, res) => {
       ORDER BY w.updated_at DESC LIMIT 60`,
     [req.user.sub]
   );
+  // títulos da rede (APIMesh) — aparecem como os outros
+  const [remoteProg] = await pool.query(
+    `SELECT media_id, position, duration, updated_at FROM watch_progress
+      WHERE user_id = ? AND position > 20 AND (duration = 0 OR position < duration * 0.93) AND CHAR_LENGTH(media_id) <> 24
+      ORDER BY updated_at DESC LIMIT 40`,
+    [req.user.sub]
+  );
+  const remoteIds = remoteProg.map((x) => x.media_id).filter(isRemoteId);
+  if (remoteIds.length) {
+    const found = await remoteLiteMany(remoteIds).catch(() => ({}));
+    for (const x of remoteProg) {
+      const m = found[x.media_id];
+      if (m) rows.push({ ...m, has_image: m.has_image, position: x.position, duration: x.duration, updated_at: x.updated_at });
+    }
+    rows.sort((a, b) => new Date(b.updated_at) - new Date(a.updated_at));
+  }
   const seen = new Set();
   const out = [];
   for (const m of rows) {
-    const key = m.type === 'series' ? `s:${m.name}` : `m:${m.id}`;
+    const key = m.type === 'series' ? `s:${m.series_key || m.name}` : `m:${m.id}`;
     if (seen.has(key)) continue;
     seen.add(key);
     out.push({
@@ -58,6 +75,7 @@ r.get('/me/continue', asyncHandler(async (req, res) => {
       kind: m.type === 'series' ? 'episode' : 'movie',
       key,
       name: m.name,
+      series_key: m.series_key,
       season: m.season,
       episode: m.episode,
       position: m.position,
@@ -85,6 +103,17 @@ r.get('/me/list', asyncHandler(async (req, res) => {
   }
   if (seriesNames.size) {
     (await listSeries({ limit: 1000 })).filter((s) => seriesNames.has(s.name)).forEach((s) => { byKey[`s:${s.name}`] = seriesCard(s); });
+  }
+  // títulos da rede (APIMesh)
+  const remoteMovieIds = movieIds.filter((id) => isRemoteId(id) && !byKey[`m:${id}`]);
+  if (remoteMovieIds.length) {
+    const found = await remoteLiteMany(remoteMovieIds).catch(() => ({}));
+    for (const [id, m] of Object.entries(found)) byKey[`m:${id}`] = movieCard({ ...m, has_image: m.has_image });
+  }
+  const remoteSeriesKeys = [...seriesNames].filter((k) => isRemoteId(k));
+  if (remoteSeriesKeys.length) {
+    const cards = await remoteSeriesCardsByKey(remoteSeriesKeys).catch(() => ({}));
+    for (const [k, c] of Object.entries(cards)) { const { imdbid: _i, ...card } = c; byKey[`s:${k}`] = card; }
   }
   res.json(keys.map((k) => byKey[k.item_key]).filter(Boolean));
 }));

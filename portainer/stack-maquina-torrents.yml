@@ -1,0 +1,42 @@
+# MOVIESFLIX — MÁQUINA C: uTorrent + Jackett (a API noutra máquina liga-se por IP:8081 e IP:9117)
+# Portainer → Stacks → Add stack → cola isto. ⚠️ = muda.
+# A pasta dos downloads (/srv/moviesflix/downloads) tem de ser partilhada por NFS/SMB
+# e montada na máquina da API (TORRENT_DIR no env da API; TORRENT_DIR_CLIENT=/data).
+services:
+  movies-utorrent:
+    image: ekho/utorrent:latest
+    platform: linux/amd64
+    container_name: movies-utorrent
+    restart: unless-stopped
+    environment:
+      TZ: Europe/Lisbon
+      UID: 1000                                     # ⚠️ o teu utilizador (comando "id")
+      GID: 1000
+      admin_name: "admin"                           # ⚠️ = UTORRENT_USER no env da API
+      admin_password: "MUDA-password-utorrent"      # ⚠️ = UTORRENT_PASS no env da API
+      dir_autoload_delete: "true"
+    volumes:
+      - /srv/moviesflix/downloads:/data             # ⚠️ downloads nesta máquina (o uTorrent grava em /data)
+      - /srv/moviesflix/utorrent:/utorrent/settings
+    ports:
+      - "8081:8080"                                 # WebUI http://IP-C:8081/gui  (= UTORRENT_PORT=8081)
+      - "6881:6881"                                 # ⚠️ abre no router (TCP e UDP)
+      - "6881:6881/udp"
+
+  movies-jackett:
+    image: lscr.io/linuxserver/jackett:latest
+    container_name: movies-jackett
+    restart: unless-stopped
+    environment:
+      TZ: Europe/Lisbon
+      PUID: 1000                                    # ⚠️
+      PGID: 1000
+      AUTO_UPDATE: "true"
+    volumes:
+      - /srv/moviesflix/jackett:/config             # ⚠️
+      - /srv/moviesflix/downloads/blackhole:/downloads
+    ports:
+      - "9117:9117"                                 # http://IP-C:9117 → copia a "API Key" para TORZNAB_API_KEY
+    dns:
+      - 1.1.1.1
+      - 8.8.8.8

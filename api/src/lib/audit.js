@@ -16,6 +16,8 @@ const ACTIONS = {
   'PUT /admin/mesh/peers/:id': ['mesh.peer_update', 'Alterou um servidor do APIMesh', 'mesh'],
   'DELETE /admin/mesh/peers/:id': ['mesh.peer_delete', 'Removeu um servidor do APIMesh', 'mesh'],
   'POST /admin/mesh/peers/:id/check': ['mesh.peer_check', 'Verificou um servidor do APIMesh', 'mesh'],
+  'POST /admin/media/refresh-imdb-all': ['media.refresh_imdb_all', 'Atualizou todos do IMDb', 'media'],
+  'POST /admin/media/refresh-imdb-all/cancel': ['media.refresh_imdb_all_cancel', 'Cancelou a atualização do IMDb', 'media'],
   'POST /admin/uploads': ['media.upload', 'Começou a enviar um vídeo', 'media'],
   'POST /admin/uploads/:id/complete': ['media.upload_done', 'Terminou o envio de um vídeo', 'media'],
   'DELETE /admin/uploads/:id': ['media.upload_cancel', 'Cancelou o envio de um vídeo', 'media'],

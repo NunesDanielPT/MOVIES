@@ -1,3 +1,4 @@
+import fs from 'node:fs';
 /**
  * Fontes de torrents configuráveis no painel (Definições → Fontes):
  *  - Filmes: qualquer API compatível com o formato YTS (…/v2/list_movies.json)
@@ -83,6 +84,7 @@ export async function ytsSearch(o = {}) {
       genres: m.genres || [],
       plot: m.summary || m.description_full || m.synopsis || null,
       poster: m.large_cover_image || m.medium_cover_image || null,
+      trailer: m.yt_trailer_code || null,
       language: m.language || null,
       torrents: (m.torrents || []).map((t) => ({
         hash: t.hash,
@@ -103,6 +105,28 @@ export async function ytsSearch(o = {}) {
 /* ---------------- Torznab (séries e pesquisa geral) ---------------- */
 
 export const torznabConfigured = () => !!(S.torznabUrl || '').trim();
+
+/**
+ * Chave da API do Torznab: a das Definições, ou — se estiver vazia — a do Jackett lida
+ * diretamente do ficheiro de configuração dele (stack completo: JACKETT_CONFIG aponta para a
+ * pasta /config do contentor do Jackett, montada só de leitura). Assim não é preciso copiar a chave.
+ */
+let jackettKeyCache = { at: 0, key: null };
+export function jackettAutoKey() {
+  const dir = process.env.JACKETT_CONFIG;
+  if (!dir) return null;
+  if (Date.now() - jackettKeyCache.at < 60000) return jackettKeyCache.key;
+  let key = null;
+  for (const f of [`${dir}/Jackett/ServerConfig.json`, `${dir}/ServerConfig.json`]) {
+    try {
+      const j = JSON.parse(fs.readFileSync(f, 'utf8').replace(/^\uFEFF/, ''));
+      if (j.APIKey) { key = j.APIKey; break; }
+    } catch { /* ainda não existe */ }
+  }
+  jackettKeyCache = { at: Date.now(), key };
+  return key;
+}
+export const torznabKey = () => (S.torznabApiKey || '').trim() || jackettAutoKey() || '';
 
 function torznabEndpoint() {
   const raw = (S.torznabUrl || '').trim().replace(/\/+$/, '');
@@ -185,7 +209,7 @@ export async function torznabSearch(o) {
   let lastError = null;
   for (const at of attempts) {
     try {
-      const { data } = await axios.get(url, { params: { apikey: S.torznabApiKey || undefined, cat, limit: 100, ...at }, timeout: 30000, headers: UA, responseType: 'text' });
+      const { data } = await axios.get(url, { params: { apikey: torznabKey() || undefined, cat, limit: 100, ...at }, timeout: 30000, headers: UA, responseType: 'text' });
       const items = parseTorznab(data);
       if (items.length) return items.sort((x, y) => y.seeders - x.seeders);
       lastError = null;

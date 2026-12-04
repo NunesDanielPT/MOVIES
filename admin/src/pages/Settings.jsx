@@ -48,7 +48,7 @@ export default function Settings() {
   async function save() {
     setSaving(true);
     try {
-      const { disks: _d, default_disk: _dd, ...body } = s;
+      const { disks: _d, default_disk: _dd, _jackett_auto_key: _jk, ...body } = s;
       await api('/admin/settings', { method: 'PUT', body });
       toast('Definições guardadas');
       refreshSite();
@@ -160,8 +160,8 @@ export default function Settings() {
             <Field label="Indexador Torznab (Jackett / Prowlarr)" hint="Ex.: http://jackett:9117/api/v2.0/indexers/all/results/torznab — usado em Procurar → Séries.">
               <input className="input mono" {...bind('torznab_url')} placeholder="http://…/torznab" />
             </Field>
-            <Field label="Chave da API Torznab">
-              <input className="input" type="password" {...bind('torznab_api_key')} autoComplete="off" />
+            <Field label="Chave da API Torznab" hint={s._jackett_auto_key ? 'Vazio = lida automaticamente do Jackett do stack ✓' : null}>
+              <input className="input" type="password" {...bind('torznab_api_key')} autoComplete="off" placeholder={s._jackett_auto_key ? 'automática (Jackett)' : ''} />
             </Field>
             <Field label="Trackers adicionados aos magnets" span={2} hint="Um por linha. Usados nos magnets gerados a partir de hashes.">
               <textarea className="input mono" rows={4} {...bind('magnet_trackers')} />
