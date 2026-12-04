@@ -111,6 +111,10 @@ button, input, select { font: inherit; color: inherit; }
 .row-wrap { position: relative; }
 .row-track { display: flex; gap: 8px; overflow-x: auto; overflow-y: visible; scroll-snap-type: x proximity; scroll-padding: 0 var(--pad); padding: 26px var(--pad) 34px; margin: -26px 0 -34px; scrollbar-width: none; }
 .row-track::-webkit-scrollbar { display: none; }
+@media (hover: hover) and (pointer: fine) { .row-track { cursor: grab; } }
+.row-track.dragging { cursor: grabbing; scroll-snap-type: none; user-select: none; }
+.row-track.dragging .card { pointer-events: none; }
+.row-track .art { -webkit-user-drag: none; user-select: none; }
 .row-arrow { position: absolute; top: 0; bottom: 0; z-index: 10; width: var(--pad); min-width: 40px; border: 0; background: rgba(20, 20, 20, 0.55); color: #fff; cursor: pointer; opacity: 0; transition: opacity 0.2s, background 0.2s; display: grid; place-items: center; }
 .row-arrow.left { left: 0; }
 .row-arrow.right { right: 0; }

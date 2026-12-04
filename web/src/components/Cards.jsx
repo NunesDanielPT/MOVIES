@@ -11,7 +11,7 @@ export function Art({ id, title, className = '' }) {
   if (!src || err) {
     return <div className={`art art-fallback ${className}`}><span>{title}</span></div>;
   }
-  return <img className={`art ${className}`} src={src} alt={title} loading="lazy" onError={() => setErr(true)} />;
+  return <img className={`art ${className}`} src={src} alt={title} loading="lazy" draggable={false} onError={() => setErr(true)} />;
 }
 
 /** abre o player certo para um cartão (filme → filme; série → 1.º episódio / episódio em curso) */
@@ -62,6 +62,81 @@ export function Card({ card, rank, progress, onRemove }) {
   );
 }
 
+/**
+ * Arrastar com o rato para deslizar a fila (como no telemóvel), com inércia.
+ * O toque já é nativo; aqui só tratamos rato/caneta. Um arrasto não abre a capa.
+ */
+function useDragScroll(ref, active) {
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    let down = false, dragging = false, startX = 0, startLeft = 0;
+    let lastX = 0, lastT = 0, vel = 0, raf = 0, suppressClick = false;
+
+    const stopMomentum = () => { cancelAnimationFrame(raf); raf = 0; el.classList.remove('dragging'); };
+    const onDown = (e) => {
+      if (e.pointerType === 'touch' || e.button !== 0) return;
+      stopMomentum();
+      down = true; dragging = false;
+      startX = lastX = e.clientX; startLeft = el.scrollLeft;
+      lastT = performance.now(); vel = 0;
+    };
+    const onMove = (e) => {
+      if (!down) return;
+      const dx = e.clientX - startX;
+      if (!dragging) {
+        if (Math.abs(dx) < 6) return;
+        dragging = true;
+        el.classList.add('dragging');
+        try { el.setPointerCapture(e.pointerId); } catch { /* ignore */ }
+      }
+      e.preventDefault();
+      el.scrollLeft = startLeft - dx;
+      const now = performance.now();
+      const dt = Math.max(1, now - lastT);
+      vel = 0.8 * ((lastX - e.clientX) / dt) + 0.2 * vel; // px/ms
+      lastX = e.clientX; lastT = now;
+    };
+    const onUp = (e) => {
+      if (!down) return;
+      down = false;
+      if (!dragging) return;
+      suppressClick = true;
+      setTimeout(() => { suppressClick = false; }, 0);
+      try { el.releasePointerCapture(e.pointerId); } catch { /* ignore */ }
+      if (performance.now() - lastT > 80) vel = 0;
+      const glide = () => {
+        if (Math.abs(vel) < 0.02) { el.classList.remove('dragging'); raf = 0; return; }
+        el.scrollLeft += vel * 16;
+        vel *= 0.94;
+        raf = requestAnimationFrame(glide);
+      };
+      raf = requestAnimationFrame(glide);
+    };
+    const onClick = (e) => {
+      if (suppressClick) { e.preventDefault(); e.stopPropagation(); suppressClick = false; }
+    };
+    const onWheel = () => stopMomentum();
+
+    el.addEventListener('pointerdown', onDown);
+    window.addEventListener('pointermove', onMove, { passive: false });
+    window.addEventListener('pointerup', onUp);
+    window.addEventListener('pointercancel', onUp);
+    el.addEventListener('click', onClick, true);
+    el.addEventListener('wheel', onWheel, { passive: true });
+    el.addEventListener('dragstart', (e) => e.preventDefault());
+    return () => {
+      stopMomentum();
+      el.removeEventListener('pointerdown', onDown);
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+      window.removeEventListener('pointercancel', onUp);
+      el.removeEventListener('click', onClick, true);
+      el.removeEventListener('wheel', onWheel);
+    };
+  }, [ref, active]);
+}
+
 export function Row({ title, items, ranked, link, onRemove }) {
   const ref = useRef();
   const [edges, setEdges] = useState({ left: false, right: true });
@@ -72,6 +147,7 @@ export function Row({ title, items, ranked, link, onRemove }) {
     setEdges({ left: el.scrollLeft > 10, right: el.scrollLeft + el.clientWidth < el.scrollWidth - 10 });
   };
   useEffect(update, [items]);
+  useDragScroll(ref, items?.length > 0);
 
   const scroll = (dir) => {
     const el = ref.current;
