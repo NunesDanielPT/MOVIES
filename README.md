@@ -367,6 +367,15 @@ Depois: **Update the stack** → Admin → Definições → Conversão → **Det
 
 Antes de um filme ou episódio, o site mostra uma animação com o logotipo (≈4 s, com som sintetizado no browser). Em **Admin → Definições → Site**: ligar/desligar, com ou sem som, e quando mostrar (sempre / uma vez por sessão / uma vez por título). Não se repete entre episódios seguidos, salta-se com o botão, Esc ou Espaço, e há um botão **Pré-visualizar no site**.
 
+## 📱 Apps Android (telemóvel e TV)
+
+Em [`android/`](android/) há duas apps nativas que usam a mesma API:
+
+- **Telemóvel** — interface de streaming moderna: destaque, linhas, Top 10, pré-visualização, episódios, player com duplo toque ±10 s. APK na release **`mobile-latest`**.
+- **Android TV** — navegação com o comando. APK na release **`tv-latest`**.
+
+Ambas retomam onde ficaste (o progresso é partilhado com o site). Instruções no [README das apps](android/README.md).
+
 ## ⚙️ Configurações comuns
 
 ### Mais discos

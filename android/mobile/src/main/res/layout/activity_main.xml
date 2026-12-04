@@ -1,0 +1,213 @@
+<?xml version="1.0" encoding="utf-8"?>
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@color/bg">
+
+    <!-- fundo com a cor do cartaz em destaque, que se desvanece até ao preto -->
+    <View
+        android:id="@+id/topTint"
+        android:layout_width="match_parent"
+        android:layout_height="900dp" />
+
+    <androidx.recyclerview.widget.RecyclerView
+        android:id="@+id/homeList"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:clipToPadding="false"
+        android:paddingTop="132dp"
+        android:paddingBottom="100dp" />
+
+    <androidx.recyclerview.widget.RecyclerView
+        android:id="@+id/newsList"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:clipToPadding="false"
+        android:paddingTop="76dp"
+        android:paddingBottom="100dp"
+        android:visibility="gone" />
+
+    <androidx.core.widget.NestedScrollView
+        android:id="@+id/myPage"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:clipToPadding="false"
+        android:paddingTop="76dp"
+        android:paddingBottom="100dp"
+        android:visibility="gone">
+
+        <include layout="@layout/page_my" />
+    </androidx.core.widget.NestedScrollView>
+
+    <ProgressBar
+        android:id="@+id/loading"
+        android:layout_width="44dp"
+        android:layout_height="44dp"
+        android:layout_gravity="center"
+        android:indeterminateTint="@color/red"
+        android:visibility="gone" />
+
+    <TextView
+        android:id="@+id/status"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="center"
+        android:gravity="center"
+        android:padding="32dp"
+        android:textColor="@color/muted"
+        android:textSize="15sp"
+        android:visibility="gone" />
+
+    <!-- barra de cima -->
+    <LinearLayout
+        android:id="@+id/topBar"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:paddingBottom="10dp">
+
+        <!-- início: logotipo + título + pesquisa -->
+        <LinearLayout
+            android:id="@+id/barHome"
+            android:layout_width="match_parent"
+            android:layout_height="64dp"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:paddingStart="14dp"
+            android:paddingEnd="10dp">
+
+            <TextView
+                android:id="@+id/logoM"
+                style="@style/MLogo"
+                android:text="M"
+                android:textSize="44sp" />
+
+            <TextView
+                android:id="@+id/pageTitle"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="10dp"
+                android:layout_weight="1"
+                android:ellipsize="end"
+                android:maxLines="1"
+                android:text="Início"
+                android:textColor="@color/text"
+                android:textSize="28sp"
+                android:textStyle="bold" />
+
+            <ImageView
+                android:id="@+id/btnSearch"
+                android:layout_width="46dp"
+                android:layout_height="46dp"
+                android:background="?attr/selectableItemBackgroundBorderless"
+                android:contentDescription="Pesquisar"
+                android:padding="10dp"
+                android:src="@drawable/ic_search" />
+        </LinearLayout>
+
+        <!-- página Séries / Filmes: voltar + título ao centro -->
+        <FrameLayout
+            android:id="@+id/barPage"
+            android:layout_width="match_parent"
+            android:layout_height="64dp"
+            android:paddingStart="14dp"
+            android:paddingEnd="14dp"
+            android:visibility="gone">
+
+            <ImageView
+                android:id="@+id/btnBack"
+                android:layout_width="44dp"
+                android:layout_height="44dp"
+                android:layout_gravity="start|center_vertical"
+                android:background="@drawable/glass_circle"
+                android:contentDescription="Voltar"
+                android:padding="11dp"
+                android:src="@drawable/ic_back" />
+
+            <TextView
+                android:id="@+id/pageTitleCenter"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_gravity="center"
+                android:textColor="@color/text"
+                android:textSize="22sp"
+                android:textStyle="bold" />
+
+            <ImageView
+                android:id="@+id/btnSearch2"
+                android:layout_width="44dp"
+                android:layout_height="44dp"
+                android:layout_gravity="end|center_vertical"
+                android:background="@drawable/glass_circle"
+                android:contentDescription="Pesquisar"
+                android:padding="11dp"
+                android:src="@drawable/ic_search" />
+        </FrameLayout>
+
+        <HorizontalScrollView
+            android:id="@+id/chipsBar"
+            android:layout_width="match_parent"
+            android:layout_height="52dp"
+            android:clipToPadding="false"
+            android:scrollbars="none">
+
+            <LinearLayout
+                android:layout_width="wrap_content"
+                android:layout_height="match_parent"
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:paddingStart="14dp"
+                android:paddingEnd="14dp">
+
+                <TextView android:id="@+id/chipSeries" style="@style/GlassChip" android:text="Séries" />
+                <TextView android:id="@+id/chipMovies" style="@style/GlassChip" android:text="Filmes" />
+                <TextView android:id="@+id/chipCats" style="@style/GlassChip" android:drawableEnd="@drawable/ic_drop" android:paddingEnd="12dp" android:text="Categorias" />
+                <TextView android:id="@+id/chipList" style="@style/GlassChip" android:text="A minha lista" />
+            </LinearLayout>
+        </HorizontalScrollView>
+    </LinearLayout>
+
+    <!-- barra de navegação flutuante -->
+    <LinearLayout
+        android:id="@+id/bottomNav"
+        android:layout_width="match_parent"
+        android:layout_height="68dp"
+        android:layout_gravity="bottom"
+        android:layout_marginStart="14dp"
+        android:layout_marginEnd="14dp"
+        android:layout_marginBottom="12dp"
+        android:background="@drawable/nav_glass"
+        android:elevation="12dp"
+        android:orientation="horizontal"
+        android:padding="5dp">
+
+        <LinearLayout android:id="@+id/navHome" style="@style/NavItem">
+            <ImageView android:layout_width="26dp" android:layout_height="26dp" android:duplicateParentState="true" android:src="@drawable/ic_home_outline" app:tint="@color/nav_tint" />
+            <TextView style="@style/NavLabel" android:text="Início" />
+        </LinearLayout>
+
+        <LinearLayout android:id="@+id/navNews" style="@style/NavItem">
+            <ImageView android:layout_width="26dp" android:layout_height="26dp" android:duplicateParentState="true" android:src="@drawable/ic_news" app:tint="@color/nav_tint" />
+            <TextView style="@style/NavLabel" android:text="Novidades" />
+        </LinearLayout>
+
+        <LinearLayout android:id="@+id/navSearch" style="@style/NavItem">
+            <ImageView android:layout_width="26dp" android:layout_height="26dp" android:duplicateParentState="true" android:src="@drawable/ic_search" app:tint="@color/nav_tint" />
+            <TextView style="@style/NavLabel" android:text="Pesquisar" />
+        </LinearLayout>
+
+        <LinearLayout android:id="@+id/navMy" style="@style/NavItem" android:layout_weight="1.3">
+            <TextView
+                android:id="@+id/navAvatar"
+                android:layout_width="26dp"
+                android:layout_height="26dp"
+                android:background="@drawable/avatar_bg"
+                android:gravity="center"
+                android:textColor="@color/text"
+                android:textSize="13sp"
+                android:textStyle="bold" />
+            <TextView android:id="@+id/navMyLabel" style="@style/NavLabel" android:layout_width="match_parent" android:gravity="center_horizontal" android:text="Convidado" />
+        </LinearLayout>
+    </LinearLayout>
+</FrameLayout>

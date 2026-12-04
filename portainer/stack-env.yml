@@ -9,6 +9,8 @@ services:
     container_name: movies-api
     restart: unless-stopped
     environment:
+      # cache (Redis do stack; apaga a linha para usar só a memória da API)
+      REDIS_URL: ${REDIS_URL:-redis://movies-redis:6379}
       PORT: 4000
       TZ: ${TZ:-Europe/Lisbon}
       CORS_ORIGINS: ${CORS_ORIGINS:-*}
@@ -82,6 +84,16 @@ services:
     #           count: all
     #           capabilities: [gpu, video, compute, utility]
     # ─────────────────────────────────────────────────────────────
+    networks: [movies]
+
+  # ───────────────────────────── Redis (cache) ─────────────────────────────
+  # Cache da API: catálogo (30 min), pesquisas no IMDb/torrents do painel (5 min), top 10 (1 dia).
+  # Opcional — sem ele a API usa a memória. Não precisa de portas abertas nem de pasta.
+  movies-redis:
+    image: redis:7-alpine
+    container_name: movies-redis
+    restart: unless-stopped
+    command: ["redis-server", "--save", "", "--appendonly", "no", "--maxmemory", "256mb", "--maxmemory-policy", "allkeys-lru"]
     networks: [movies]
 
   movies-web:

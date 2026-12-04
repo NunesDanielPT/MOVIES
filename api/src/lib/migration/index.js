@@ -18,6 +18,7 @@ import { S } from '../../settings.js';
 import { resolveMediaFile, HttpError } from '../util.js';
 import { toVttDataUri } from '../subtitles.js';
 import { withSource, openSource, describeTable, getPath, preview as previewValue } from './sources.js';
+import { invalidateCatalog } from '../cache.js';
 
 export { DRIVERS } from './sources.js';
 
@@ -453,7 +454,7 @@ export async function startMigration(job) {
     if (run.state === 'running') run.state = 'done';
   })()
     .catch((e) => { run.state = 'error'; run.errors.unshift(e.message); })
-    .finally(() => { run.finishedAt = new Date().toISOString(); state.running = false; src.close(); });
+    .finally(() => { run.finishedAt = new Date().toISOString(); state.running = false; src.close(); invalidateCatalog(); });
 
   return migrationStatus();
 }

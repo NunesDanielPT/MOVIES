@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- confia nos certificados do sistema + nas raízes atuais incluídas na app (TVs/telemóveis antigos) -->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="true">
+        <trust-anchors>
+            <certificates src="system" />
+            <certificates src="user" />
+            <certificates src="@raw/moviesflix_cas" />
+        </trust-anchors>
+    </base-config>
+</network-security-config>

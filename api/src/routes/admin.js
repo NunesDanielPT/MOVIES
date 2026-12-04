@@ -12,7 +12,7 @@ import { asyncHandler, HttpError, mapTorrentPath, parseReleaseName, parseEpisode
 import { listMedia, getMedia, createMedia, updateMedia, deleteMedia, toPublic, listSeries, getSeries } from '../lib/media.js';
 import { toVttDataUri } from '../lib/subtitles.js';
 import { imageUrlToDataUri } from '../lib/omdb.js';
-import { searchTitles, getTitle, imdbSuggest } from '../lib/imdb.js';
+import { searchTitles, getTitle, imdbSuggest, imdbTrending } from '../lib/imdb.js';
 import { ytsSearch, torznabSearch, torrentsForTitle, mapLimit, ytsConfigured, torznabConfigured, torznabKey, jackettAutoKey } from '../lib/providers.js';
 import { diskReport, listMounts, torrentDirReport } from '../lib/disks.js';
 import { searchSubtitles, fetchSubtitle, bestSubtitle } from '../lib/opensubs.js';
@@ -30,12 +30,19 @@ import express from 'express';
 import { ut, testUTorrent } from '../lib/client.js';
 import { listUsers, createUser, updateUser, deleteUser, publicUser } from '../lib/users.js';
 import { newId } from '../lib/util.js';
+import { cached, cacheGet, cacheSet, invalidateCatalog } from '../lib/cache.js';
 
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 20 * 1024 * 1024 } });
 
 const r = Router();
 
 r.use('/admin', requireAdmin, auditMiddleware);
+
+// qualquer alteração feita no painel (guardar, apagar, importar…) limpa a cache do catálogo (30 min)
+r.use('/admin', (req, res, next) => {
+  if (req.method !== 'GET') res.on('finish', () => { if (res.statusCode < 400) invalidateCatalog(); });
+  next();
+});
 
 /* ---------------- Sistema ---------------- */
 
@@ -825,18 +832,17 @@ r.get('/admin/discover/torznab', asyncHandler(async (req, res) => {
 
 
 /**
- * Pesquisa unificada: 1) IMDb  2) para cada título, torrents nas fontes certas
- * GET /admin/discover/search?q=&type=all|movies|series&season=&episode=
+ * Procurar (painel): 1) pesquisa só no IMDb  2) torrents de um título a pedido (botão em cada resultado)
+ *   GET /admin/discover/search?q=&type=all|movies|series            → títulos do IMDb (cache 5 min)
+ *   GET /admin/discover/torrents?imdbid=&title=&year=&type=&season=&episode=[&fresh=1] → torrents (cache 5 min)
+ *   GET /admin/discover/trending?type=movies|series                 → top 10 do IMDb (cache 1 dia)
  */
-r.get('/admin/discover/search', asyncHandler(async (req, res) => {
-  const q = String(req.query.q || '').trim();
-  if (!q) throw new HttpError(400, 'Escreve o que procurar');
-  const type = ['movies', 'series'].includes(req.query.type) ? req.query.type : undefined;
-  const season = req.query.season ? Number(req.query.season) : undefined;
-  const episode = req.query.episode ? Number(req.query.episode) : undefined;
+const DISCOVER_TTL = 5 * 60;
+const TRENDING_TTL = 24 * 3600;
 
-  const titles = (await searchTitles(q, { type })).filter((t) => t.type === 'movies' || t.type === 'series').slice(0, 8);
-  const ids = titles.map((t) => t.imdbid);
+/** o que já existe na biblioteca, na rede e nos pedidos para estes títulos */
+async function annotateTitles(titles) {
+  const ids = titles.map((t) => t.imdbid).filter(Boolean);
   const have = new Set();
   const reqs = {};
   const localInfo = {};
@@ -854,25 +860,68 @@ r.get('/admin/discover/search', asyncHandler(async (req, res) => {
     const [rq] = await pool.query('SELECT id, imdbid, status FROM requests WHERE imdbid IN (?)', [ids]);
     rq.forEach((x) => { reqs[x.imdbid] = { id: x.id, status: x.status }; });
   }
+  return titles.map((t) => ({
+    ...t,
+    inLibrary: have.has(t.imdbid),
+    library: localInfo[t.imdbid] || null,
+    network: network[t.imdbid] || [],
+    request: reqs[t.imdbid] || null,
+  }));
+}
+
+r.get('/admin/discover/search', asyncHandler(async (req, res) => {
+  const q = String(req.query.q || '').trim();
+  if (!q) throw new HttpError(400, 'Escreve o que procurar');
+  const type = ['movies', 'series'].includes(req.query.type) ? req.query.type : undefined;
+  const titles = await cached(`discover:imdb:${type || 'all'}:${q.toLowerCase()}`, DISCOVER_TTL,
+    async () => (await searchTitles(q, { type })).filter((t) => t.type === 'movies' || t.type === 'series').slice(0, 12));
+  const results = await annotateTitles(titles);
+  res.locals.audit = { summary: `"${q}"${type ? ` (${type})` : ''} → ${results.length} título(s) no IMDb` };
+  res.json({ results, sources: { yts: ytsConfigured(), torznab: torznabConfigured() } });
+}));
+
+r.get('/admin/discover/torrents', asyncHandler(async (req, res) => {
+  const imdbid = String(req.query.imdbid || '').trim();
+  const title = String(req.query.title || '').trim();
+  if (!imdbid && !title) throw new HttpError(400, 'Título em falta');
+  const type = req.query.type === 'series' ? 'series' : 'movies';
+  const year = req.query.year ? Number(req.query.year) : undefined;
+  const season = req.query.season ? Number(req.query.season) : undefined;
+  const episode = req.query.episode ? Number(req.query.episode) : undefined;
+  const key = `discover:torrents:${[imdbid, title.toLowerCase(), year, type, season, episode, S.ytsApiUrl, S.torznabUrl].join('|')}`;
+  const fresh = req.query.fresh === '1';
+  const find = async () => {
+    const found = await torrentsForTitle({ imdbid, title, year, type, season, episode }, { fresh: true });
+    return { ...found, at: new Date().toISOString() };
+  };
+  let found;
+  if (fresh) {
+    found = await find();
+    if (!found.errors.length) await cacheSet(key, found, DISCOVER_TTL);
+  } else {
+    found = await cacheGet(key);
+    if (!found) {
+      found = await find();
+      // erros (fonte em baixo) não ficam guardados — a próxima tentativa volta a perguntar
+      if (!found.errors.length) await cacheSet(key, found, DISCOVER_TTL);
+    }
+  }
   let hashes = new Set();
   try { hashes = new Set((await ut().getTorrents()).map((t) => t.hash)); } catch { /* uTorrent offline */ }
-
-  const results = await mapLimit(titles, 4, async (t) => {
-    const found = await torrentsForTitle({ imdbid: t.imdbid, title: t.title, year: t.year, type: t.type, season, episode }, { fresh: req.query.fresh === '1' });
-    return {
-      ...t,
-      ...(found.meta || {}),
-      poster: t.poster || found.meta?.poster || null,
-      inLibrary: have.has(t.imdbid),
-      library: localInfo[t.imdbid] || null,
-      network: network[t.imdbid] || [],
-      request: reqs[t.imdbid] || null,
-      torrents: found.torrents.map((x) => ({ ...x, inClient: !!(x.hash && hashes.has(x.hash)) })),
-      errors: [...new Set(found.errors)],
-    };
+  res.locals.audit = { summary: `torrents de ${title || imdbid}${season ? ` T${season}` : ''}${episode ? `E${episode}` : ''} → ${found.torrents.length}` };
+  res.json({
+    meta: found.meta || null,
+    torrents: found.torrents.map((x) => ({ ...x, inClient: !!(x.hash && hashes.has(x.hash)) })),
+    errors: [...new Set(found.errors)],
+    checkedAt: found.at || null,
+    sources: { yts: ytsConfigured(), torznab: torznabConfigured() },
   });
-  res.locals.audit = { summary: `"${q}"${type ? ` (${type})` : ''}${season ? ` T${season}` : ''}${episode ? `E${episode}` : ''} → ${results.length} título(s), ${results.reduce((a, x) => a + x.torrents.length, 0)} torrent(s)` };
-  res.json({ results, sources: { yts: ytsConfigured(), torznab: torznabConfigured() } });
+}));
+
+r.get('/admin/discover/trending', asyncHandler(async (req, res) => {
+  const type = req.query.type === 'series' ? 'series' : 'movies';
+  const list = await cached(`discover:trending:${type}`, TRENDING_TTL, () => imdbTrending(type, 10));
+  res.json({ type, results: await annotateTitles(list || []) });
 }));
 
 // o administrador adiciona um título aos pedidos (ex.: pesquisa sem torrents)

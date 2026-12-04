@@ -1,0 +1,10 @@
+<resources>
+    <color name="bg">#000000</color>
+    <color name="surface">#141414</color>
+    <color name="surface2">#232323</color>
+    <color name="red">#E50914</color>
+    <color name="text">#FFFFFF</color>
+    <color name="muted">#A3A3A3</color>
+    <color name="dim">#6E6E6E</color>
+    <color name="match">#46D369</color>
+</resources>

@@ -1,0 +1,245 @@
+package pt.moviesflix.tv
+
+import pt.moviesflix.core.*
+
+import android.annotation.SuppressLint
+import android.view.KeyEvent
+import android.view.LayoutInflater
+import android.view.View
+import android.view.ViewGroup
+import android.widget.ImageView
+import android.widget.ProgressBar
+import android.widget.TextView
+import androidx.recyclerview.widget.LinearLayoutManager
+import androidx.recyclerview.widget.RecyclerView
+import com.bumptech.glide.Glide
+import org.json.JSONObject
+
+private fun focusZoom(v: View, has: Boolean, scale: Float) {
+    v.animate().scaleX(if (has) scale else 1f).scaleY(if (has) scale else 1f).setDuration(140).start()
+    v.translationZ = if (has) 12f else 0f
+}
+
+/** impede que o foco "salte" para outra linha ao chegar ao fim de uma lista horizontal */
+private fun edgeKeys(holder: RecyclerView.ViewHolder, count: () -> Int) = View.OnKeyListener { _, code, ev ->
+    if (ev.action != KeyEvent.ACTION_DOWN) return@OnKeyListener false
+    val p = holder.bindingAdapterPosition
+    (code == KeyEvent.KEYCODE_DPAD_RIGHT && p == count() - 1) || (code == KeyEvent.KEYCODE_DPAD_LEFT && p == 0)
+}
+
+/* ---------------- cartaz (filme / série / episódio) ---------------- */
+
+class CardAdapter(
+    private val onFocus: (Card) -> Unit,
+    private val onClick: (Card) -> Unit,
+    private val horizontal: Boolean = true,
+) : RecyclerView.Adapter<CardAdapter.VH>() {
+
+    var items: List<Card> = emptyList()
+        @SuppressLint("NotifyDataSetChanged")
+        set(v) { field = v; notifyDataSetChanged() }
+
+    class VH(v: View) : RecyclerView.ViewHolder(v) {
+        val poster: ImageView = v.findViewById(R.id.poster)
+        val title: TextView = v.findViewById(R.id.fallbackTitle)
+        val badge: TextView = v.findViewById(R.id.badge)
+        val progress: ProgressBar = v.findViewById(R.id.progress)
+    }
+
+    override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): VH {
+        val v = LayoutInflater.from(parent.context).inflate(R.layout.item_card, parent, false)
+        v.clipToOutline = true
+        return VH(v)
+    }
+
+    override fun getItemCount() = items.size
+
+    override fun onBindViewHolder(h: VH, position: Int) {
+        val c = items[position]
+        h.title.text = c.title
+        val url = Api.imageUrl(c.imageId)
+        if (url != null) {
+            Glide.with(h.poster).load(url).centerCrop().into(h.poster)
+        } else {
+            Glide.with(h.poster).clear(h.poster)
+            h.poster.setImageDrawable(null)
+        }
+        when {
+            c.isEpisode -> { h.badge.text = "T${c.season}:E${c.episode}"; h.badge.visibility = View.VISIBLE }
+            c.isSeries -> { h.badge.text = "SÉRIE"; h.badge.visibility = View.VISIBLE }
+            else -> h.badge.visibility = View.GONE
+        }
+        if (c.duration > 0 && c.position > 0) {
+            h.progress.progress = (c.position * 100 / c.duration).coerceIn(2, 100)
+            h.progress.visibility = View.VISIBLE
+        } else h.progress.visibility = View.GONE
+
+        h.itemView.setOnFocusChangeListener { v, has ->
+            focusZoom(v, has, 1.12f)
+            if (has) onFocus(c)
+        }
+        h.itemView.setOnClickListener { onClick(c) }
+        h.itemView.setOnKeyListener(if (horizontal) edgeKeys(h) { items.size } else null)
+    }
+}
+
+/* ---------------- linhas da página inicial ---------------- */
+
+class RowsAdapter(
+    private val onFocus: (Card) -> Unit,
+    private val onClick: (Card) -> Unit,
+) : RecyclerView.Adapter<RowsAdapter.VH>() {
+
+    var rows: List<Row> = emptyList()
+        @SuppressLint("NotifyDataSetChanged")
+        set(v) { field = v; notifyDataSetChanged() }
+
+    private val pool = RecyclerView.RecycledViewPool().apply { setMaxRecycledViews(0, 40) }
+
+    inner class VH(v: View) : RecyclerView.ViewHolder(v) {
+        val title: TextView = v.findViewById(R.id.rowTitle)
+        val list: RecyclerView = v.findViewById(R.id.rowList)
+        val adapter = CardAdapter(onFocus, onClick)
+
+        init {
+            list.layoutManager = LinearLayoutManager(v.context, RecyclerView.HORIZONTAL, false)
+            list.adapter = adapter
+            list.setRecycledViewPool(pool)
+            list.itemAnimator = null
+        }
+    }
+
+    override fun onCreateViewHolder(parent: ViewGroup, viewType: Int) =
+        VH(LayoutInflater.from(parent.context).inflate(R.layout.item_row, parent, false))
+
+    override fun getItemCount() = rows.size
+
+    override fun onBindViewHolder(h: VH, position: Int) {
+        val r = rows[position]
+        h.title.text = r.title
+        h.adapter.items = r.items
+        h.list.scrollToPosition(0)
+    }
+}
+
+/* ---------------- temporadas (botões) ---------------- */
+
+class ChipAdapter(private val onPick: (Int) -> Unit) : RecyclerView.Adapter<ChipAdapter.VH>() {
+    var labels: List<String> = emptyList()
+        @SuppressLint("NotifyDataSetChanged")
+        set(v) { field = v; notifyDataSetChanged() }
+
+    var selected = 0
+        @SuppressLint("NotifyDataSetChanged")
+        set(v) { field = v; notifyDataSetChanged() }
+
+    class VH(v: View) : RecyclerView.ViewHolder(v) { val text = v as TextView }
+
+    override fun onCreateViewHolder(parent: ViewGroup, viewType: Int) =
+        VH(LayoutInflater.from(parent.context).inflate(R.layout.item_chip, parent, false))
+
+    override fun getItemCount() = labels.size
+
+    override fun onBindViewHolder(h: VH, position: Int) {
+        h.text.text = labels[position]
+        h.text.isSelected = position == selected
+        h.text.setOnClickListener { onPick(h.bindingAdapterPosition) }
+        h.text.setOnFocusChangeListener { _, has -> if (has && h.bindingAdapterPosition != selected) onPick(h.bindingAdapterPosition) }
+        h.text.setOnKeyListener(edgeKeys(h) { labels.size })
+    }
+}
+
+/* ---------------- episódios ---------------- */
+
+class EpisodeAdapter(
+    private val onFocus: (JSONObject) -> Unit,
+    private val onClick: (JSONObject) -> Unit,
+) : RecyclerView.Adapter<EpisodeAdapter.VH>() {
+
+    var episodes: List<JSONObject> = emptyList()
+        @SuppressLint("NotifyDataSetChanged")
+        set(v) { field = v; notifyDataSetChanged() }
+
+    var coverId: String? = null
+    var progress: Map<String, Pair<Int, Int>> = emptyMap()
+    /** ficha do IMDb por (temporada, episódio) */
+    var imdb: Map<Pair<Int, Int>, JSONObject> = emptyMap()
+
+    @SuppressLint("NotifyDataSetChanged")
+    fun refresh() = notifyDataSetChanged()
+
+    class VH(v: View) : RecyclerView.ViewHolder(v) {
+        val image: ImageView = v.findViewById(R.id.epImage)
+        val label: TextView = v.findViewById(R.id.epLabel)
+        val bar: ProgressBar = v.findViewById(R.id.epProgress)
+    }
+
+    override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): VH {
+        val v = LayoutInflater.from(parent.context).inflate(R.layout.item_episode, parent, false)
+        v.clipToOutline = true
+        return VH(v)
+    }
+
+    override fun getItemCount() = episodes.size
+
+    override fun onBindViewHolder(h: VH, position: Int) {
+        val e = episodes[position]
+        val id = e.s("id") ?: ""
+        val info = imdb[e.n("season") to e.n("episode")]
+        val name = info?.s("title")?.takeUnless { Regex("^(Episode|Episódio) #?\\d", RegexOption.IGNORE_CASE).containsMatchIn(it) }
+        h.label.text = if (name != null) "${e.n("episode")}. $name" else "Episódio ${e.n("episode")}"
+        val img = if (e.bool("has_image")) id else coverId
+        val url = Api.imageUrl(img)
+        if (url != null) Glide.with(h.image).load(url).centerCrop().into(h.image)
+        else { Glide.with(h.image).clear(h.image); h.image.setImageDrawable(null) }
+        val p = progress[id]
+        if (p != null && p.first > 0 && p.second > 0) {
+            h.bar.progress = (p.first * 100 / p.second).coerceIn(2, 100)
+            h.bar.visibility = View.VISIBLE
+        } else h.bar.visibility = View.GONE
+        h.itemView.setOnFocusChangeListener { v, has -> focusZoom(v, has, 1.08f); if (has) onFocus(e) }
+        h.itemView.setOnClickListener { onClick(e) }
+        h.itemView.setOnKeyListener(edgeKeys(h) { episodes.size })
+    }
+}
+
+/* ---------------- grelha (Filmes / Séries / A minha lista) com o comando ---------------- */
+
+/**
+ * GridLayoutManager para o D-pad: ao descer/subir para uma linha que ainda não está desenhada
+ * (a manter o botão carregado o foco anda mais depressa do que o scroll), faz scroll primeiro e
+ * só depois passa o foco — em vez de o sistema procurar "o mais próximo" fora da grelha
+ * (que era o menu de cima, e daí voltava para a grelha: o loop).
+ * Na última linha ▼ fica onde está; no fim de cada linha ▶/◀ não salta para a linha seguinte.
+ */
+class TvGridLayoutManager(context: android.content.Context, span: Int) :
+    androidx.recyclerview.widget.GridLayoutManager(context, span) {
+
+    override fun onInterceptFocusSearch(focused: View, direction: Int): View? {
+        val item = findContainingItemView(focused) ?: return super.onInterceptFocusSearch(focused, direction)
+        val pos = getPosition(item)
+        val count = itemCount
+        if (pos == RecyclerView.NO_POSITION || count == 0) return super.onInterceptFocusSearch(focused, direction)
+        var target = when (direction) {
+            View.FOCUS_DOWN -> pos + spanCount
+            View.FOCUS_UP -> pos - spanCount
+            View.FOCUS_RIGHT -> if ((pos + 1) % spanCount == 0) return focused else pos + 1
+            View.FOCUS_LEFT -> if (pos % spanCount == 0) return focused else pos - 1
+            else -> return super.onInterceptFocusSearch(focused, direction)
+        }
+        if (target < 0) return null // ▲ na 1.ª linha → menu de cima (comportamento normal)
+        if (target >= count) {
+            if (direction != View.FOCUS_DOWN) return focused
+            // linha seguinte incompleta → último cartaz; já na última linha → fica
+            val lastRowStart = (count - 1) - (count - 1) % spanCount
+            if (pos >= lastRowStart) return focused
+            target = count - 1
+        }
+        findViewByPosition(target)?.let { return it }
+        // ainda não existe: scroll até lá e foco quando estiver desenhado
+        scrollToPosition(target)
+        val t = target
+        postOnAnimation { findViewByPosition(t)?.requestFocus() ?: postOnAnimation { findViewByPosition(t)?.requestFocus() } }
+        return focused
+    }
+}
