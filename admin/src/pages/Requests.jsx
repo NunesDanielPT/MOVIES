@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Inbox, Check, X, CheckCheck, Trash2, ExternalLink, Library, Clock, AlertTriangle, ChevronDown, ChevronUp, RefreshCw, Star, Sparkles } from 'lucide-react';
+import { Inbox, Check, X, CheckCheck, Trash2, ExternalLink, Library, Network, Clock, AlertTriangle, ChevronDown, ChevronUp, RefreshCw, Star, Sparkles } from 'lucide-react';
 import TorrentGroups from '../components/TorrentGroups.jsx';
+import { existsFor } from '../components/Availability.jsx';
 import { api, timeAgo } from '../api.js';
-import { Segmented, Spinner, Empty, useToast, Poster } from '../components/ui.jsx';
+import { Segmented, Spinner, Empty, useToast, useConfirm, Poster } from '../components/ui.jsx';
 
 const STATUS = {
   pending: { label: 'Pendente', tone: 'warn' },
@@ -14,6 +15,7 @@ const STATUS = {
 
 export default function Requests() {
   const toast = useToast();
+  const confirm = useConfirm();
   const [filter, setFilter] = useState('pending');
   const [items, setItems] = useState(null);
   const [checks, setChecks] = useState({}); // id → resultado da verificação de torrents
@@ -46,6 +48,8 @@ export default function Requests() {
   }, [filter, toast, check]);
 
   async function download(rq, t) {
+    const dup = existsFor({ type: rq.type, inLibrary: rq.in_library, network: (rq.in_network || []).map((server) => ({ server, seasons: {} })) }, t);
+    if (dup && rq.type !== 'series' && !(await confirm({ title: 'Já existe', message: `${dup} Descarregar na mesma?`, confirmLabel: 'Descarregar na mesma' }))) return;
     try {
       await api('/admin/discover/download', {
         method: 'POST',
@@ -118,6 +122,7 @@ export default function Requests() {
                     <span className="tag">{r.type === 'series' ? 'Série' : 'Filme'}</span>
                     <span className={`pill pill-${st.tone}`}><span className="pill-dot" />{st.label}</span>
                     {r.in_library && <span className="tag tag-success"><Library size={11} />Já na biblioteca</span>}
+                    {r.in_network?.length > 0 && <span className="tag tag-info" title={r.in_network.join(', ')}><Network size={11} />Na rede · {r.in_network.join(', ')}</span>}
                   </div>
                   <div className="small muted request-meta">
                     <span className="avatar avatar-xs" style={{ background: r.color || '#555' }}>{(r.display_name || r.username || '?').slice(0, 1).toUpperCase()}</span>

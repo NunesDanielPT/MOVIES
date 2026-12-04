@@ -16,6 +16,10 @@ ENV NODE_ENV=production
 COPY package*.json ./
 RUN npm ci --omit=dev || npm install --omit=dev
 COPY src ./src
+# versão (commit) e data — aparecem em /api/health e no painel
+ARG APP_VERSION=dev
+ARG BUILD_DATE=
+ENV APP_VERSION=$APP_VERSION BUILD_DATE=$BUILD_DATE
 EXPOSE 4000
 HEALTHCHECK --interval=30s --timeout=5s --start-period=20s CMD wget -qO- http://127.0.0.1:4000/api/health >/dev/null 2>&1 || exit 1
 CMD ["node", "src/index.js"]

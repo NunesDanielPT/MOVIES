@@ -4,8 +4,9 @@ import {
   Search, Film, Tv, Download, Check, Star, Library, Magnet, Users, Settings as Cog, Copy, Inbox, AlertTriangle, ChevronDown, ChevronUp,
 } from 'lucide-react';
 import TorrentGroups from '../components/TorrentGroups.jsx';
+import { AvailabilityTags, existsFor } from '../components/Availability.jsx';
 import { api } from '../api.js';
-import { Segmented, Spinner, Empty, useToast, Poster } from '../components/ui.jsx';
+import { Segmented, Spinner, Empty, useToast, useConfirm, Poster } from '../components/ui.jsx';
 
 /**
  * Pesquisa unificada: IMDb → para cada título, torrents nas fontes configuradas
@@ -13,6 +14,7 @@ import { Segmented, Spinner, Empty, useToast, Poster } from '../components/ui.js
  */
 export default function Discover() {
   const toast = useToast();
+  const confirm = useConfirm();
   const [q, setQ] = useState('');
   const [type, setType] = useState('all');
   const [season, setSeason] = useState('');
@@ -43,6 +45,8 @@ export default function Discover() {
   const update = (imdbid, patch) => setData((d) => ({ ...d, results: d.results.map((r) => (r.imdbid === imdbid ? { ...r, ...patch } : r)) }));
 
   async function download(item, t) {
+    const dup = existsFor(item, t);
+    if (dup && !(await confirm({ title: 'Já existe', message: `${dup} Descarregar na mesma?`, confirmLabel: 'Descarregar na mesma' }))) return;
     try {
       await api('/admin/discover/download', {
         method: 'POST',
@@ -129,7 +133,7 @@ function ResultCard({ item, onDownload, onRequest }) {
             </div>
           </div>
           <div className="result-flags">
-            {item.inLibrary && <span className="tag tag-success"><Library size={11} />Na biblioteca</span>}
+            <AvailabilityTags item={item} />
             {item.request && <span className="tag tag-warn"><Inbox size={11} />{REQ_LABEL[item.request.status] || 'Nos pedidos'}</span>}
           </div>
         </div>
@@ -142,7 +146,7 @@ function ResultCard({ item, onDownload, onRequest }) {
               : <button className="btn btn-sm btn-primary" onClick={() => onRequest(item)}><Inbox size={14} />Adicionar aos pedidos</button>}
           </div>
         ) : (
-          <TorrentGroups torrents={item.torrents} onDownload={(t) => onDownload(item, t)} />
+          <TorrentGroups torrents={item.torrents} onDownload={(t) => onDownload(item, t)} existsFor={(t) => existsFor(item, t)} />
         )}
         {item.errors.length > 0 && <div className="small err result-err"><AlertTriangle size={13} />{item.errors.join(' · ')}</div>}
       </div>

@@ -17,7 +17,7 @@ import { ytsSearch, torznabSearch, torrentsForTitle, mapLimit, ytsConfigured, to
 import { diskReport, listMounts, torrentDirReport } from '../lib/disks.js';
 import { searchSubtitles, fetchSubtitle, bestSubtitle } from '../lib/opensubs.js';
 import { detectHardware, pickBackend, OPTIONS as FFMPEG_OPTIONS } from '../lib/ffmpeg.js';
-import { listTokens, createToken, updateToken, deleteToken, listPeers, addPeer, updatePeer, deletePeer, checkPeer, testPeer, refreshPeerCatalog, meshOverview, makeInvite, parseInvite, localInfo } from '../lib/mesh.js';
+import { listTokens, createToken, updateToken, deleteToken, listPeers, addPeer, updatePeer, deletePeer, checkPeer, testPeer, refreshPeerCatalog, meshOverview, makeInvite, parseInvite, localInfo, networkLibrary, networkAvailability } from '../lib/mesh.js';
 import { DRIVERS, browseSource, sourceFields, listTargets, previewMigration, startMigration, migrationStatus, cancelMigration } from '../lib/migration/index.js';
 import { queryLogs, getLog, logStats, clearLogs } from '../lib/httplog.js';
 import { auditMiddleware, queryAudit, auditFacets } from '../lib/audit.js';
@@ -715,7 +715,8 @@ r.get('/admin/requests', asyncHandler(async (req, res) => {
       ORDER BY FIELD(rq.status, 'pending', 'approved', 'done', 'rejected'), rq.created_at DESC`,
     status ? [status] : []
   );
-  res.json(rows.map((x) => ({ ...x, in_library: Number(x.in_library) > 0 })));
+  const net = await networkAvailability(rows.map((x) => x.imdbid)).catch(() => ({}));
+  res.json(rows.map((x) => ({ ...x, in_library: Number(x.in_library) > 0, in_network: (net[x.imdbid] || []).map((n) => n.server) })));
 }));
 
 r.put('/admin/requests/:id', asyncHandler(async (req, res) => {
@@ -823,9 +824,18 @@ r.get('/admin/discover/search', asyncHandler(async (req, res) => {
   const ids = titles.map((t) => t.imdbid);
   const have = new Set();
   const reqs = {};
+  const localInfo = {};
+  let network = {};
   if (ids.length) {
-    const [rows] = await pool.query('SELECT DISTINCT imdbid FROM media WHERE imdbid IN (?)', [ids]);
-    rows.forEach((x) => have.add(x.imdbid));
+    const [rows] = await pool.query('SELECT imdbid, type, season, episode FROM media WHERE imdbid IN (?)', [ids]);
+    for (const x of rows) {
+      have.add(x.imdbid);
+      const li = (localInfo[x.imdbid] ||= { type: x.type, count: 0, seasons: {} });
+      li.count++;
+      if (x.type === 'series') (li.seasons[x.season ?? 0] ||= []).push(x.episode);
+    }
+    Object.values(localInfo).forEach((li) => Object.values(li.seasons).forEach((l) => l.sort((a, b) => a - b)));
+    network = await networkAvailability(ids).catch(() => ({}));
     const [rq] = await pool.query('SELECT id, imdbid, status FROM requests WHERE imdbid IN (?)', [ids]);
     rq.forEach((x) => { reqs[x.imdbid] = { id: x.id, status: x.status }; });
   }
@@ -839,6 +849,8 @@ r.get('/admin/discover/search', asyncHandler(async (req, res) => {
       ...(found.meta || {}),
       poster: t.poster || found.meta?.poster || null,
       inLibrary: have.has(t.imdbid),
+      library: localInfo[t.imdbid] || null,
+      network: network[t.imdbid] || [],
       request: reqs[t.imdbid] || null,
       torrents: found.torrents.map((x) => ({ ...x, inClient: !!(x.hash && hashes.has(x.hash)) })),
       errors: [...new Set(found.errors)],
@@ -1079,6 +1091,11 @@ r.get('/admin/mesh', asyncHandler(async (req, res) => {
     peers: await meshOverview(),
   });
 }));
+// biblioteca da rede (títulos dos servidores ligados) — só leitura
+r.get('/admin/mesh/library', asyncHandler(async (req, res) => {
+  res.json(await networkLibrary({ type: req.query.type, q: req.query.q, sort: req.query.sort }));
+}));
+
 r.post('/admin/mesh/tokens', asyncHandler(async (req, res) => {
   const b = req.body || {};
   const t = await createToken({ label: b.label, allowStream: b.allowStream !== false, by: req.user?.username });

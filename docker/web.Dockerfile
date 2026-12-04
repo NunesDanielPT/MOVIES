@@ -4,6 +4,8 @@ WORKDIR /src/web
 COPY web/package*.json ./
 RUN npm ci || npm install
 COPY web/ ./
+ARG APP_VERSION=dev
+ENV VITE_APP_VERSION=$APP_VERSION
 RUN npm run build
 
 FROM node:20-alpine AS admin
@@ -11,6 +13,8 @@ WORKDIR /src/admin
 COPY admin/package*.json ./
 RUN npm ci || npm install
 COPY admin/ ./
+ARG APP_VERSION=dev
+ENV VITE_APP_VERSION=$APP_VERSION
 RUN npm run build
 
 FROM nginx:1.27-alpine

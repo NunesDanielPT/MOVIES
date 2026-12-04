@@ -44,7 +44,10 @@ const boot = { ready: false, error: 'A ligar à base de dados…', since: new Da
 app.get('/api/health', (req, res) => {
   // abrir /api/health força uma nova tentativa de ligação (não é preciso esperar)
   if (!boot.ready && boot.wake && Date.now() - boot.lastTry > 3000) boot.wake();
-  res.status(boot.ready ? 200 : 503).json({ ok: boot.ready, db: boot.ready ? 'ok' : boot.error, time: new Date().toISOString() });
+  res.status(boot.ready ? 200 : 503).json({
+    ok: boot.ready, db: boot.ready ? 'ok' : boot.error, time: new Date().toISOString(),
+    version: (process.env.APP_VERSION || 'dev').slice(0, 7), built: process.env.BUILD_DATE || null,
+  });
 });
 app.use('/api', (req, res, next) => {
   if (boot.ready) return next();

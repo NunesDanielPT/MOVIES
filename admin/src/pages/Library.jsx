@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { Film, Tv, Search, Plus, Captions, Star, Eye, Clapperboard, LayoutGrid, Rows3, Trash2, Pencil, X } from 'lucide-react';
+import { Film, Tv, Search, Plus, Captions, Star, Eye, Clapperboard, LayoutGrid, Rows3, Trash2, Pencil, X, Network, HardDrive, Layers } from 'lucide-react';
 import { api, imageUrl, timeAgo } from '../api.js';
-import { Segmented, Spinner, Empty, Poster } from '../components/ui.jsx';
+import { Segmented, Spinner, Empty, Poster, Modal } from '../components/ui.jsx';
 import MediaEditor from './MediaEditor.jsx';
 import SeriesModal from './SeriesModal.jsx';
 import BulkDeleteModal from '../components/BulkDeleteModal.jsx';
@@ -19,27 +19,39 @@ export default function Library() {
   const [view, setView] = useState(() => { try { return localStorage.getItem('movies.admin.libview') || 'grid'; } catch { return 'grid'; } });
   const [selected, setSelected] = useState(new Set());
   const [deleting, setDeleting] = useState(null);
+  const [source, setSource] = useState(() => { try { return localStorage.getItem('movies.admin.libsource') || 'local'; } catch { return 'local'; } });
+  const [remoteInfo, setRemoteInfo] = useState(null);
+  const changeSource = (v) => { setSource(v); setSelected(new Set()); try { localStorage.setItem('movies.admin.libsource', v); } catch { /* */ } };
 
   const changeView = (v) => { setView(v); setSelected(new Set()); try { localStorage.setItem('movies.admin.libview', v); } catch { /* */ } };
-  const keyOf = (it) => (tab === 'movies' ? it.id : it.name);
+  const keyOf = (it) => (it.remote ? `r:${it.id || it.key}` : tab === 'movies' ? it.id : it.name);
+  const localItems = (items || []).filter((it) => !it.remote);
   const toggle = (k) => setSelected((s) => { const n = new Set(s); n.has(k) ? n.delete(k) : n.add(k); return n; });
-  const allSelected = items?.length > 0 && items.every((it) => selected.has(keyOf(it)));
-  const toggleAll = () => setSelected(allSelected ? new Set() : new Set(items.map(keyOf)));
+  const allSelected = localItems.length > 0 && localItems.every((it) => selected.has(keyOf(it)));
+  const toggleAll = () => setSelected(allSelected ? new Set() : new Set(localItems.map(keyOf)));
   const askDelete = () => setDeleting(tab === 'movies' ? { ids: [...selected], series: [] } : { ids: [], series: [...selected] });
 
   const load = useCallback(async () => {
     setItems(null);
     const qs = new URLSearchParams({ sort });
     if (q) qs.set('q', q);
-    if (tab === 'movies') {
-      qs.set('type', 'movies');
-      qs.set('limit', '500');
-      const r = await api(`/admin/media?${qs}`);
-      setItems(r.items);
-    } else {
-      setItems(await api(`/admin/series?${qs}`));
+    const getLocal = async () => {
+      if (tab === 'movies') {
+        const lq = new URLSearchParams(qs);
+        lq.set('type', 'movies');
+        lq.set('limit', '500');
+        return (await api(`/admin/media?${lq}`)).items;
+      }
+      return api(`/admin/series?${qs}`);
+    };
+    const getNetwork = () => api(`/admin/mesh/library?${new URLSearchParams({ ...Object.fromEntries(qs), type: tab })}`).catch(() => []);
+    if (source === 'network') return setItems(await getNetwork());
+    if (source === 'all') {
+      const [l, n] = await Promise.all([getLocal(), getNetwork()]);
+      return setItems([...l, ...n]);
     }
-  }, [tab, q, sort]);
+    setItems(await getLocal());
+  }, [tab, q, sort, source]);
 
   useEffect(() => {
     const id = setTimeout(load, q ? 250 : 0);
@@ -77,6 +89,11 @@ export default function Library() {
           {tab === 'movies' && <option value="rating">Rating IMDb</option>}
         </select>
         <Segmented
+          value={source}
+          onChange={changeSource}
+          options={[{ value: 'local', label: 'Os meus', icon: HardDrive }, { value: 'network', label: 'Rede', icon: Network }, { value: 'all', label: 'Todos', icon: Layers }]}
+        />
+        <Segmented
           value={view}
           onChange={changeView}
           options={[{ value: 'grid', label: 'Posters', icon: LayoutGrid }, { value: 'table', label: 'Tabela', icon: Rows3 }]}
@@ -94,7 +111,9 @@ export default function Library() {
       {!items ? (
         <div className="loading-block"><Spinner size={22} /></div>
       ) : items.length === 0 ? (
-        <div className="card"><Empty icon={Clapperboard} title="Nada por aqui">Importa a partir de um torrent ou adiciona manualmente.</Empty></div>
+        <div className="card">{source === 'network'
+          ? <Empty icon={Network} title="Nada na rede">Liga-te a outros servidores em APIMesh para veres aqui o que eles têm.</Empty>
+          : <Empty icon={Clapperboard} title="Nada por aqui">Importa a partir de um torrent ou adiciona manualmente.</Empty>}</div>
       ) : view === 'table' ? (
         <div className="card table-card">
           <table className="table lib-table">
@@ -103,6 +122,7 @@ export default function Library() {
                 <th className="w-check"><input type="checkbox" checked={allSelected} onChange={toggleAll} /></th>
                 <th className="w-thumb" />
                 <th>{tab === 'movies' ? 'Filme' : 'Série'}</th>
+                {source !== 'local' && <th>Origem</th>}
                 <th>Ano</th>
                 <th>IMDb</th>
                 {tab === 'movies' ? <><th>Disco</th><th>Legenda</th></> : <><th>Temporadas</th><th>Episódios</th></>}
@@ -115,11 +135,28 @@ export default function Library() {
               {items.map((it) => {
                 const k = keyOf(it);
                 const isMovie = tab === 'movies';
+                if (it.remote) {
+                  return (
+                    <tr key={k} className="row-remote" onClick={() => setRemoteInfo({ ...it, type: tab })}>
+                      <td className="w-check" />
+                      <td className="w-thumb"><Poster src={isMovie ? (it.has_image ? imageUrl(it.id) : null) : (it.cover_id ? imageUrl(it.cover_id) : null)} alt={it.name} className="poster-xs" /></td>
+                      <td><b>{it.name}</b>{it.imdbrating && <span className="imdb-r small"> <Star size={11} fill="currentColor" />{String(it.imdbrating).split('/')[0]}</span>}</td>
+                      <td><span className="tag tag-info"><Network size={11} />{it.server}</span></td>
+                      <td>{it.year || '—'}</td>
+                      <td className="mono small">{it.imdbid || '—'}</td>
+                      {isMovie ? <><td className="muted">—</td><td>{it.has_subtitle ? <Captions size={15} className="ok" /> : <span className="muted">—</span>}</td></> : <><td>{it.seasons}</td><td>{it.episodes}</td></>}
+                      <td>{it.hits}</td>
+                      <td className="small muted">{timeAgo(it.added)}</td>
+                      <td />
+                    </tr>
+                  );
+                }
                 return (
                   <tr key={k} className={selected.has(k) ? 'selected' : ''} onClick={(e) => { if (e.target.closest('button,input,a')) return; toggle(k); }}>
                     <td className="w-check"><input type="checkbox" checked={selected.has(k)} onChange={() => toggle(k)} /></td>
                     <td className="w-thumb"><Poster src={isMovie ? (it.has_image ? imageUrl(it.id, bust) : null) : (it.cover_id ? imageUrl(it.cover_id, bust) : null)} alt={it.name} className="poster-xs" /></td>
                     <td><b>{it.name}</b>{it.imdbrating && <span className="imdb-r small"> <Star size={11} fill="currentColor" />{it.imdbrating.split('/')[0]}</span>}</td>
+                    {source !== 'local' && <td><span className="tag"><HardDrive size={11} />Local</span></td>}
                     <td>{it.year || '—'}</td>
                     <td className="mono small">{it.imdbid || <span className="err">—</span>}</td>
                     {isMovie
@@ -141,7 +178,7 @@ export default function Library() {
         </div>
       ) : tab === 'movies' ? (
         <div className="poster-grid">
-          {items.map((m) => (
+          {items.map((m) => m.remote ? <RemoteCard key={keyOf(m)} it={m} onOpen={() => setRemoteInfo({ ...m, type: 'movies' })} /> : (
             <button key={m.id} className="poster-card" onClick={() => setEditing(m.id)}>
               <div className="poster-wrap">
                 <Poster src={m.has_image ? imageUrl(m.id, bust) : null} alt={m.name} />
@@ -158,7 +195,7 @@ export default function Library() {
         </div>
       ) : (
         <div className="poster-grid">
-          {items.map((s) => (
+          {items.map((s) => s.remote ? <RemoteCard key={keyOf(s)} it={s} series onOpen={() => setRemoteInfo({ ...s, type: 'series' })} /> : (
             <button key={s.name} className="poster-card" onClick={() => setSeries(s.name)}>
               <div className="poster-wrap">
                 <Poster src={s.cover_id ? imageUrl(s.cover_id, bust) : null} alt={s.name} />
@@ -190,6 +227,7 @@ export default function Library() {
           onDone={() => { setDeleting(null); setSelected(new Set()); refresh(); }}
         />
       )}
+      {remoteInfo && <RemoteInfo it={remoteInfo} onClose={() => setRemoteInfo(null)} />}
       {series && (
         <SeriesModal
           name={series}
@@ -198,5 +236,53 @@ export default function Library() {
         />
       )}
     </div>
+  );
+}
+
+function RemoteCard({ it, series, onOpen }) {
+  const img = series ? (it.cover_id ? imageUrl(it.cover_id) : null) : (it.has_image ? imageUrl(it.id) : null);
+  return (
+    <button className="poster-card remote" onClick={onOpen} title={`Na rede · ${it.server}`}>
+      <div className="poster-wrap">
+        <Poster src={img} alt={it.name} />
+        <div className="poster-badges">
+          <span className="badge badge-net"><Network size={11} />{it.server}</span>
+          {series && <span className="badge">{it.seasons} T · {it.episodes} ep</span>}
+        </div>
+        {it.imdbrating && <span className="poster-rating"><Star size={11} fill="currentColor" />{String(it.imdbrating).split('/')[0]}</span>}
+      </div>
+      <div className="poster-title ellipsis">{it.name}</div>
+      <div className="poster-sub">{it.year || '—'} · na rede</div>
+    </button>
+  );
+}
+
+function RemoteInfo({ it, onClose }) {
+  const series = it.type === 'series';
+  const img = series ? (it.cover_id ? imageUrl(it.cover_id) : null) : (it.has_image ? imageUrl(it.id) : null);
+  return (
+    <Modal open onClose={onClose} title={it.name} subtitle={`${series ? 'Série' : 'Filme'} na rede · ${it.server} — só leitura`} footer={<button className="btn btn-primary" onClick={onClose}>Fechar</button>}>
+      <div className="remote-info">
+        <div className="remote-info-poster"><Poster src={img} alt={it.name} /></div>
+        <div className="remote-info-body">
+          <div className="result-meta small">
+            {it.year && <span>{it.year}</span>}
+            {it.imdbid && <a className="link mono" href={`https://www.imdb.com/title/${it.imdbid}/`} target="_blank" rel="noreferrer">{it.imdbid}</a>}
+            {it.imdbrating && <span className="imdb-r"><Star size={12} fill="currentColor" />{String(it.imdbrating).split('/')[0]}</span>}
+            {it.genre && <span className="muted">{it.genre}</span>}
+          </div>
+          {it.plot && <p className="small muted">{it.plot}</p>}
+          <div className="small"><span className="tag tag-info"><Network size={11} />{it.server}</span> {it.hits ? <span className="muted">· {it.hits} visualizações lá</span> : null}</div>
+          {series && it.season_list && (
+            <div className="remote-seasons">
+              {Object.entries(it.season_list).sort((a, b) => Number(a[0]) - Number(b[0])).map(([s, eps]) => (
+                <div key={s} className="small"><b>Temporada {s}</b> <span className="muted">— {eps.length} ep: {eps.sort((a, b) => a - b).map((e) => `E${String(e).padStart(2, '0')}`).join(' ')}</span></div>
+              ))}
+            </div>
+          )}
+          <p className="small muted">Aparece no teu site como se fosse teu. Para editar ou apagar, tem de ser no servidor de origem.</p>
+        </div>
+      </div>
+    </Modal>
   );
 }
