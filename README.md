@@ -289,6 +289,24 @@ Faz `push` para `main` → espera pelo GitHub Actions → no Portainer abre o st
 
 ---
 
+## 🔐 Segurança e tráfego (partilhar só com amigos)
+
+Tudo em **Admin → Segurança** e **Admin → Tráfego**. Vem **tudo desligado**: depois de atualizar, funciona como antes, só passa a haver registo dos dispositivos.
+
+| Função | O que faz |
+|---|---|
+| **Dispositivos** | Cada login (site, APK telemóvel, APK TV, painel) é um dispositivo com IP, cidade aproximada e última atividade. Terminas a sessão ou bloqueias um a um, na hora. |
+| **Aprovação** | `Desligado`, `Só acima do limite` ou `Sempre`. Um dispositivo novo mostra *"À espera de aprovação"* e entra sozinho quando aprovares. Administradores nunca ficam à espera. |
+| **Limites** | Máx. de dispositivos e de ecrãs em simultâneo por conta (com exceções por utilizador). |
+| **Links protegidos** | O link do vídeo deixa de levar a sessão: vale só para aquele título, naquele dispositivo, e expira. ⚠️ Liga só depois de todos terem o APK novo. |
+| **Ao vivo** | Quem está a ver, o quê, de onde, a que velocidade. Botão para cortar. |
+| **Alertas** | Dois IPs ao mesmo tempo, demasiados IPs por semana, logins falhados (com bloqueio temporário do IP), teto de tráfego. Ação automática: avisar, bloquear dispositivo ou bloquear conta. |
+| **Tráfego** | Velocidade máx. por stream e do servidor, teto mensal de GB por conta, estatísticas por dia/hora/utilizador/dispositivo/título e exportação CSV. |
+
+Cada utilizador muda o nome, a **cor do perfil**, a **palavra-passe** e vê/termina os seus dispositivos em **menu do avatar → A minha conta**.
+
+> O IP real dos utilizadores só aparece se o proxy à frente da API enviar `X-Forwarded-For` (o nginx do `movies-web` já envia). Sem isso, toda a gente aparece com o IP do proxy — por isso IPs da rede local nunca são bloqueados automaticamente.
+
 ## 🌐 APIMesh (partilha entre servidores)
 
 Cada pessoa tem a sua instalação do MOVIESFLIX; o APIMesh liga-as para partilharem filmes e séries.

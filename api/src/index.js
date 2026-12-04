@@ -14,6 +14,9 @@ import publicRoutes from './routes/public.js';
 import meshRoutes from './routes/mesh.js';
 import meRoutes from './routes/me.js';
 import adminRoutes from './routes/admin.js';
+import securityRoutes from './routes/security.js';
+import { startSecurity } from './lib/security.js';
+import { startTraffic } from './lib/traffic.js';
 
 const app = express();
 app.disable('x-powered-by');
@@ -57,6 +60,7 @@ app.use('/api', meshRoutes);
 app.use('/api', authRoutes);
 app.use('/api', publicRoutes);
 app.use('/api', meRoutes);
+app.use('/api', securityRoutes);
 app.use('/api', adminRoutes);
 app.use('/api', (req, res) => res.status(404).json({ error: 'Rota não encontrada' }));
 
@@ -64,7 +68,7 @@ app.use('/api', (req, res) => res.status(404).json({ error: 'Rota não encontrad
 app.use((err, req, res, next) => {
   const status = err.status || (err.code === 'LIMIT_FILE_SIZE' ? 413 : 500);
   if (!err.status) console.error('[erro]', err);
-  res.status(status).json({ error: err.message || 'Erro interno' });
+  res.status(status).json({ error: err.message || 'Erro interno', ...(err.extra || {}) });
 });
 
 app.listen(config.port, () => {
@@ -78,6 +82,8 @@ for (let attempt = 1; ; attempt++) {
     await migrate(1);
     await loadSettings();
     await ensureAdmin();
+    startSecurity();
+    startTraffic();
     boot.ready = true;
     setLogsReady(true);
     boot.error = null;

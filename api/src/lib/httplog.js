@@ -129,6 +129,7 @@ const QUIET = [
   /^GET \/api\/health/, /^GET \/api\/admin\/torrents$/, /^GET \/api\/admin\/jobs/, /^GET \/api\/admin\/disks$/,
   /^GET \/api\/admin\/requests\/count/, /^GET \/api\/admin\/logs/, /^GET \/api\/admin\/audit/, /^GET \/api\/admin\/migration\/status/, /^GET \/api\/admin\/media\/refresh-imdb-all/,
   /^GET \/api\/media\/[^/]+\/(image|stream|subtitle)/, /^PUT \/api\/me\/progress/, /^GET \/api\/config$/, /^OPTIONS /,
+  /^GET \/api\/admin\/security\/(summary|live)/, /^GET \/api\/admin\/traffic/, /^POST \/api\/play\//,
   /^PUT \/api\/admin\/uploads\//, /^GET \/api\/mesh\/[^/]+\/(image|stream|subtitle)/, /^GET \/api\/remote\/[^/]+\/[^/]+\/(image|stream|subtitle)/,
 ];
 

@@ -9,9 +9,11 @@ import { isRemoteId, remoteLite, remoteImage, remoteSubtitle, remoteStream, remo
 import { listMedia, getMedia, getMediaLite, toPublic, addHit, listSeries, getSeries, LITE_FIELDS } from '../lib/media.js';
 import { searchSubtitles, fetchSubtitle } from '../lib/opensubs.js';
 import { S } from '../settings.js';
+import { beginStream, stopStream } from '../lib/traffic.js';
+import { mediaToken } from '../lib/security.js';
 
 const r = Router();
-r.use(['/media', '/series', '/home', '/browse', '/search', '/title'], viewer);
+r.use(['/media', '/series', '/home', '/browse', '/search', '/title', '/play'], viewer);
 
 const LITE_SQL = `${LITE_FIELDS.join(', ')}, image IS NOT NULL AS has_image, subtitle IS NOT NULL AS has_subtitle`;
 
@@ -231,8 +233,32 @@ r.post('/media/:id/hit', asyncHandler(async (req, res) => {
 
 // vídeo com suporte a Range (seek)
 r.get('/media/:id/stream', asyncHandler(async (req, res) => {
+  req._stream = await beginStream(req, req.params.id);
   if (isRemoteId(req.params.id)) return remoteStream(req.params.id, req, res);
   await serveStream(req.params.id, req, res);
+}));
+
+/**
+ * POST /api/play/:id → antes de abrir o player: verifica ecrãs/teto e devolve como pedir o vídeo.
+ * Com "links protegidos" ligado devolve query=st=… (link só para este título, preso ao dispositivo, expira).
+ * Sem isso devolve query=null e o cliente usa o ?t= de sempre.
+ */
+r.post('/play/:id', asyncHandler(async (req, res) => {
+  const id = req.params.id;
+  if (!/^[\w.-]{8,96}$/.test(id)) throw new HttpError(400, 'Título inválido');
+  await beginStream(req, id);
+  const secure = S.security.secureLinks && req.user && !req.user.scoped;
+  res.json({
+    secure: !!secure,
+    query: secure ? `st=${mediaToken(req.user, id)}` : null,
+    expires_in: secure ? S.security.linkHours * 3600 : null,
+  });
+}));
+
+// o player fechou → liberta o ecrã para outro dispositivo
+r.post('/play/:id/stop', asyncHandler(async (req, res) => {
+  stopStream(req, req.params.id);
+  res.json({ ok: true });
 }));
 
 /* ---------- Ficha do IMDb (detalhe tipo Netflix) ---------- */

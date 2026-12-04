@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom';
-import { Search, X, ChevronDown, LogOut, Shield, Inbox, LogIn } from 'lucide-react';
+import { Search, X, ChevronDown, LogOut, Shield, Inbox, LogIn, UserCog } from 'lucide-react';
+import AccountModal from './AccountModal.jsx';
 import { useStore } from '../store.jsx';
 import { ADMIN_URL } from '../api.js';
 
@@ -12,6 +13,7 @@ export default function Navbar() {
   const [open, setOpen] = useState(loc.pathname === '/pesquisa');
   const [q, setQ] = useState(new URLSearchParams(loc.search).get('q') || '');
   const [menu, setMenu] = useState(false);
+  const [account, setAccount] = useState(false);
   const inputRef = useRef();
 
   useEffect(() => {
@@ -73,6 +75,7 @@ export default function Navbar() {
                   <span className="avatar" style={{ background: user.color }}>{user.display_name.slice(0, 1).toUpperCase()}</span>
                   <div><b>{user.display_name}</b><div className="muted small">@{user.username}</div></div>
                 </div>
+                <button onClick={() => { setMenu(false); setAccount(true); }}><UserCog size={16} />A minha conta</button>
                 <Link to="/pedidos" onClick={() => setMenu(false)}><Inbox size={16} />Pedir um título</Link>
                 {user.role === 'admin' && <a href={ADMIN_URL}><Shield size={16} />Administração</a>}
                 <button onClick={onLogout}><LogOut size={16} />Terminar sessão</button>
@@ -83,6 +86,7 @@ export default function Navbar() {
           <Link className="btn btn-red btn-sm" to="/entrar"><LogIn size={15} />Entrar</Link>
         )}
       </div>
+      {account && <AccountModal onClose={() => setAccount(false)} />}
     </header>
   );
 }

@@ -236,7 +236,7 @@ export default function Settings() {
   );
 }
 
-function Toggle({ checked, onChange, title, desc }) {
+export function Toggle({ checked, onChange, title, desc }) {
   return (
     <label className="toggle-row">
       <span className="switch"><input type="checkbox" checked={!!checked} onChange={(e) => onChange(e.target.checked)} /><span /></span>

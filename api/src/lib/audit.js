@@ -8,6 +8,14 @@ import { mask } from './httplog.js';
 
 // "MÉTODO /rota" → [ação, descrição, tipo de entidade]
 const ACTIONS = {
+  'POST /admin/security/devices/:id/approve': ['security.device_approve', 'Aprovou dispositivo', 'device'],
+  'POST /admin/security/devices/:id/block': ['security.device_block', 'Bloqueou dispositivo', 'device'],
+  'POST /admin/security/devices/:id/revoke': ['security.device_revoke', 'Terminou sessão de dispositivo', 'device'],
+  'PUT /admin/security/devices/:id': ['security.device_rename', 'Renomeou dispositivo', 'device'],
+  'DELETE /admin/security/devices/:id': ['security.device_delete', 'Removeu dispositivo', 'device'],
+  'POST /admin/security/users/:id/logout-all': ['security.logout_all', 'Terminou todas as sessões de um utilizador', 'user'],
+  'POST /admin/security/live/cut': ['security.stream_cut', 'Cortou uma reprodução', 'stream'],
+  'DELETE /admin/security/alerts': ['security.alerts_clear', 'Limpou os alertas de segurança', 'security'],
   'POST /admin/media': ['media.create', 'Adicionou título à biblioteca', 'media'],
   'POST /admin/mesh/tokens': ['mesh.token_create', 'Criou um token do APIMesh', 'mesh'],
   'PUT /admin/mesh/tokens/:id': ['mesh.token_update', 'Alterou um token do APIMesh', 'mesh'],

@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Navigate, Route, Routes, useLocation } from 'react-router-dom';
-import { api, auth, setUnauthorizedHandler } from './api.js';
+import { api, auth, setUnauthorizedHandler, setPendingHandler, setMediaKey } from './api.js';
+import Pending from './pages/Pending.jsx';
 import { StoreProvider, useStore } from './store.jsx';
 import Navbar from './components/Navbar.jsx';
 import MobileNav from './components/MobileNav.jsx';
@@ -18,29 +19,62 @@ export default function App() {
   const [site, setSite] = useState(null);
   const [user, setUser] = useState(null);
   const [ready, setReady] = useState(false);
+  const [pending, setPending] = useState(null); // dispositivo à espera de aprovação
 
   useEffect(() => {
-    setUnauthorizedHandler(() => setUser(null));
+    setUnauthorizedHandler(() => { setUser(null); setPending(null); });
+    setPendingHandler((d) => setPending({ device: d.device }));
     (async () => {
       let cfg = await api('/config').catch((e) => ({ siteName: 'MOVIESFLIX', requireLogin: true, apiError: e.message }));
       if (!cfg || typeof cfg !== 'object' || !cfg.siteName) cfg = { siteName: 'MOVIESFLIX', requireLogin: true, apiError: 'Resposta inválida da API' };
       setSite(cfg);
       document.title = cfg.siteName;
       if (auth.token) {
-        try { setUser(await api('/auth/me')); } catch { auth.clear(); }
+        try {
+          const me = await api('/auth/me');
+          setMediaKey(me.media_key);
+          setUser(me);
+        } catch (e) {
+          if (e.pending) setPending({ device: null }); else auth.clear();
+        }
       }
       setReady(true);
     })();
   }, []);
 
+  // a chave dos posters (links protegidos) dura 3 dias → renova de 12 em 12 horas
+  useEffect(() => {
+    if (!user || !site?.security?.secureLinks) return undefined;
+    const t = setInterval(() => api('/auth/me').then((me) => setMediaKey(me.media_key)).catch(() => {}), 12 * 3600e3);
+    return () => clearInterval(t);
+  }, [user, site]);
+
   if (!ready) return <div className="splash"><div className="splash-logo">{site?.siteName || ''}</div></div>;
 
-  const logout = () => { auth.clear(); setUser(null); };
-  if (site.requireLogin && !user) return <Login site={site} onLogin={setUser} />;
+  const onLogin = (u, r) => {
+    if (r?.pending) { setPending({ device: r.device?.name || null }); return; }
+    setUser(u);
+    api('/auth/me').then((me) => { setMediaKey(me.media_key); setUser(me); }).catch(() => {});
+  };
+  const logout = () => {
+    if (auth.token) api('/auth/logout', { method: 'POST', keepalive: true }).catch(() => {});
+    auth.clear(); setMediaKey(null); setUser(null); setPending(null);
+  };
+  if (pending) {
+    return (
+      <Pending
+        site={site}
+        device={pending.device}
+        onApproved={(me) => { setPending(null); setMediaKey(me.media_key); setUser(me); }}
+        onCancel={logout}
+      />
+    );
+  }
+  if (site.requireLogin && !user) return <Login site={site} onLogin={onLogin} />;
 
   return (
-    <StoreProvider site={site} user={user} onLogout={logout}>
-      <Shell onLogin={setUser} />
+    <StoreProvider site={site} user={user} onLogout={logout} onUser={setUser}>
+      <Shell onLogin={onLogin} />
     </StoreProvider>
   );
 }

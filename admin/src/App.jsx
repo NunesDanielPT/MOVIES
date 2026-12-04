@@ -3,7 +3,7 @@ import BrandMark from './components/BrandMark.jsx';
 import { Navigate, NavLink, Route, Routes } from 'react-router-dom';
 import {
   LayoutDashboard, Download, Clapperboard, Inbox, Users as UsersIcon, Settings as SettingsIcon,
-  LogOut, Play, ArrowDown, ArrowUp, ExternalLink, Search, HardDrive, DatabaseZap, ScrollText, ShieldCheck, Network,
+  LogOut, Play, ArrowDown, ArrowUp, ExternalLink, Search, HardDrive, DatabaseZap, ScrollText, ShieldCheck, Network, ShieldAlert, Activity,
 } from 'lucide-react';
 import { api, auth, setUnauthorizedHandler, formatSpeed, SITE_URL } from './api.js';
 import Login from './pages/Login.jsx';
@@ -17,6 +17,8 @@ import Discover from './pages/Discover.jsx';
 import Disks from './pages/Disks.jsx';
 import Migration from './pages/Migration.jsx';
 import Mesh from './pages/Mesh.jsx';
+import Security from './pages/Security.jsx';
+import Traffic from './pages/Traffic.jsx';
 import Logs from './pages/Logs.jsx';
 import Audit from './pages/Audit.jsx';
 import { Spinner } from './components/ui.jsx';
@@ -64,6 +66,8 @@ export default function App() {
             <Route path="/biblioteca" element={<Library />} />
             <Route path="/pedidos" element={<Requests />} />
             <Route path="/utilizadores" element={<Users />} />
+            <Route path="/seguranca" element={<Security />} />
+            <Route path="/trafego" element={<Traffic />} />
             <Route path="/definicoes" element={<Settings />} />
             <Route path="*" element={<Navigate to="/" replace />} />
           </Routes>
@@ -77,6 +81,7 @@ function Sidebar({ me, onLogout }) {
   const { siteName } = useSite();
   const [summary, setSummary] = useState(null);
   const [pending, setPending] = useState(0);
+  const [sec, setSec] = useState(null);
 
   // velocidades do uTorrent a cada 10 s; pedidos pendentes só a cada 2 min e por uma contagem leve
   // (nunca vai às APIs de torrents)
@@ -86,12 +91,21 @@ function Sidebar({ me, onLogout }) {
       && api('/admin/torrents').then((d) => alive && setSummary(d.summary)).catch(() => alive && setSummary(null));
     const requests = () => document.visibilityState === 'visible'
       && api('/admin/requests/count').then((d) => alive && setPending(d.pending)).catch(() => {});
+    const security = () => document.visibilityState === 'visible'
+      && api('/admin/security/summary').then((d) => alive && setSec(d)).catch(() => {});
     torrents();
     requests();
+    security();
+    const c = setInterval(security, 30000);
+    window.addEventListener('movies:security-changed', security);
     const a = setInterval(torrents, 10000);
     const b = setInterval(requests, 120000);
     window.addEventListener('movies:requests-changed', requests);
-    return () => { alive = false; clearInterval(a); clearInterval(b); window.removeEventListener('movies:requests-changed', requests); };
+    return () => {
+      alive = false; clearInterval(a); clearInterval(b); clearInterval(c);
+      window.removeEventListener('movies:requests-changed', requests);
+      window.removeEventListener('movies:security-changed', security);
+    };
   }, []);
 
   const active = summary ? (summary.count.downloading || 0) : 0;
@@ -112,6 +126,13 @@ function Sidebar({ me, onLogout }) {
         <NavLink to="/discos"><HardDrive size={18} />Discos</NavLink>
         <NavLink to="/pedidos"><Inbox size={18} />Pedidos{pending > 0 && <span className="nav-badge">{pending}</span>}</NavLink>
         <NavLink to="/utilizadores"><UsersIcon size={18} />Utilizadores</NavLink>
+        <NavLink to="/seguranca">
+          <ShieldAlert size={18} />Segurança
+          {sec?.pending > 0 ? <span className="nav-badge" title="Dispositivos à espera de aprovação">{sec.pending}</span>
+            : sec?.alerts > 0 ? <span className="nav-badge warn" title="Alertas por ver">{sec.alerts}</span>
+              : sec?.live?.count > 0 ? <span className="nav-badge info" title="A ver agora">{sec.live.count}</span> : null}
+        </NavLink>
+        <NavLink to="/trafego"><Activity size={18} />Tráfego</NavLink>
         <NavLink to="/definicoes"><SettingsIcon size={18} />Definições</NavLink>
         <NavLink to="/migracao"><DatabaseZap size={18} />Migração</NavLink>
         <NavLink to="/apimesh"><Network size={18} />APIMesh</NavLink>

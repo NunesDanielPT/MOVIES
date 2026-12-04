@@ -29,6 +29,16 @@ export const auth = {
   clear() { store('localStorage')?.removeItem(KEY); store('sessionStorage')?.removeItem(KEY); },
 };
 
+/** identificador deste browser (para a lista de dispositivos) */
+export function deviceInfo() {
+  let id = null;
+  try {
+    id = localStorage.getItem('movies.deviceId');
+    if (!id) { id = `w-${crypto.randomUUID ? crypto.randomUUID() : Math.random().toString(36).slice(2) + Date.now().toString(36)}`; localStorage.setItem('movies.deviceId', id); }
+  } catch { /* sem localStorage */ }
+  return { id, kind: 'admin' };
+}
+
 let onUnauthorized = () => {};
 export const setUnauthorizedHandler = (fn) => { onUnauthorized = fn; };
 

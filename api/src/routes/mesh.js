@@ -10,6 +10,7 @@ import { Router } from 'express';
 import { asyncHandler, HttpError } from '../lib/util.js';
 import { meshAuth, localCatalog, localInfo } from '../lib/mesh.js';
 import { serveImage, serveSubtitle, serveStream } from '../lib/serve.js';
+import { beginStream } from '../lib/traffic.js';
 
 const r = Router();
 r.use('/mesh', meshAuth);
@@ -32,7 +33,9 @@ r.get('/mesh/media/:id/image', asyncHandler(async (req, res) => serveImage(local
 r.get('/mesh/media/:id/subtitle.vtt', asyncHandler(async (req, res) => serveSubtitle(localId(req.params.id), res)));
 r.get('/mesh/media/:id/stream', asyncHandler(async (req, res) => {
   if (!req.meshToken.allowStream) throw new HttpError(403, 'Este token só permite ver o catálogo');
-  await serveStream(localId(req.params.id), req, res);
+  const id = localId(req.params.id);
+  req._stream = await beginStream(req, id, { mesh: req.meshToken });
+  await serveStream(id, req, res);
 }));
 
 export default r;

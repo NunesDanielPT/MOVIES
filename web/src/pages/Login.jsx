@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { api, auth } from '../api.js';
+import { api, auth, deviceInfo } from '../api.js';
 
 export default function Login({ site, onLogin, embedded }) {
   const navigate = useNavigate();
@@ -15,9 +15,9 @@ export default function Login({ site, onLogin, embedded }) {
     setLoading(true);
     setError('');
     try {
-      const r = await api(mode === 'login' ? '/auth/login' : '/auth/register', { method: 'POST', body: { ...f, remember } });
+      const r = await api(mode === 'login' ? '/auth/login' : '/auth/register', { method: 'POST', body: { ...f, remember, device: deviceInfo() } });
       auth.set(r.token, remember);
-      onLogin(r.user);
+      onLogin(r.user, r);
       if (embedded) navigate('/');
     } catch (err) {
       setError(err.message);

@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import BrandMark from '../components/BrandMark.jsx';
 import { Play, LogIn } from 'lucide-react';
-import { api, auth } from '../api.js';
+import { api, auth, deviceInfo } from '../api.js';
 import { Spinner } from '../components/ui.jsx';
 import { useSite } from '../App.jsx';
 
@@ -18,7 +18,7 @@ export default function Login({ onLogin }) {
     setLoading(true);
     setError('');
     try {
-      const { token, user } = await api('/auth/login', { method: 'POST', body: { username, password, remember } });
+      const { token, user } = await api('/auth/login', { method: 'POST', body: { username, password, remember, device: deviceInfo() } });
       if (user.role !== 'admin') throw new Error('Esta conta não tem acesso de administrador');
       auth.set(token, remember);
       onLogin(user);

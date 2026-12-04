@@ -1,5 +1,6 @@
 /** Rotas do utilizador autenticado: continuar a ver, a minha lista, pedidos */
 import { Router } from 'express';
+import { heartbeat } from '../lib/traffic.js';
 import { pool } from '../db.js';
 import { requireUser } from '../middleware/auth.js';
 import { asyncHandler, HttpError, newId } from '../lib/util.js';
@@ -16,6 +17,7 @@ const LITE_SQL = LITE_FIELDS.map((f) => `m.${f}`).join(', ') + ', m.image IS NOT
 
 // grava a posição de visualização (chamado pelo player a cada ~10 s)
 r.put('/me/progress/:mediaId', asyncHandler(async (req, res) => {
+  heartbeat(req, req.params.mediaId); // o player continua aberto → o ecrã continua ocupado
   const position = Math.max(0, Math.round(Number(req.body?.position) || 0));
   const duration = Math.max(0, Math.round(Number(req.body?.duration) || 0));
   await pool.query(

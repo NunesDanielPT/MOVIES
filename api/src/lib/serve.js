@@ -4,6 +4,7 @@ import fsp from 'node:fs/promises';
 import { pool } from '../db.js';
 import { HttpError, resolveMediaFile } from './util.js';
 import { dataUriToBuffer } from './subtitles.js';
+import { pipeOut } from './traffic.js';
 
 export const MIME = { mp4: 'video/mp4', m4v: 'video/mp4', mkv: 'video/x-matroska', webm: 'video/webm', avi: 'video/x-msvideo', mov: 'video/quicktime', ts: 'video/mp2t' };
 
@@ -36,7 +37,7 @@ export async function serveStream(id, req, res) {
   const range = req.headers.range;
   if (!range) {
     res.writeHead(200, { 'Content-Length': stat.size, 'Content-Type': type, 'Accept-Ranges': 'bytes' });
-    return fs.createReadStream(file).pipe(res);
+    return pipeOut(req, fs.createReadStream(file), res);
   }
   const [s, e] = range.replace(/bytes=/, '').split('-');
   const start = parseInt(s, 10) || 0;
@@ -51,5 +52,5 @@ export async function serveStream(id, req, res) {
     'Content-Length': end - start + 1,
     'Content-Type': type,
   });
-  fs.createReadStream(file, { start, end }).pipe(res);
+  pipeOut(req, fs.createReadStream(file, { start, end }), res);
 }
