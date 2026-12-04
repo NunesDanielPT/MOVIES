@@ -11,6 +11,9 @@ services:
   movies-jackett:
     extends: { file: docker-compose.yml, service: movies-jackett }
 
+  movies-redis:
+    extends: { file: docker-compose.yml, service: movies-redis }
+
   movies-api:
     extends: { file: docker-compose.yml, service: movies-api }
     image: movies-api:local

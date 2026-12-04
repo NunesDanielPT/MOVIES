@@ -1,5 +1,6 @@
 import { pool } from '../db.js';
 import { newId } from './util.js';
+import { invalidateCatalog } from './cache.js';
 
 export const PUBLIC_FIELDS = ['id', 'name', 'ext', 'imdbid', 'image', 'type', 'disk', 'hits', 'imdbrating', 'creation_date', 'year', 'subtitle', 'season', 'episode'];
 export const LITE_FIELDS = ['id', 'name', 'ext', 'imdbid', 'type', 'disk', 'hits', 'imdbrating', 'creation_date', 'year', 'season', 'episode', 'plot', 'genre'];
@@ -68,6 +69,7 @@ export async function createMedia(data) {
   const row = { id: newId(), hits: 0, creation_date: new Date(), ...pick(data) };
   const keys = Object.keys(row);
   await pool.query(`INSERT INTO media (${keys.join(', ')}) VALUES (${keys.map(() => '?').join(', ')})`, keys.map((k) => row[k]));
+  invalidateCatalog();
   return getMedia(row.id);
 }
 
@@ -76,12 +78,14 @@ export async function updateMedia(id, data) {
   const keys = Object.keys(patch);
   if (keys.length) {
     await pool.query(`UPDATE media SET ${keys.map((k) => `${k} = ?`).join(', ')} WHERE id = ?`, [...keys.map((k) => patch[k]), id]);
+    invalidateCatalog();
   }
   return getMedia(id);
 }
 
 export async function deleteMedia(id) {
   const [r] = await pool.query('DELETE FROM media WHERE id = ?', [id]);
+  if (r.affectedRows) invalidateCatalog();
   return r.affectedRows > 0;
 }
 

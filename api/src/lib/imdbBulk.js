@@ -8,6 +8,7 @@
 import { pool } from '../db.js';
 import { getTitle } from './imdb.js';
 import { imageUrlToDataUri } from './omdb.js';
+import { invalidateCatalog } from './cache.js';
 
 const state = { job: null };
 export const imdbBulkStatus = () => (state.job ? { ...state.job, cancel: undefined } : null);
@@ -64,6 +65,7 @@ export async function startImdbBulk({ fields = 'missing', posters = 'missing', t
             if (!keys.length) continue;
             await pool.query(`UPDATE media SET ${keys.map((k) => `\`${k}\` = ?`).join(', ')} WHERE id = ?`, [...keys.map((k) => patch[k]), m.id]);
             changed++;
+            invalidateCatalog();
           }
           if (changed) job.updated++; else job.unchanged++;
         } catch (e) {

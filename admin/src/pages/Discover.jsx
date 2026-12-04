@@ -1,39 +1,40 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
-  Search, Film, Tv, Download, Check, Star, Library, Magnet, Users, Settings as Cog, Copy, Inbox, AlertTriangle, ChevronDown, ChevronUp,
+  Search, Film, Tv, Star, Settings as Cog, Inbox, AlertTriangle, Magnet, RefreshCw, TrendingUp, X,
 } from 'lucide-react';
 import TorrentGroups from '../components/TorrentGroups.jsx';
 import { AvailabilityTags, existsFor } from '../components/Availability.jsx';
 import { api } from '../api.js';
-import { Segmented, Spinner, Empty, useToast, useConfirm, Poster } from '../components/ui.jsx';
+import { Segmented, Spinner, Empty, useToast, useConfirm, Poster, Modal } from '../components/ui.jsx';
 
 /**
- * Pesquisa unificada: IMDb → para cada título, torrents nas fontes configuradas
- * (filmes: API YTS por IMDb ID + Torznab; séries: Torznab). Sem torrents → adicionar aos pedidos.
+ * Procurar: pesquisa só no IMDb (rápido, cache de 5 min). Cada título tem um botão para ir
+ * buscar os torrents às fontes configuradas (filmes: YTS + Torznab; séries: Torznab), também com
+ * cache de 5 min. Sem pesquisa, mostra o top 10 do IMDb do momento (cache de 1 dia).
  */
 export default function Discover() {
   const toast = useToast();
   const confirm = useConfirm();
   const [q, setQ] = useState('');
   const [type, setType] = useState('all');
-  const [season, setSeason] = useState('');
-  const [episode, setEpisode] = useState('');
   const [data, setData] = useState(null);
+  const [lastQ, setLastQ] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+  const [open, setOpen] = useState(null); // título do top 10 aberto (torrents)
 
   async function search(e) {
     e?.preventDefault();
-    if (!q.trim()) return;
+    const term = q.trim();
+    if (!term) return;
     setLoading(true);
     setError('');
     try {
-      const qs = new URLSearchParams({ q: q.trim() });
+      const qs = new URLSearchParams({ q: term });
       if (type !== 'all') qs.set('type', type);
-      if (season) qs.set('season', season);
-      if (episode) qs.set('episode', episode);
       setData(await api(`/admin/discover/search?${qs}`));
+      setLastQ(term);
     } catch (err) {
       setError(err.message);
       setData(null);
@@ -42,11 +43,13 @@ export default function Discover() {
     }
   }
 
-  const update = (imdbid, patch) => setData((d) => ({ ...d, results: d.results.map((r) => (r.imdbid === imdbid ? { ...r, ...patch } : r)) }));
+  function clear() { setQ(''); setData(null); setLastQ(''); setError(''); }
 
-  async function download(item, t) {
+  const patch = (imdbid, p) => setData((d) => (d ? { ...d, results: d.results.map((r) => (r.imdbid === imdbid ? { ...r, ...p } : r)) } : d));
+
+  async function download(item, t, season) {
     const dup = existsFor(item, t);
-    if (dup && !(await confirm({ title: 'Já existe', message: `${dup} Descarregar na mesma?`, confirmLabel: 'Descarregar na mesma' }))) return;
+    if (dup && !(await confirm({ title: 'Já existe', message: `${dup} Descarregar na mesma?`, confirmLabel: 'Descarregar na mesma' }))) return false;
     try {
       await api('/admin/discover/download', {
         method: 'POST',
@@ -61,18 +64,21 @@ export default function Discover() {
           },
         },
       });
-      update(item.imdbid, { torrents: item.torrents.map((x) => (x === t ? { ...x, inClient: true } : x)) });
       toast(`${item.title}${t.quality ? ` (${t.quality})` : ''} enviado para o uTorrent`);
-    } catch (err) { toast(err.message, 'error'); }
+      return true;
+    } catch (err) { toast(err.message, 'error'); return false; }
   }
 
   async function addRequest(item) {
     try {
       const r = await api('/admin/requests', { method: 'POST', body: { imdbid: item.imdbid, title: item.title, year: item.year, type: item.type, poster: item.poster } });
       window.dispatchEvent(new Event('movies:requests-changed'));
-      update(item.imdbid, { request: { id: r.id, status: 'pending' } });
+      const request = { id: r.id, status: 'pending' };
+      patch(item.imdbid, { request });
+      if (open?.imdbid === item.imdbid) setOpen({ ...open, request });
       toast(r.existing ? 'Já estava nos pedidos' : `${item.title} adicionado aos pedidos`);
-    } catch (err) { toast(err.message, 'error'); }
+      return request;
+    } catch (err) { toast(err.message, 'error'); return null; }
   }
 
   const noSources = data && !data.sources.yts && !data.sources.torznab;
@@ -82,21 +88,21 @@ export default function Discover() {
       <div className="page-head">
         <div>
           <h1>Procurar</h1>
-          <p className="muted">Procura no IMDb e, para cada título, vai buscar os torrents às fontes certas — filmes ao YTS.mx (pelo IMDb ID, prioritário) e ao Torznab, séries ao Torznab — agrupados por repositório. Sem torrents? Adiciona aos pedidos.</p>
+          <p className="muted">Procura no IMDb. Em cada título, carrega em <b>Procurar torrents</b> para ver o que há nas fontes configuradas (filmes: YTS.mx e Torznab · séries: Torznab). Sem torrents? Adiciona aos pedidos.</p>
         </div>
       </div>
 
       <form className="discover-bar" onSubmit={search}>
-        <div className="search grow"><Search size={16} /><input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Nome do filme ou série, ou tt1234567" autoFocus /></div>
+        <div className="search grow">
+          <Search size={16} />
+          <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Nome do filme ou série, ou tt1234567" autoFocus enterKeyHint="search" />
+          {q && <button type="button" className="search-clear" onClick={clear} title="Limpar"><X size={14} /></button>}
+        </div>
         <Segmented
           value={type}
           onChange={setType}
           options={[{ value: 'all', label: 'Tudo' }, { value: 'movies', label: 'Filmes', icon: Film }, { value: 'series', label: 'Séries', icon: Tv }]}
         />
-        {type !== 'movies' && <>
-          <input className="input w-num" value={season} onChange={(e) => setSeason(e.target.value.replace(/\D/g, ''))} placeholder="Temp." title="Temporada (séries)" />
-          <input className="input w-num" value={episode} onChange={(e) => setEpisode(e.target.value.replace(/\D/g, ''))} placeholder="Ep." title="Episódio (séries)" />
-        </>}
         <button className="btn btn-primary" disabled={loading || !q.trim()}>{loading ? <Spinner /> : <Search size={16} />}Procurar</button>
       </form>
 
@@ -105,31 +111,136 @@ export default function Discover() {
         <div className="alert alert-warn"><Cog size={16} />Nenhuma fonte de torrents configurada. <Link className="link" to="/definicoes">Definições → Fontes de torrents</Link></div>
       )}
 
-      {loading && <div className="loading-block"><Spinner size={22} /><p className="small muted">A procurar no IMDb e nas fontes de torrents…</p></div>}
+      {loading && <div className="loading-block"><Spinner size={22} /><p className="small muted">A procurar no IMDb…</p></div>}
 
-      {!loading && data && (data.results.length === 0
-        ? <div className="card"><Empty icon={Search} title="Nada encontrado no IMDb">Experimenta outro nome ou o IMDb ID (tt…).</Empty></div>
-        : <div className="results">{data.results.map((item) => <ResultCard key={item.imdbid} item={item} onDownload={download} onRequest={addRequest} />)}</div>)}
+      {!loading && data && (
+        <>
+          <div className="results-head">
+            <span className="muted small">{data.results.length} resultado(s) no IMDb para <b className="text">“{lastQ}”</b></span>
+            <button className="btn btn-sm btn-ghost" onClick={clear}><TrendingUp size={14} />Ver o top 10</button>
+          </div>
+          {data.results.length === 0
+            ? <div className="card"><Empty icon={Search} title="Nada encontrado no IMDb">Experimenta outro nome ou o IMDb ID (tt…).</Empty></div>
+            : <div className="results">{data.results.map((item) => <ResultCard key={item.imdbid} item={item} onDownload={download} onRequest={addRequest} />)}</div>}
+        </>
+      )}
+
+      {!loading && !data && <Trending onOpen={setOpen} />}
+
+      <Modal open={!!open} onClose={() => setOpen(null)} size="lg" title={open?.title} subtitle={open ? `${open.type === 'series' ? 'Série' : 'Filme'}${open.year ? ` · ${open.years || open.year}` : ''} · ${open.imdbid}` : ''}>
+        {open && <ResultCard item={open} onDownload={download} onRequest={addRequest} autoLoad bare />}
+      </Modal>
     </div>
   );
 }
 
+/* ---------------- Top 10 do IMDb ---------------- */
+
+function Trending({ onOpen }) {
+  const [type, setType] = useState('movies');
+  const [state, setState] = useState({ loading: true, items: [], error: '' });
+
+  useEffect(() => {
+    let alive = true;
+    setState((s) => ({ ...s, loading: true, error: '' }));
+    api(`/admin/discover/trending?type=${type}`)
+      .then((d) => alive && setState({ loading: false, items: d.results || [], error: '' }))
+      .catch((e) => alive && setState({ loading: false, items: [], error: e.message }));
+    return () => { alive = false; };
+  }, [type]);
+
+  return (
+    <section className="trending">
+      <div className="trending-head">
+        <h2><TrendingUp size={18} />Top 10 do momento no IMDb</h2>
+        <Segmented value={type} onChange={setType} options={[{ value: 'movies', label: 'Filmes', icon: Film }, { value: 'series', label: 'Séries', icon: Tv }]} />
+      </div>
+      {state.loading && <div className="loading-block"><Spinner size={20} /></div>}
+      {!state.loading && state.error && <div className="alert alert-warn"><AlertTriangle size={16} />Não foi possível obter o top 10: {state.error}</div>}
+      {!state.loading && !state.error && state.items.length === 0 && <div className="card"><Empty icon={TrendingUp} title="Sem sugestões de momento" /></div>}
+      {!state.loading && state.items.length > 0 && (
+        <div className="trend-grid">
+          {state.items.map((it, i) => (
+            <article key={it.imdbid} className="trend-card">
+              <button className="trend-poster" onClick={() => onOpen(it)} title="Procurar torrents">
+                <Poster src={it.poster} alt={it.title} />
+                <span className="trend-rank">{it.rank || i + 1}</span>
+                {(it.inLibrary || it.library) && <span className="trend-have">Na biblioteca</span>}
+              </button>
+              <div className="trend-info">
+                <div className="trend-title ellipsis" title={it.title}>{it.title}</div>
+                <div className="small muted trend-meta">
+                  <span>{it.years || it.year || ''}</span>
+                  {it.imdbrating && <span className="imdb-r"><Star size={11} fill="currentColor" />{it.imdbrating.split('/')[0]}</span>}
+                </div>
+                <button className="btn btn-sm btn-block" onClick={() => onOpen(it)}><Magnet size={13} />Procurar torrents</button>
+              </div>
+            </article>
+          ))}
+        </div>
+      )}
+    </section>
+  );
+}
+
+/* ---------------- Um título do IMDb (+ torrents a pedido) ---------------- */
+
 const REQ_LABEL = { pending: 'Nos pedidos (pendente)', approved: 'Pedido aprovado', done: 'Pedido concluído', rejected: 'Pedido recusado' };
 
-function ResultCard({ item, onDownload, onRequest }) {
+function ResultCard({ item: base, onDownload, onRequest, autoLoad = false, bare = false }) {
+  const [item, setItem] = useState(base);
+  const [season, setSeason] = useState('');
+  const [episode, setEpisode] = useState('');
+  const [tor, setTor] = useState(null); // { torrents, errors, checkedAt, meta }
+  const [loading, setLoading] = useState(false);
+
+  useEffect(() => { setItem((it) => (it.imdbid === base.imdbid ? { ...it, ...base } : base)); }, [base]);
+
+  async function loadTorrents(fresh = false) {
+    setLoading(true);
+    try {
+      const qs = new URLSearchParams({ imdbid: item.imdbid, title: item.title, type: item.type });
+      if (item.year) qs.set('year', item.year);
+      if (item.type === 'series' && season) qs.set('season', season);
+      if (item.type === 'series' && episode) qs.set('episode', episode);
+      if (fresh) qs.set('fresh', '1');
+      const d = await api(`/admin/discover/torrents?${qs}`);
+      setTor(d);
+      if (d.meta) setItem((it) => ({ ...it, ...Object.fromEntries(Object.entries(d.meta).filter(([k, v]) => v && !it[k])) }));
+    } catch (e) {
+      setTor({ torrents: [], errors: [e.message], checkedAt: null });
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  useEffect(() => { if (autoLoad && item.type !== 'series') loadTorrents(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
+  async function download(t) {
+    const ok = await onDownload(item, t, season);
+    if (ok) setTor((d) => ({ ...d, torrents: d.torrents.map((x) => (x === t ? { ...x, inClient: true } : x)) }));
+  }
+
+  async function request() {
+    const rq = await onRequest(item);
+    if (rq) setItem((it) => ({ ...it, request: rq }));
+  }
+
+  const isSeries = item.type === 'series';
+
   return (
-    <section className="card result">
+    <section className={`${bare ? '' : 'card '}result`}>
       <div className="result-poster"><Poster src={item.poster} alt={item.title} /></div>
       <div className="result-body">
         <div className="result-head">
-          <div>
-            <h3>{item.title} <span className="muted">{item.years || item.year || ''}</span></h3>
+          <div className="result-title">
+            {!bare && <h3>{item.title} <span className="muted">{item.years || item.year || ''}</span></h3>}
             <div className="result-meta small muted">
-              <span className="tag">{item.type === 'series' ? 'Série' : 'Filme'}</span>
+              <span className="tag">{isSeries ? 'Série' : 'Filme'}</span>
               <a className="link mono" href={`https://www.imdb.com/title/${item.imdbid}/`} target="_blank" rel="noreferrer">{item.imdbid}</a>
-              {item.imdbrating && <span className="imdb-r"><Star size={12} fill="currentColor" />{item.imdbrating.split('/')[0]}</span>}
+              {item.imdbrating && <span className="imdb-r"><Star size={12} fill="currentColor" />{String(item.imdbrating).split('/')[0]}</span>}
               {item.genre && <span>{item.genre}</span>}
-              {item.stars && <span className="ellipsis">{item.stars}</span>}
+              {item.stars && <span className="ellipsis result-stars">{item.stars}</span>}
             </div>
           </div>
           <div className="result-flags">
@@ -138,17 +249,33 @@ function ResultCard({ item, onDownload, onRequest }) {
           </div>
         </div>
 
-        {item.torrents.length === 0 ? (
+        <div className="torrent-actions">
+          {isSeries && <>
+            <input className="input w-num" inputMode="numeric" value={season} onChange={(e) => setSeason(e.target.value.replace(/\D/g, ''))} placeholder="Temp." title="Temporada (opcional)" />
+            <input className="input w-num" inputMode="numeric" value={episode} onChange={(e) => setEpisode(e.target.value.replace(/\D/g, ''))} placeholder="Ep." title="Episódio (opcional)" />
+          </>}
+          <button className="btn btn-sm btn-primary" onClick={() => loadTorrents(false)} disabled={loading}>
+            {loading ? <Spinner size={14} /> : <Magnet size={14} />}{tor ? 'Procurar de novo' : 'Procurar torrents'}
+          </button>
+          {tor && !loading && (
+            <button className="btn btn-sm btn-ghost" onClick={() => loadTorrents(true)} title="Ignorar a cache e perguntar de novo às fontes"><RefreshCw size={13} />Atualizar</button>
+          )}
+          {tor?.checkedAt && !loading && <span className="small dim">verificado às {new Date(tor.checkedAt).toLocaleTimeString('pt-PT', { hour: '2-digit', minute: '2-digit' })}</span>}
+        </div>
+
+        {loading && <div className="small muted torrent-loading"><Spinner size={14} />A procurar nas fontes de torrents…</div>}
+
+        {!loading && tor && (tor.torrents.length === 0 ? (
           <div className="no-torrents">
-            <span className="muted">Sem torrents disponíveis{item.errors.length ? '' : ' nas fontes configuradas'}.</span>
+            <span className="muted">Sem torrents disponíveis{tor.errors?.length ? '' : ' nas fontes configuradas'}.</span>
             {item.request
               ? <span className="small muted">Já está nos pedidos — a página Pedidos verifica de novo sempre que a abres.</span>
-              : <button className="btn btn-sm btn-primary" onClick={() => onRequest(item)}><Inbox size={14} />Adicionar aos pedidos</button>}
+              : <button className="btn btn-sm btn-primary" onClick={request}><Inbox size={14} />Adicionar aos pedidos</button>}
           </div>
         ) : (
-          <TorrentGroups torrents={item.torrents} onDownload={(t) => onDownload(item, t)} existsFor={(t) => existsFor(item, t)} />
-        )}
-        {item.errors.length > 0 && <div className="small err result-err"><AlertTriangle size={13} />{item.errors.join(' · ')}</div>}
+          <TorrentGroups torrents={tor.torrents} onDownload={download} existsFor={(t) => existsFor(item, t)} />
+        ))}
+        {!loading && tor?.errors?.length > 0 && <div className="small err result-err"><AlertTriangle size={13} />{tor.errors.join(' · ')}</div>}
       </div>
     </section>
   );

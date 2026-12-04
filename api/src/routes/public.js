@@ -11,6 +11,7 @@ import { searchSubtitles, fetchSubtitle } from '../lib/opensubs.js';
 import { S } from '../settings.js';
 import { beginStream, stopStream } from '../lib/traffic.js';
 import { mediaToken } from '../lib/security.js';
+import { cached, CATALOG_TTL } from '../lib/cache.js';
 
 const r = Router();
 r.use(['/media', '/series', '/home', '/browse', '/search', '/title', '/play'], viewer);
@@ -87,6 +88,10 @@ async function withRemote() {
 /* ---------- Home ---------- */
 
 r.get('/home', asyncHandler(async (req, res) => {
+  res.set('X-Cache-TTL', String(CATALOG_TTL)).json(await cached('catalog:home', CATALOG_TTL, buildHome));
+}));
+
+async function buildHome() {
   const [recentLocal, topLocal, ratedLocal, seriesLocal, remote] = await Promise.all([
     movies('creation_date DESC', 30),
     movies('hits DESC, creation_date DESC', 30, 'AND hits > 0'),
@@ -128,38 +133,45 @@ r.get('/home', asyncHandler(async (req, res) => {
     ...genreRows,
   ].filter((row) => row.items.length).map((row) => ({ ...row, items: row.items.map(clean) }));
 
-  res.json({ hero: hero.map(clean), rows });
-}));
+  return { hero: hero.map(clean), rows };
+}
 
 /* ---------- Navegar / pesquisar ---------- */
 
 // GET /api/browse?type=movies|series&sort=recent|hits|name|year|rating&genre=
 r.get('/browse', asyncHandler(async (req, res) => {
-  const { type = 'movies', sort = 'recent', genre } = req.query;
+  const { type = 'movies', sort = 'recent', genre = '' } = req.query;
+  const key = `catalog:browse:${type === 'series' ? 'series' : 'movies'}:${SORTS[sort] ? sort : 'recent'}:${String(genre).toLowerCase()}`;
+  res.json(await cached(key, CATALOG_TTL, () => buildBrowse(type, sort, genre)));
+}));
+
+async function buildBrowse(type, sort, genre) {
   const cmp = SORTS[sort] || SORTS.recent;
   const remote = await withRemote();
   if (type === 'series') {
     const local = (await listSeries({ sort: sort === 'rating' ? 'recent' : sort, limit: 1000 })).map(seriesCard);
-    return res.json([...local, ...remote.series].filter(hasGenre(genre)).sort(cmp).map(clean));
+    return [...local, ...remote.series].filter(hasGenre(genre)).sort(cmp).map(clean);
   }
   const order = {
     recent: 'creation_date DESC', hits: 'hits DESC', name: 'name ASC', year: 'year DESC, name ASC',
     rating: "CAST(SUBSTRING_INDEX(imdbrating, '/', 1) AS DECIMAL(3,1)) DESC",
   }[sort] || 'creation_date DESC';
   const local = await movies(order, 2000, genre ? 'AND genre LIKE ?' : '', genre ? [`%${genre}%`] : []);
-  res.json([...local, ...remote.movies.filter(hasGenre(genre))].sort(cmp).map(clean));
-}));
+  return [...local, ...remote.movies.filter(hasGenre(genre))].sort(cmp).map(clean);
+}
 
 r.get('/search', asyncHandler(async (req, res) => {
   const q = String(req.query.q || '').trim();
   if (!q) return res.json([]);
+  res.json(await cached(`catalog:search:${q.toLowerCase()}`, CATALOG_TTL, async () => {
   const [mv, sr, keys] = await Promise.all([
     movies('hits DESC, name ASC', 60, 'AND (name LIKE ? OR genre LIKE ?)', [`%${q}%`, `%${q}%`]),
     listSeries({ q, limit: 40 }),
     localKeys(),
   ]);
   const remote = await remoteSearch(q, keys).catch(() => []);
-  res.json([...sr.map(seriesCard), ...mv, ...remote].map(clean));
+  return [...sr.map(seriesCard), ...mv, ...remote].map(clean);
+  }));
 }));
 
 /* ---------- Média (formato da base de dados) ---------- */
@@ -273,13 +285,15 @@ r.get('/title/:imdbid', asyncHandler(async (req, res) => {
 /* ---------- Séries ---------- */
 
 r.get('/series', asyncHandler(async (req, res) => {
-  res.json((await listSeries({ q: req.query.q, sort: req.query.sort, limit: req.query.limit })).map(seriesCard));
+  const { q = '', sort = '', limit = '' } = req.query;
+  res.json(await cached(`catalog:series:${String(q).toLowerCase()}:${sort}:${limit}`, CATALOG_TTL,
+    async () => (await listSeries({ q: q || undefined, sort: sort || undefined, limit: limit || undefined })).map(seriesCard)));
 }));
 
 // GET /api/series/:key (nome ou imdbid) → temporadas + episódios
 r.get('/series/:key', asyncHandler(async (req, res) => {
   if (isRemoteId(req.params.key)) return res.json(await remoteSeries(req.params.key));
-  const s = await getSeries(req.params.key);
+  const s = await cached(`catalog:serie:${String(req.params.key).toLowerCase()}`, CATALOG_TTL, async () => (await getSeries(req.params.key)) || null);
   if (!s) throw new HttpError(404, 'Série não encontrada');
   res.json(s);
 }));

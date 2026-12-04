@@ -90,3 +90,5 @@ export async function getTitle(imdbid) {
     certificate: full?.certificate || null,
   };
 }
+
+export { imdbTrending } from './imdbDetails.js';

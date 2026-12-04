@@ -179,3 +179,57 @@ export async function titleDetails(imdbid, { type } = {}) {
   cache.set(imdbid, { at: t ? Date.now() : Date.now() - TTL + 10 * 60 * 1000, data });
   return data;
 }
+
+/* ---------- Top / populares do momento (painel → Procurar) ---------- */
+
+const CHART = `query C($chart: ChartTitleType!, $n: Int!) {
+  chartTitles(first: $n, chart: { chartType: $chart }) {
+    edges { currentRank node { id titleText { text } releaseYear { year endYear } titleType { id text }
+      ratingsSummary { aggregateRating } primaryImage { url } } }
+  }
+}`;
+
+const posterSmall = (u, w = 400) => (u ? u.replace(/\._V1_.*\.(jpg|png)$/i, `._V1_SX${w}.$1`) : null);
+
+/**
+ * Os 10 títulos mais populares agora no IMDb (preferindo os recentes).
+ * type: 'movies' → MOST_POPULAR_MOVIES · 'series' → MOST_POPULAR_TV.
+ * Se o IMDb falhar, nos filmes usa a API de filmes (YTS) — os mais recentes bem avaliados.
+ */
+export async function imdbTrending(type = 'movies', n = 10) {
+  const thisYear = new Date().getFullYear();
+  try {
+    const { data } = await http.post(GQL, { query: CHART, variables: { chart: type === 'series' ? 'MOST_POPULAR_TV' : 'MOST_POPULAR_MOVIES', n: 50 } });
+    const edges = data?.data?.chartTitles?.edges || [];
+    if (!edges.length) throw new Error(data?.errors?.[0]?.message || 'sem resultados');
+    const all = edges.map((e) => {
+      const t = e.node || {};
+      const r = t.ratingsSummary?.aggregateRating;
+      return {
+        imdbid: t.id,
+        title: t.titleText?.text,
+        year: t.releaseYear?.year || null,
+        years: t.releaseYear?.endYear ? `${t.releaseYear.year}–${t.releaseYear.endYear}` : null,
+        type: type === 'series' ? 'series' : 'movies',
+        kind: t.titleType?.text || '',
+        imdbrating: r ? `${r}/10` : null,
+        poster: posterSmall(t.primaryImage?.url),
+        rank: e.currentRank || null,
+      };
+    }).filter((x) => /^tt\d+$/.test(x.imdbid || '') && x.title);
+    // recentes primeiro (deste ano ou do anterior), sem perder a ordem de popularidade
+    const recent = all.filter((x) => (x.years ? Number(String(x.years).slice(-4)) : x.year) >= thisYear - 1);
+    const list = [...recent, ...all.filter((x) => !recent.includes(x))].slice(0, n);
+    return list.map((x, i) => ({ ...x, rank: i + 1, source: 'IMDb' }));
+  } catch (e) {
+    if (type === 'series') throw Object.assign(new Error(`IMDb não respondeu (${e.response?.status || e.message})`), { status: 502 });
+    const { ytsSearch, ytsConfigured } = await import('./providers.js');
+    if (!ytsConfigured()) throw Object.assign(new Error(`IMDb não respondeu (${e.response?.status || e.message})`), { status: 502 });
+    const r = await ytsSearch({ sort: 'like_count', limit: 50, minRating: 6 });
+    const recent = r.items.filter((m) => m.year >= thisYear - 1);
+    return [...recent, ...r.items.filter((m) => !recent.includes(m))].slice(0, n).map((m, i) => ({
+      imdbid: m.imdbid, title: m.title, year: m.year, type: 'movies', kind: 'Filme',
+      imdbrating: m.imdbrating, poster: m.poster, rank: i + 1, source: 'YTS',
+    }));
+  }
+}

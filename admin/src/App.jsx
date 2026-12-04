@@ -1,9 +1,10 @@
 import { createContext, useContext, useEffect, useState } from 'react';
+import { useLocation } from 'react-router-dom';
 import BrandMark from './components/BrandMark.jsx';
 import { Navigate, NavLink, Route, Routes } from 'react-router-dom';
 import {
   LayoutDashboard, Download, Clapperboard, Inbox, Users as UsersIcon, Settings as SettingsIcon,
-  LogOut, Play, ArrowDown, ArrowUp, ExternalLink, Search, HardDrive, DatabaseZap, ScrollText, ShieldCheck, Network, ShieldAlert, Activity,
+  LogOut, Play, Menu, X, ArrowDown, ArrowUp, ExternalLink, Search, HardDrive, DatabaseZap, ScrollText, ShieldCheck, Network, ShieldAlert, Activity,
 } from 'lucide-react';
 import { api, auth, setUnauthorizedHandler, formatSpeed, SITE_URL } from './api.js';
 import Login from './pages/Login.jsx';
@@ -30,6 +31,14 @@ export default function App() {
   const [site, setSite] = useState({ siteName: 'MOVIESFLIX' });
   const [me, setMe] = useState(null);
   const [checking, setChecking] = useState(!!auth.token);
+  const [navOpen, setNavOpen] = useState(false);
+  const location = useLocation();
+  // no telemóvel o menu fecha sozinho ao mudar de página
+  useEffect(() => { setNavOpen(false); }, [location.pathname]);
+  useEffect(() => {
+    document.body.classList.toggle('nav-locked', navOpen);
+    return () => document.body.classList.remove('nav-locked');
+  }, [navOpen]);
 
   const refreshSite = () => api('/config').then(setSite).catch(() => {});
 
@@ -51,7 +60,18 @@ export default function App() {
 
   return (
     <SiteCtx.Provider value={{ ...site, refreshSite, me }}>
-      <div className="app">
+      <div className={`app ${navOpen ? 'nav-open' : ''}`}>
+        <header className="topbar">
+          <button className="icon-btn topbar-menu" onClick={() => setNavOpen((v) => !v)} aria-label={navOpen ? 'Fechar menu' : 'Abrir menu'}>
+            {navOpen ? <X size={20} /> : <Menu size={20} />}
+          </button>
+          <div className="brand topbar-brand">
+            <BrandMark />
+            <span className="brand-name">{site.siteName}</span>
+            <span className="brand-tag">admin</span>
+          </div>
+        </header>
+        <div className="nav-backdrop" onClick={() => setNavOpen(false)} />
         <Sidebar me={me} onLogout={() => { auth.clear(); setMe(null); }} />
         <main className="main">
           <Routes>
