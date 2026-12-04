@@ -153,6 +153,7 @@ class MainActivity : AppCompatActivity() {
 
         findViewById<View>(R.id.rowServer).setOnClickListener { Nav.login(this) }
         findViewById<View>(R.id.rowSubs).setOnClickListener { SubtitleSettingsActivity.open(this) }
+        findViewById<View>(R.id.rowUpdate).setOnClickListener { Updater.checkNow(this, "mobile-latest", BuildConfig.VERSION_CODE) }
         findViewById<View>(R.id.rowAccount).setOnClickListener {
             AccountDialogs.open(this) { applyAvatar(); loadMy() }
         }
@@ -170,6 +171,7 @@ class MainActivity : AppCompatActivity() {
         })
 
         showTab(if (filter == null) intent.getStringExtra("tab") ?: "home" else "home")
+        if (filter == null) Updater.checkOnStart(this, "mobile-latest", BuildConfig.VERSION_CODE)
     }
 
     override fun onResume() {

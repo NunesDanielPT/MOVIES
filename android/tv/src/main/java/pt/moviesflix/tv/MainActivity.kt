@@ -97,6 +97,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         load("home")
+        Updater.checkOnStart(this, "tv-latest", BuildConfig.VERSION_CODE)
     }
 
     override fun onRestart() {
