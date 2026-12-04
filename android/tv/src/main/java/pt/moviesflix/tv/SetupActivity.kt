@@ -48,6 +48,7 @@ class SetupActivity : AppCompatActivity() {
 
         btnLogin.setOnClickListener { connect(withLogin = true) }
         btnGuest.setOnClickListener { connect(withLogin = false) }
+        findViewById<TextView>(R.id.btnSubs).setOnClickListener { SubtitleSettingsActivity.open(this) }
         btnLogout.setOnClickListener {
             pollJob?.cancel()
             setBusy(false)

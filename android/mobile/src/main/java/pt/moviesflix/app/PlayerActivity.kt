@@ -55,7 +55,7 @@ class PlayerActivity : AppCompatActivity() {
     private var nextId: String? = null
     private var nextLabel: String? = null
     private var hasSubs = false
-    private var subsOn = true
+    private var subsOn = true // lido das preferências em onCreate
     private var userSeeking = false
     private val speeds = floatArrayOf(0.5f, 0.75f, 1f, 1.25f, 1.5f)
     private var speedIdx = 2
@@ -123,9 +123,15 @@ class PlayerActivity : AppCompatActivity() {
             bumpControls()
         }
         btnSubs.setOnClickListener {
-            subsOn = !subsOn
-            applySubs()
-            bumpControls()
+            // menu: ligar/desligar e aspeto das legendas (tamanho, cor, fundo, contorno, letra, posição)
+            handler.removeCallbacks(hideControls)
+            GlassMenu.show(this, listOf("Legendas ligadas", "Legendas desligadas", "Aspeto das legendas…"), if (subsOn) 0 else 1) { i ->
+                when (i) {
+                    0, 1 -> { subsOn = i == 0; SubStyle.setEnabled(this, subsOn); applySubs() }
+                    2 -> SubtitleSettingsActivity.open(this)
+                }
+                bumpControls()
+            }
         }
         btnNext.setOnClickListener { nextId?.let { saveProgress(); load(it, resume = false) } }
 
@@ -190,6 +196,8 @@ class PlayerActivity : AppCompatActivity() {
             }
         })
         playerView.player = p
+        subsOn = SubStyle.enabled(this)
+        SubStyle.apply(playerView.subtitleView, this)
         player = p
     }
 
@@ -324,6 +332,11 @@ class PlayerActivity : AppCompatActivity() {
 
     override fun onStart() {
         super.onStart()
+        // volta do ecrã "Aspeto das legendas" com o estilo novo
+        if (::playerView.isInitialized) {
+            SubStyle.apply(playerView.subtitleView, this)
+            if (player != null && subsOn != SubStyle.enabled(this)) { subsOn = SubStyle.enabled(this); applySubs() }
+        }
         handler.post(ticker)
         handler.postDelayed(saver, 10_000)
     }

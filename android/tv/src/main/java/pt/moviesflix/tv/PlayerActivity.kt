@@ -30,6 +30,10 @@ import org.json.JSONObject
 @OptIn(UnstableApi::class)
 class PlayerActivity : AppCompatActivity() {
 
+    companion object {
+        private var subHintShown = false
+    }
+
     private lateinit var playerView: PlayerView
     private lateinit var titleView: TextView
     private var player: ExoPlayer? = null
@@ -99,6 +103,7 @@ class PlayerActivity : AppCompatActivity() {
             }
         })
         playerView.player = p
+        applySubStyle()
         player = p
     }
 
@@ -181,8 +186,23 @@ class PlayerActivity : AppCompatActivity() {
         Api.fire("/me/progress/${Api.enc(mediaId)}", "PUT", body)
     }
 
+    /** estilo e ligar/desligar das legendas, tal como escolhido em "Aspeto das legendas" */
+    private fun applySubStyle() {
+        SubStyle.apply(playerView.subtitleView, this)
+        val p = player ?: return
+        p.trackSelectionParameters = p.trackSelectionParameters.buildUpon()
+            .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, !SubStyle.enabled(this))
+            .build()
+    }
+
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         if (event.keyCode == KeyEvent.KEYCODE_BACK) return super.dispatchKeyEvent(event)
+        // ☰ Menu, botão de legendas do comando ou ▲ (com os controlos escondidos): aspeto das legendas
+        if (event.action == KeyEvent.ACTION_DOWN && (event.keyCode == KeyEvent.KEYCODE_MENU || event.keyCode == KeyEvent.KEYCODE_CAPTIONS ||
+                (event.keyCode == KeyEvent.KEYCODE_DPAD_UP && !playerView.isControllerFullyVisible))) {
+            SubtitleSettingsActivity.open(this)
+            return true
+        }
         // com os controlos escondidos, esquerda/direita avançam/recuam 10 s
         if (event.action == KeyEvent.ACTION_DOWN && !playerView.isControllerFullyVisible) {
             when (event.keyCode) {
@@ -195,6 +215,11 @@ class PlayerActivity : AppCompatActivity() {
 
     override fun onStart() {
         super.onStart()
+        if (player != null) applySubStyle()
+        if (!subHintShown) {
+            subHintShown = true
+            toast("▲ ou ☰ no comando: aspeto das legendas")
+        }
         handler.postDelayed(saver, 10_000)
     }
 

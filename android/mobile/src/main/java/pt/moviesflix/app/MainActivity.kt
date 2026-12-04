@@ -152,6 +152,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         findViewById<View>(R.id.rowServer).setOnClickListener { Nav.login(this) }
+        findViewById<View>(R.id.rowSubs).setOnClickListener { SubtitleSettingsActivity.open(this) }
         findViewById<View>(R.id.rowAccount).setOnClickListener {
             AccountDialogs.open(this) { applyAvatar(); loadMy() }
         }

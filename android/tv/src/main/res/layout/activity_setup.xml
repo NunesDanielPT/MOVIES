@@ -72,6 +72,7 @@
                 <TextView android:id="@+id/btnLogin" style="@style/TvButton" android:text="Entrar" />
                 <TextView android:id="@+id/btnGuest" style="@style/TvButton" android:text="Sem sessão" />
                 <TextView android:id="@+id/btnLogout" style="@style/TvButton" android:text="Terminar sessão" android:visibility="gone" />
+                <TextView android:id="@+id/btnSubs" style="@style/TvButton" android:text="Legendas" />
             </LinearLayout>
 
             <TextView
