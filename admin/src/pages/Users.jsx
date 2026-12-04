@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
-import { UserPlus, Pencil, Trash2, Shield, User, Save } from 'lucide-react';
+import { UserPlus, Pencil, Trash2, Shield, User, Save, MonitorSmartphone, LogOut } from 'lucide-react';
+import { DevicesTable } from './Security.jsx';
 import { api, timeAgo } from '../api.js';
 import { Modal, Field, Spinner, useToast, useConfirm, Segmented } from '../components/ui.jsx';
 import { useSite } from '../App.jsx';
@@ -12,6 +13,7 @@ export default function Users() {
   const { me } = useSite();
   const [users, setUsers] = useState(null);
   const [editing, setEditing] = useState(null);
+  const [devicesOf, setDevicesOf] = useState(null);
 
   const load = useCallback(() => api('/admin/users').then(setUsers).catch((e) => toast(e.message, 'error')), [toast]);
   useEffect(() => { load(); }, [load]);
@@ -22,6 +24,14 @@ export default function Users() {
       await api(`/admin/users/${u.id}`, { method: 'DELETE' });
       toast('Utilizador apagado');
       load();
+    } catch (e) { toast(e.message, 'error'); }
+  }
+
+  async function logoutAll(u) {
+    if (!(await confirm({ title: 'Terminar todas as sessões?', message: `@${u.username} sai em todos os dispositivos (site e APK) e tem de voltar a fazer login.`, confirmLabel: 'Terminar sessões', danger: true }))) return;
+    try {
+      await api(`/admin/security/users/${u.id}/logout-all`, { method: 'POST' });
+      toast('Sessões terminadas');
     } catch (e) { toast(e.message, 'error'); }
   }
 
@@ -66,6 +76,8 @@ export default function Users() {
                   <td><label className="switch"><input type="checkbox" checked={u.active} onChange={() => toggle(u)} disabled={u.id === me?.id} /><span /></label></td>
                   <td>
                     <div className="row-actions">
+                      <button className="icon-btn" onClick={() => setDevicesOf(u)} title="Dispositivos"><MonitorSmartphone size={15} /></button>
+                      <button className="icon-btn" onClick={() => logoutAll(u)} disabled={u.id === me?.id} title="Terminar todas as sessões"><LogOut size={15} /></button>
                       <button className="icon-btn" onClick={() => setEditing(u)} title="Editar"><Pencil size={15} /></button>
                       <button className="icon-btn danger" onClick={() => remove(u)} disabled={u.id === me?.id} title="Apagar"><Trash2 size={15} /></button>
                     </div>
@@ -77,6 +89,11 @@ export default function Users() {
         </div>
       )}
 
+      {devicesOf && (
+        <Modal open size="lg" onClose={() => setDevicesOf(null)} title={`Dispositivos de @${devicesOf.username}`} subtitle="Cada login no site ou nos APK. Termina sessões, bloqueia ou aprova pedidos.">
+          <DevicesTable userId={devicesOf.id} />
+        </Modal>
+      )}
       {editing && <UserModal user={editing} onClose={() => setEditing(null)} onSaved={() => { setEditing(null); load(); }} />}
     </div>
   );
@@ -88,15 +105,19 @@ function UserModal({ user, onClose, onSaved }) {
   const [f, setF] = useState({
     username: user.username || '', display_name: user.display_name || '', password: '',
     role: user.role || 'user', color: user.color || COLORS[Math.floor(Math.random() * COLORS.length)],
+    max_devices: user.max_devices ?? '', max_streams: user.max_streams ?? '', traffic_cap_gb: user.traffic_cap_gb ?? '', stream_mbps: user.stream_mbps ?? '',
   });
+  const limits = { max_devices: f.max_devices, max_streams: f.max_streams, traffic_cap_gb: f.traffic_cap_gb, stream_mbps: f.stream_mbps };
   const [saving, setSaving] = useState(false);
 
   async function save() {
     setSaving(true);
     try {
-      if (isNew) await api('/admin/users', { method: 'POST', body: f });
-      else {
-        const body = { display_name: f.display_name, role: f.role, color: f.color };
+      if (isNew) {
+        const created = await api('/admin/users', { method: 'POST', body: f });
+        if (Object.values(limits).some((v) => v !== '')) await api(`/admin/users/${created.id}`, { method: 'PUT', body: limits });
+      } else {
+        const body = { display_name: f.display_name, role: f.role, color: f.color, ...limits };
         if (f.password) body.password = f.password;
         await api(`/admin/users/${user.id}`, { method: 'PUT', body });
       }
@@ -131,6 +152,17 @@ function UserModal({ user, onClose, onSaved }) {
           <Segmented value={f.role} onChange={(role) => setF({ ...f, role })} options={[{ value: 'user', label: 'Utilizador' }, { value: 'admin', label: 'Admin' }]} />
         </Field>
       </div>
+      {!isNew && f.password && user.role !== 'admin' && <p className="small muted">Ao mudar a palavra-passe, a pessoa sai em todos os dispositivos.</p>}
+      {f.role !== 'admin' && <>
+        <div className="section-label mt">Limites só desta pessoa <span className="muted">(vazio = usar o valor de Segurança · 0 = sem limite)</span></div>
+        <div className="form-grid">
+          {[['max_devices', 'Máx. dispositivos'], ['max_streams', 'Máx. ecrãs ao mesmo tempo'], ['traffic_cap_gb', 'Teto mensal (GB)'], ['stream_mbps', 'Velocidade máx. (Mbps)']].map(([k, label]) => (
+            <Field key={k} label={label}>
+              <input className="input" type="number" min="0" placeholder="global" value={f[k]} onChange={(e) => setF({ ...f, [k]: e.target.value })} />
+            </Field>
+          ))}
+        </div>
+      </>}
     </Modal>
   );
 }

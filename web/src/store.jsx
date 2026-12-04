@@ -5,7 +5,7 @@ import { api, auth } from './api.js';
 const Ctx = createContext(null);
 export const useStore = () => useContext(Ctx);
 
-export function StoreProvider({ site, user, onLogout, children }) {
+export function StoreProvider({ site, user, onLogout, onUser, children }) {
   const [listKeys, setListKeys] = useState(new Set());
   const [detail, setDetail] = useState(null); // cartão aberto no modal
   const [toast, setToast] = useState(null);
@@ -37,7 +37,7 @@ export function StoreProvider({ site, user, onLogout, children }) {
   }, [listKeys, user, loadList, notify]);
 
   return (
-    <Ctx.Provider value={{ site, user, onLogout, listKeys, toggleList, detail, openDetail: setDetail, closeDetail: () => setDetail(null), notify }}>
+    <Ctx.Provider value={{ site, user, onLogout, setUser: onUser, listKeys, toggleList, detail, openDetail: setDetail, closeDetail: () => setDetail(null), notify }}>
       {children}
       {toast && <div className="toast">{toast}</div>}
     </Ctx.Provider>

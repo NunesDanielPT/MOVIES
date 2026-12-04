@@ -111,6 +111,10 @@ button, input, select { font: inherit; color: inherit; }
 .row-wrap { position: relative; }
 .row-track { display: flex; gap: 8px; overflow-x: auto; overflow-y: visible; scroll-snap-type: x proximity; scroll-padding: 0 var(--pad); padding: 26px var(--pad) 34px; margin: -26px 0 -34px; scrollbar-width: none; }
 .row-track::-webkit-scrollbar { display: none; }
+@media (hover: hover) and (pointer: fine) { .row-track { cursor: grab; } }
+.row-track.dragging { cursor: grabbing; scroll-snap-type: none; user-select: none; }
+.row-track.dragging .card { pointer-events: none; }
+.row-track .art { -webkit-user-drag: none; user-select: none; }
 .row-arrow { position: absolute; top: 0; bottom: 0; z-index: 10; width: var(--pad); min-width: 40px; border: 0; background: rgba(20, 20, 20, 0.55); color: #fff; cursor: pointer; opacity: 0; transition: opacity 0.2s, background 0.2s; display: grid; place-items: center; }
 .row-arrow.left { left: 0; }
 .row-arrow.right { right: 0; }
@@ -415,4 +419,45 @@ button, input, select { font: inherit; color: inherit; }
   .teaser-mute { right: 20px; bottom: 20px; }
   .cast-row { grid-auto-columns: 88px; }
   .cast-photo { width: 78px; height: 78px; }
+}
+
+/* ---------- A minha conta / à espera de aprovação ---------- */
+.account { position: relative; max-width: 560px; margin: 40px auto; padding: 34px 36px 30px; background: #141414; border-radius: 10px; box-shadow: 0 30px 90px rgba(0, 0, 0, 0.8); animation: pop 0.25s cubic-bezier(0.2, 0.8, 0.2, 1); }
+.account h2 { margin: 0 0 18px; font-size: 26px; }
+.account-tabs { display: flex; gap: 4px; border-bottom: 1px solid rgba(255, 255, 255, 0.12); margin-bottom: 22px; overflow-x: auto; }
+.account-tabs button { display: inline-flex; align-items: center; gap: 8px; padding: 10px 14px; border: 0; background: none; color: var(--muted); font-weight: 700; font-size: 14.5px; cursor: pointer; border-bottom: 2px solid transparent; margin-bottom: -1px; white-space: nowrap; }
+.account-tabs button:hover { color: #fff; }
+.account-tabs button.active { color: #fff; border-bottom-color: var(--red); }
+.account-body { display: grid; gap: 16px; }
+.account-preview { display: flex; align-items: center; gap: 16px; }
+.account-preview b { font-size: 18px; }
+.avatar-xl { width: 72px; height: 72px; border-radius: 8px; font-size: 32px; transition: background 0.2s; }
+.account-field { display: grid; gap: 8px; }
+.account-field > span { font-size: 13px; font-weight: 700; color: var(--muted); }
+.account-field .login-input { height: 48px; }
+.login-input.invalid { border-color: #e87c03; }
+.color-grid { display: flex; flex-wrap: wrap; gap: 10px; }
+.color-swatch { position: relative; width: 42px; height: 42px; border-radius: 8px; border: 2px solid transparent; display: grid; place-items: center; color: #fff; cursor: pointer; transition: transform 0.12s; font-size: 20px; font-weight: 700; }
+.color-swatch:hover { transform: scale(1.08); }
+.color-swatch.active { border-color: #fff; box-shadow: 0 0 0 2px #141414 inset; }
+.color-custom { background: conic-gradient(#e50914, #f5a623, #2bb673, #3b82f6, #a855f7, #ec4899, #e50914); }
+.color-custom input { position: absolute; inset: 0; opacity: 0; cursor: pointer; width: 100%; height: 100%; }
+.account-actions { display: flex; justify-content: flex-end; }
+.device-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.device-list li { display: flex; align-items: center; gap: 14px; padding: 12px 14px; border-radius: 8px; background: rgba(255, 255, 255, 0.05); }
+.device-icon { width: 40px; height: 40px; border-radius: 8px; display: grid; place-items: center; background: rgba(255, 255, 255, 0.08); flex: none; }
+.device-info { flex: 1; min-width: 0; }
+.device-badge { display: inline-block; margin-left: 8px; padding: 1px 7px; border-radius: 4px; font-size: 11px; font-weight: 800; background: rgba(43, 182, 115, 0.18); color: #46d08a; vertical-align: 2px; }
+.device-badge.warn { background: rgba(245, 166, 35, 0.18); color: #f5a623; }
+.pending-box { text-align: center; justify-items: center; }
+.pending-box p { margin: 0; line-height: 1.5; }
+.pending-icon { width: 72px; height: 72px; border-radius: 50%; display: grid; place-items: center; background: rgba(229, 9, 20, 0.15); color: var(--red); }
+.pending-dots { display: flex; gap: 8px; margin: 6px 0; }
+.pending-dots span { width: 9px; height: 9px; border-radius: 50%; background: var(--red); animation: pdot 1.2s ease-in-out infinite; }
+.pending-dots span:nth-child(2) { animation-delay: 0.2s; }
+.pending-dots span:nth-child(3) { animation-delay: 0.4s; }
+@keyframes pdot { 0%, 100% { opacity: 0.25; transform: scale(0.8); } 50% { opacity: 1; transform: scale(1); } }
+@media (max-width: 600px) {
+  .account { margin: 0; min-height: 100%; border-radius: 0; padding: 26px 18px; }
+  .device-list li { flex-wrap: wrap; }
 }

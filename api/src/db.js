@@ -202,6 +202,69 @@ const TABLES = [
     KEY idx_user (username)
   ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
 
+  // segurança: um registo por dispositivo com sessão (site, APK telemóvel, APK TV, painel)
+  `CREATE TABLE IF NOT EXISTS devices (
+    id          CHAR(24)     NOT NULL PRIMARY KEY,
+    user_id     CHAR(24)     NOT NULL,
+    client_id   VARCHAR(64)  NULL,
+    name        VARCHAR(120) NULL,
+    kind        VARCHAR(16)  NOT NULL DEFAULT 'web',
+    user_agent  VARCHAR(300) NULL,
+    status      VARCHAR(16)  NOT NULL DEFAULT 'active',
+    ip          VARCHAR(64)  NULL,
+    location    VARCHAR(120) NULL,
+    created_at  DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    approved_at DATETIME     NULL,
+    last_seen   DATETIME     NULL,
+    KEY idx_user (user_id),
+    KEY idx_client (user_id, client_id)
+  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
+
+  // IPs de onde cada conta entrou (para o alerta "demasiados IPs")
+  `CREATE TABLE IF NOT EXISTS user_ips (
+    user_id    CHAR(24)     NOT NULL,
+    ip         VARCHAR(64)  NOT NULL,
+    location   VARCHAR(120) NULL,
+    first_seen DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    last_seen  DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (user_id, ip),
+    KEY idx_seen (last_seen)
+  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
+
+  // sessões de visualização (tráfego por utilizador/dispositivo/título)
+  `CREATE TABLE IF NOT EXISTS play_sessions (
+    id          BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+    user_id     CHAR(24)     NULL,
+    username    VARCHAR(100) NULL,
+    device_id   CHAR(24)     NULL,
+    device_name VARCHAR(120) NULL,
+    kind        VARCHAR(16)  NOT NULL DEFAULT 'web',
+    media_id    VARCHAR(96)  NULL,
+    title       VARCHAR(300) NULL,
+    ip          VARCHAR(64)  NULL,
+    location    VARCHAR(120) NULL,
+    started_at  DATETIME     NOT NULL,
+    last_at     DATETIME     NOT NULL,
+    bytes       BIGINT UNSIGNED NOT NULL DEFAULT 0,
+    KEY idx_started (started_at),
+    KEY idx_user (user_id, started_at)
+  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
+
+  `CREATE TABLE IF NOT EXISTS security_alerts (
+    id        BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+    ts        DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    type      VARCHAR(32)  NOT NULL,
+    severity  VARCHAR(12)  NOT NULL DEFAULT 'warn',
+    user_id   CHAR(24)     NULL,
+    username  VARCHAR(100) NULL,
+    device_id CHAR(24)     NULL,
+    ip        VARCHAR(64)  NULL,
+    message   VARCHAR(500) NOT NULL,
+    action    VARCHAR(32)  NULL,
+    seen      TINYINT(1)   NOT NULL DEFAULT 0,
+    KEY idx_ts (ts)
+  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
+
   // metadados de torrents adicionados a partir da pesquisa (para pré-preencher a importação)
   `CREATE TABLE IF NOT EXISTS torrent_meta (
     hash       CHAR(40)     NOT NULL PRIMARY KEY,
@@ -237,6 +300,14 @@ async function tableInfo(name) {
   );
   return rows[0] || null;
 }
+
+const USER_COLUMNS = [
+  ['users', 'sessions_valid_after', 'DATETIME NULL'], // sessões criadas antes disto deixam de valer
+  ['users', 'max_devices', 'INT NULL'],               // NULL = valor global
+  ['users', 'max_streams', 'INT NULL'],
+  ['users', 'traffic_cap_gb', 'INT NULL'],            // NULL = global, 0 = sem limite
+  ['users', 'stream_mbps', 'INT NULL'],               // NULL = global, 0 = sem limite
+];
 
 const REQUEST_COLUMNS = [
   ['requests', 'imdbrating', 'VARCHAR(16) NULL'],
@@ -288,6 +359,7 @@ async function migrateOnce() {
     await pool.query(sql.replace(/DEFAULT CHARSET=\w+ COLLATE=\w+/, `DEFAULT CHARSET=${charset} COLLATE=${coll}`));
   }
   await addMissingColumns('requests', REQUEST_COLUMNS);
+  await addMissingColumns('users', USER_COLUMNS);
   // ids remotos do APIMesh (r.<servidor>.<id>) não cabem em CHAR(24)
   const [[wp]] = await pool.query("SELECT CHARACTER_MAXIMUM_LENGTH AS n FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'watch_progress' AND COLUMN_NAME = 'media_id'");
   if (wp && Number(wp.n) < 96) await pool.query('ALTER TABLE watch_progress MODIFY media_id VARCHAR(96) NOT NULL');

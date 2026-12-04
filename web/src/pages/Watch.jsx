@@ -22,12 +22,20 @@ export default function Watch() {
   const [subs, setSubs] = useState({ stored: false, online: [], loading: true });
   const [sub, setSub] = useState('off'); // 'off' | 'stored' | id da legenda online
   const [subMenu, setSubMenu] = useState(false);
+  // como pedir o vídeo: undefined = a verificar · null = ?t= de sempre · "st=…" = link protegido
+  const [playQ, setPlayQ] = useState(undefined);
+  const recovering = useRef(false);
   const counted = useRef(false);
   const dismissed = useRef(false);
   const lastSave = useRef(0);
 
   useEffect(() => {
     setMedia(null); setNext(null); setShowNext(false); setError(''); setIntro('pending'); counted.current = false; dismissed.current = false;
+    setPlayQ(undefined);
+    // reserva o ecrã e obtém o link do vídeo (ecrãs a mais / teto / link protegido)
+    api(`/play/${id}`, { method: 'POST' })
+      .then((p) => setPlayQ(p?.query || null))
+      .catch((e) => { if (e.status === 404 && !e.code) setPlayQ(null); else setError(e.message); });
     (async () => {
       try {
         const m = await api(`/media/${id}?lite=1`);
@@ -76,9 +84,10 @@ export default function Watch() {
   };
 
   useEffect(() => {
-    const onHide = () => save(true);
+    const stop = () => api(`/play/${id}/stop`, { method: 'POST', keepalive: true }).catch(() => {});
+    const onHide = () => { save(true); stop(); };
     window.addEventListener('pagehide', onHide);
-    return () => { window.removeEventListener('pagehide', onHide); save(true); };
+    return () => { window.removeEventListener('pagehide', onHide); save(true); stop(); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id]);
 
@@ -105,6 +114,28 @@ export default function Watch() {
     save(false);
     if (next && !dismissed.current && v.duration && v.duration - v.currentTime < 25 && !showNext) { setShowNext(true); setCountdown(10); }
     if (showNext && v.duration - v.currentTime > 30) setShowNext(false);
+  };
+
+  // o vídeo falhou a meio: link expirado (renova e continua) ou sessão/ecrã recusado (mostra o motivo)
+  const onVideoError = async () => {
+    const v = video.current;
+    if (!v || recovering.current || playQ === undefined) return;
+    recovering.current = true;
+    const at = v.currentTime || 0;
+    try {
+      const p = await api(`/play/${id}`, { method: 'POST' });
+      const q = p?.query || null;
+      if (q !== playQ) {
+        setPlayQ(q);
+        v.addEventListener('loadedmetadata', () => { v.currentTime = at; v.play().catch(() => {}); }, { once: true });
+      } else {
+        setError('Não foi possível reproduzir este ficheiro. Se for .mkv/.avi, o browser pode não suportar o formato — converte para .mp4 (H.264/AAC).');
+      }
+    } catch (e) {
+      setError(e.message);
+    } finally {
+      setTimeout(() => { recovering.current = false; }, 3000);
+    }
   };
 
   const onPlay = () => {
@@ -174,7 +205,8 @@ export default function Watch() {
           key={id}
           ref={video}
           className="watch-video"
-          src={streamUrl(id)}
+          src={playQ === undefined ? undefined : streamUrl(id, playQ)}
+          onError={onVideoError}
           controls
           autoPlay={intro === false}
           crossOrigin={API_IS_CROSS_ORIGIN ? 'anonymous' : undefined}
@@ -183,13 +215,12 @@ export default function Watch() {
           onPause={() => save(true)}
           onPlay={onPlay}
           onEnded={() => { save(true); if (next) navigate(`/ver/${next.id}`, { replace: true, state: { fromNext: true } }); }}
-          onError={() => setError('Não foi possível reproduzir este ficheiro. Se for .mkv/.avi, o browser pode não suportar o formato — converte para .mp4 (H.264/AAC).')}
         >
           {sub !== 'off' && (
             <track
               key={sub}
               kind="subtitles"
-              src={sub === 'stored' ? subtitleUrl(id) : onlineSubtitleUrl(id, sub)}
+              src={sub === 'stored' ? subtitleUrl(id, playQ) : onlineSubtitleUrl(id, sub, playQ)}
               srcLang={sub === 'stored' ? 'pt' : (subs.online.find((x) => x.id === sub)?.iso || 'und')}
               label={sub === 'stored' ? 'Legenda' : (subs.online.find((x) => x.id === sub)?.language || 'Legenda')}
               default

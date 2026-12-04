@@ -16,6 +16,7 @@
  */
 import crypto from 'node:crypto';
 import axios from 'axios';
+import { pipeOut } from './traffic.js';
 import { pool } from '../db.js';
 import { S } from '../settings.js';
 import { HttpError } from './util.js';
@@ -410,6 +411,7 @@ async function proxy(rid, kind, req, res) {
   const out = {};
   for (const h of pass) if (r.headers[h]) out[h] = r.headers[h];
   res.writeHead(r.status, out);
+  if (kind === 'stream') return pipeOut(req, r.data, res);
   r.data.pipe(res);
   r.data.on('error', () => res.destroy());
 }

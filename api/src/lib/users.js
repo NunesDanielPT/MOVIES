@@ -2,9 +2,10 @@ import { pool } from '../db.js';
 import { config } from '../config.js';
 import { newId, HttpError } from './util.js';
 import { hashPassword } from '../middleware/auth.js';
+import { invalidateUser, logoutAll, hooks } from './security.js';
 
 const COLORS = ['#e50914', '#f5a623', '#2bb673', '#3b82f6', '#a855f7', '#ec4899', '#14b8a6', '#f97316'];
-const FIELDS = 'id, username, display_name, role, color, active, created_at, last_login';
+const FIELDS = 'id, username, display_name, role, color, active, created_at, last_login, max_devices, max_streams, traffic_cap_gb, stream_mbps';
 
 export const publicUser = (u) => u && ({
   id: u.id,
@@ -15,6 +16,10 @@ export const publicUser = (u) => u && ({
   active: !!u.active,
   created_at: u.created_at,
   last_login: u.last_login,
+  max_devices: u.max_devices ?? null,
+  max_streams: u.max_streams ?? null,
+  traffic_cap_gb: u.traffic_cap_gb ?? null,
+  stream_mbps: u.stream_mbps ?? null,
 });
 
 /** cria o primeiro administrador a partir de ADMIN_USER/ADMIN_PASS se não existir nenhum */
@@ -59,7 +64,9 @@ export async function createUser({ username, password, role = 'user', display_na
   return getUser(id);
 }
 
-export async function updateUser(id, { display_name, password, role, color, active }, actingUserId) {
+const optInt = (v) => (v === '' || v === null ? null : Math.max(0, Math.round(Number(v)) || 0));
+
+export async function updateUser(id, { display_name, password, role, color, active, max_devices, max_streams, traffic_cap_gb, stream_mbps }, actingUserId) {
   const user = await getUser(id);
   if (!user) throw new HttpError(404, 'Utilizador não encontrado');
   const demoting = (role && role !== 'admin' && user.role === 'admin') || (active === false && user.role === 'admin');
@@ -74,11 +81,19 @@ export async function updateUser(id, { display_name, password, role, color, acti
   if (color !== undefined) { sets.push('color = ?'); args.push(color); }
   if (role !== undefined) { sets.push('role = ?'); args.push(role === 'admin' ? 'admin' : 'user'); }
   if (active !== undefined) { sets.push('active = ?'); args.push(active ? 1 : 0); }
+  // limites por utilizador (vazio = usar o valor global)
+  for (const [k, v] of Object.entries({ max_devices, max_streams, traffic_cap_gb, stream_mbps })) {
+    if (v !== undefined) { sets.push(`${k} = ?`); args.push(optInt(v)); }
+  }
   if (password) {
     if (String(password).length < 4) throw new HttpError(400, 'Palavra-passe com pelo menos 4 caracteres');
     sets.push('password_hash = ?'); args.push(await hashPassword(password));
   }
   if (sets.length) await pool.query(`UPDATE users SET ${sets.join(', ')} WHERE id = ?`, [...args, id]);
+  invalidateUser(id);
+  // o admin mudou a palavra-passe de outra pessoa → termina todas as sessões dela
+  if (password && actingUserId && actingUserId !== id) await logoutAll(id);
+  if (active === false) hooks.cutUser(id);
   return getUser(id);
 }
 
@@ -92,5 +107,8 @@ export async function deleteUser(id, actingUserId) {
   }
   await pool.query('DELETE FROM watch_progress WHERE user_id = ?', [id]);
   await pool.query('DELETE FROM my_list WHERE user_id = ?', [id]);
+  await pool.query('DELETE FROM devices WHERE user_id = ?', [id]);
   await pool.query('DELETE FROM users WHERE id = ?', [id]);
+  invalidateUser(id);
+  hooks.cutUser(id);
 }

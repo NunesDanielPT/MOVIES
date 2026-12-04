@@ -28,8 +28,27 @@ export const auth = {
   clear() { store('localStorage')?.removeItem(KEY); store('sessionStorage')?.removeItem(KEY); },
 };
 
+/** identificador deste browser (aparece em "Os meus dispositivos" e no painel) */
+export function deviceInfo() {
+  let id = null;
+  try {
+    id = localStorage.getItem('movies.deviceId');
+    if (!id) {
+      id = `w-${window.crypto?.randomUUID ? window.crypto.randomUUID() : `${Math.random().toString(36).slice(2)}${Date.now().toString(36)}`}`;
+      localStorage.setItem('movies.deviceId', id);
+    }
+  } catch { /* sem localStorage */ }
+  return { id, kind: 'web' };
+}
+
 let onUnauthorized = () => {};
 export const setUnauthorizedHandler = (fn) => { onUnauthorized = fn; };
+let onPending = () => {};
+export const setPendingHandler = (fn) => { onPending = fn; };
+
+// chave dos posters quando os "links protegidos" estão ligados (o passe da sessão não vai nos links)
+let mediaKey = null;
+export const setMediaKey = (k) => { mediaKey = k || null; };
 
 export async function api(path, { method = 'GET', body, keepalive } = {}) {
   const headers = {};
@@ -48,15 +67,25 @@ export async function api(path, { method = 'GET', body, keepalive } = {}) {
     auth.clear();
     onUnauthorized();
   }
-  if (!res.ok) throw new Error((data && data.error) || `Erro ${res.status}`);
+  // dispositivo à espera de aprovação do administrador
+  if (res.status === 403 && data && data.pending) onPending(data);
+  if (!res.ok) {
+    const err = new Error((data && data.error) || `Erro ${res.status}`);
+    err.status = res.status;
+    err.code = data?.code;
+    err.pending = !!data?.pending;
+    throw err;
+  }
   return data;
 }
 
 const tq = () => (auth.token ? `?t=${encodeURIComponent(auth.token)}` : '');
-export const imageUrl = (id) => (id ? `${BASE}/media/${id}/image${tq()}` : null);
-export const streamUrl = (id) => `${BASE}/media/${id}/stream${tq()}`;
-export const subtitleUrl = (id) => `${BASE}/media/${id}/subtitle.vtt${tq()}`;
-export const onlineSubtitleUrl = (id, subId) => `${BASE}/media/${id}/subtitles/${subId}.vtt${tq()}`;
+// q = "st=…" devolvido por /api/play (links protegidos); sem isso usa o ?t= de sempre
+const mq = (q) => (q ? `?${q}` : tq());
+export const imageUrl = (id) => (id ? `${BASE}/media/${id}/image${mediaKey ? `?k=${encodeURIComponent(mediaKey)}` : tq()}` : null);
+export const streamUrl = (id, q) => `${BASE}/media/${id}/stream${mq(q)}`;
+export const subtitleUrl = (id, q) => `${BASE}/media/${id}/subtitle.vtt${mq(q)}`;
+export const onlineSubtitleUrl = (id, subId, q) => `${BASE}/media/${id}/subtitles/${subId}.vtt${mq(q)}`;
 
 export const pad2 = (n) => String(n ?? 0).padStart(2, '0');
 export const epCode = (s, e) => `T${s}:E${e}`;
