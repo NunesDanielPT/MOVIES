@@ -2,8 +2,8 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { Film, Tv, Search, Plus, Captions, Star, Eye, Clapperboard, LayoutGrid, Rows3, Trash2, Pencil, X, Network, HardDrive, Layers, RefreshCw, Wand2 } from 'lucide-react';
 import { api, imageUrl, timeAgo } from '../api.js';
-import { Segmented, Spinner, Empty, Poster, Modal, useToast } from '../components/ui.jsx';
-import { useConvertJobs, isMp4, ConvertState, cancelJob } from '../components/Convert.jsx';
+import { Segmented, Spinner, Empty, Poster, Modal, useToast, useConfirm } from '../components/ui.jsx';
+import { useConvertJobs, isMp4, ConvertState, cancelJob, confirmReconvert } from '../components/Convert.jsx';
 import MediaEditor from './MediaEditor.jsx';
 import SeriesModal from './SeriesModal.jsx';
 import BulkDeleteModal from '../components/BulkDeleteModal.jsx';
@@ -72,10 +72,15 @@ export default function Library() {
     /* eslint-disable-next-line */
   }, [doneCount]);
 
-  const selectedToConvert = tab === 'movies' ? localItems.filter((it) => selected.has(keyOf(it)) && !isMp4(it.ext) && !['queued', 'running'].includes(byMedia[it.id]?.state)) : [];
-  async function convertSelected() {
+  const confirm = useConfirm();
+  const selFree = tab === 'movies' ? localItems.filter((it) => selected.has(keyOf(it)) && !['queued', 'running'].includes(byMedia[it.id]?.state)) : [];
+  const selectedToConvert = selFree.filter((it) => !isMp4(it.ext));
+  const selectedMp4 = selFree.filter((it) => isMp4(it.ext));
+  async function convertSelected(force = false) {
+    const list = force ? selectedMp4 : selectedToConvert;
+    if (force && !(await confirmReconvert(confirm, list.length))) return;
     try {
-      const r = await api('/admin/media/convert', { method: 'POST', body: { ids: selectedToConvert.map((it) => it.id) } });
+      const r = await api('/admin/media/convert', { method: 'POST', body: { ids: list.map((it) => it.id), force } });
       toast(`${r.queued} na fila de conversão${r.skipped.length ? ` · ${r.skipped.length} ignorado(s)` : ''}`);
       refreshJobs();
     } catch (e) { toast(e.message, 'error'); }
@@ -129,7 +134,8 @@ export default function Library() {
       {selected.size > 0 && (
         <div className="bulkbar">
           <span><b>{selected.size}</b> {tab === 'movies' ? 'filme(s)' : 'série(s)'} selecionado(s)</span>
-          {selectedToConvert.length > 0 && <button className="btn btn-sm btn-ghost" onClick={convertSelected}><Wand2 size={14} />Converter para MP4 ({selectedToConvert.length})</button>}
+          {selectedToConvert.length > 0 && <button className="btn btn-sm btn-ghost" onClick={() => convertSelected(false)}><Wand2 size={14} />Converter para MP4 ({selectedToConvert.length})</button>}
+          {selectedMp4.length > 0 && <button className="btn btn-sm btn-ghost" onClick={() => convertSelected(true)} title="Volta a codificar com as definições atuais do ffmpeg"><RefreshCw size={14} />Reconverter ({selectedMp4.length})</button>}
           <button className="btn btn-sm btn-danger-ghost" onClick={askDelete}><Trash2 size={14} />Apagar selecionados</button>
           <button className="btn btn-sm btn-ghost ml-auto" onClick={() => setSelected(new Set())}><X size={14} />Limpar seleção</button>
         </div>

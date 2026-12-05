@@ -65,7 +65,9 @@ export function startFileJob({ src, dest, mode = 'hardlink', label }) {
 
   (async () => {
     await fsp.mkdir(path.dirname(dest), { recursive: true });
-    try { await fsp.access(dest); throw new Error('O ficheiro de destino já existe'); } catch (e) { if (e.code !== 'ENOENT') throw e; }
+    if (!inPlace) {
+      try { await fsp.access(dest); throw new Error('O ficheiro de destino já existe'); } catch (e) { if (e.code !== 'ENOENT') throw e; }
+    }
 
     if (mode === 'move') {
       try {
@@ -179,22 +181,26 @@ function pump() {
  * onDone({ subtitleVtt }) recebe a 1.ª legenda de texto embutida, se existir.
  * mediaId (opcional) liga a tarefa a um título da biblioteca.
  */
-export function startConvertJob({ src, dest, mode = 'copy', label, onDone, mediaId = null }) {
+export function startConvertJob({ src, dest, mode = 'copy', label, onDone, mediaId = null, force = false }) {
+  // reconversão do próprio ficheiro (.mp4 → .mp4): escreve ao lado e só substitui no fim
+  const inPlace = path.resolve(src) === path.resolve(dest);
   const job = {
-    id: crypto.randomUUID(), label, src, dest, mode: 'convert', state: 'queued', progress: 0, error: null, mediaId,
+    id: crypto.randomUUID(), label, src, dest, mode: 'convert', state: 'queued', progress: 0, error: null, mediaId, force: !!force,
     method: 'ffmpeg', createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(),
   };
   jobs.set(job.id, job);
 
   const work = async () => {
     await fsp.mkdir(path.dirname(dest), { recursive: true });
-    try { await fsp.access(dest); throw new Error('O ficheiro de destino já existe'); } catch (e) { if (e.code !== 'ENOENT') throw e; }
+    if (!inPlace) {
+      try { await fsp.access(dest); throw new Error('O ficheiro de destino já existe'); } catch (e) { if (e.code !== 'ENOENT') throw e; }
+    }
     const info = await probe(src);
     if (!info.video) throw new Error('Sem faixa de vídeo');
     const tmp = `${dest}.part.mp4`;
 
     const encode = (backend) => {
-      const { args, label: how } = buildArgs({ src, out: tmp, info, backend });
+      const { args, label: how } = buildArgs({ src, out: tmp, info, backend, force });
       job.method = `ffmpeg: ${how}`;
       job.backend = backend;
       job.command = `ffmpeg ${args.join(' ')}`;
@@ -233,11 +239,10 @@ export function startConvertJob({ src, dest, mode = 'copy', label, onDone, media
       await encode('cpu').catch(async (e2) => { await fsp.unlink(tmp).catch(() => {}); throw e2; });
     }
     stoppers.delete(job.id);
-    await fsp.rename(tmp, dest);
-
-    // legenda de texto embutida (mkv) → WebVTT
+    // legenda de texto embutida (mkv) → WebVTT (lida antes de substituir o original)
     const subtitleVtt = S.ffmpeg?.extractSubs !== false ? await extractEmbeddedSubtitle(src, info) : null;
-    if (mode === 'move') await fsp.unlink(src).catch(() => {});
+    await fsp.rename(tmp, dest);
+    if (mode === 'move' && !inPlace) await fsp.unlink(src).catch(() => {});
     update(job, { state: 'done', progress: 100 });
     if (onDone) await onDone({ subtitleVtt }).catch(() => {});
   };

@@ -170,7 +170,7 @@ Tabela `media` com os campos obrigatórios (mais `season`, `episode`, `plot`, `g
   - filmes: `<pasta do disco>/movies/<imdbid>.mp4` → ex.: `movies/tt8310486.mp4`
   - episódios: `<pasta do disco>/series/<imdbid>_s01_e01.mp4` → ex.: `series/tt14452776_s01_e01.mp4`
   - os padrões (incluindo as subpastas `movies/` e `series/`) mudam-se em **Definições → Ficheiros da biblioteca**
-  - na importação, o ficheiro fica com a extensão original (`{imdbid}.mkv`…) e as legendas de texto embutidas são aproveitadas; na **Biblioteca**, títulos e episódios que não são MP4 têm o botão **Converter para MP4** (um título, os selecionados, uma temporada ou a série inteira). As conversões correm uma de cada vez, em fila, e podem ser paradas em **Definições → Tarefas** (o original só é substituído no fim, se correr bem); o IMDb ID é obrigatório
+  - na importação, o ficheiro fica com a extensão original (`{imdbid}.mkv`…) e as legendas de texto embutidas são aproveitadas; na **Biblioteca**, títulos e episódios que não são MP4 têm o botão **Converter para MP4** (um título, os selecionados, uma temporada ou a série inteira), e os que já são MP4 têm **Reconverter** (recodifica com as definições atuais do ffmpeg). As conversões correm uma de cada vez, em fila, e podem ser paradas em **Definições → Tarefas** (o original só é substituído no fim, se correr bem); o IMDb ID é obrigatório
 - As tabelas são criadas/atualizadas automaticamente no arranque da API (referência em `api/schema.sql`)
 
 ---

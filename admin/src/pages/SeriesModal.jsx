@@ -1,14 +1,15 @@
 import { useEffect, useRef, useState } from 'react';
 import { Save, Trash2, Pencil, Captions, Eye, RefreshCw, Wand2 } from 'lucide-react';
-import { useConvertJobs, isMp4, ConvertState, cancelJob } from '../components/Convert.jsx';
+import { useConvertJobs, isMp4, ConvertState, cancelJob, confirmReconvert } from '../components/Convert.jsx';
 import { api, imageUrl, epCode, timeAgo } from '../api.js';
-import { Modal, Field, Spinner, useToast, Poster } from '../components/ui.jsx';
+import { Modal, Field, Spinner, useToast, useConfirm, Poster } from '../components/ui.jsx';
 import ImdbPicker from '../components/ImdbPicker.jsx';
 import MediaEditor from './MediaEditor.jsx';
 import DeleteModal from '../components/DeleteModal.jsx';
 
 export default function SeriesModal({ name, onClose, onChanged }) {
   const toast = useToast();
+  const confirm = useConfirm();
   const [s, setS] = useState(null);
   const [form, setForm] = useState(null);
   const [season, setSeason] = useState(null);
@@ -76,9 +77,11 @@ export default function SeriesModal({ name, onClose, onChanged }) {
   const toConvert = (current?.episodes || []).filter((e) => !isMp4(e.ext) && !busyJob(e));
   const allToConvert = (s?.seasons || []).flatMap((x) => x.episodes).filter((e) => !isMp4(e.ext) && !busyJob(e));
 
-  async function convert(list) {
+  const seasonMp4 = (current?.episodes || []).filter((e) => isMp4(e.ext) && !busyJob(e));
+  async function convert(list, force = false) {
+    if (force && !(await confirmReconvert(confirm, list.length))) return;
     try {
-      const r = await api('/admin/media/convert', { method: 'POST', body: { ids: list.map((e) => e.id) } });
+      const r = await api('/admin/media/convert', { method: 'POST', body: { ids: list.map((e) => e.id), force } });
       toast(`${r.queued} episódio(s) na fila de conversão${r.skipped.length ? ` · ${r.skipped.length} ignorado(s): ${r.skipped[0].error}` : ''}`);
       refreshJobs();
     } catch (e) { toast(e.message, 'error'); }
@@ -135,6 +138,11 @@ export default function SeriesModal({ name, onClose, onChanged }) {
                 </div>
               </div>
             )}
+            {seasonMp4.length > 1 && (
+              <div className="reconvert reconvert-season">
+                <button className="btn btn-sm btn-ghost" onClick={() => convert(seasonMp4, true)} title="Volta a codificar com as definições atuais do ffmpeg"><RefreshCw size={14} />Reconverter temporada {season} ({seasonMp4.length})</button>
+              </div>
+            )}
             <div className="ep-list">
               {current?.episodes.map((e) => (
                 <div key={e.id} className="ep-item">
@@ -143,7 +151,9 @@ export default function SeriesModal({ name, onClose, onChanged }) {
                     {isMp4(e.ext) ? '.mp4' : <span className="tag tag-warn">.{e.ext}</span>} · {e.disk} · {timeAgo(e.creation_date)}
                     <ConvertState job={byMedia[e.id]} onCancel={() => cancelJob(byMedia[e.id].id, toast).then(refreshJobs)} />
                   </span>
-                  {!isMp4(e.ext) && !busyJob(e) && <button className="icon-btn" onClick={() => convert([e])} title="Converter para MP4"><Wand2 size={15} /></button>}
+                  {!busyJob(e) && (isMp4(e.ext)
+                    ? <button className="icon-btn" onClick={() => convert([e], true)} title="Reconverter com as definições atuais do ffmpeg"><RefreshCw size={15} /></button>
+                    : <button className="icon-btn" onClick={() => convert([e])} title="Converter para MP4"><Wand2 size={15} /></button>)}
                   {e.has_subtitle ? <span className="badge" title="Legenda"><Captions size={12} /></span> : <span className="badge dim" title="Sem legenda"><Captions size={12} /></span>}
                   <span className="badge" title="Visualizações"><Eye size={12} />{e.hits}</span>
                   <button className="icon-btn" onClick={() => setEditingEp(e.id)} title="Editar episódio"><Pencil size={15} /></button>

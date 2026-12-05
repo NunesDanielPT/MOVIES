@@ -108,13 +108,14 @@ const BROWSER_VIDEO = new Set(['h264', 'vp9', 'av1']);
  * Decide o que fazer com vídeo e áudio e devolve os argumentos do ffmpeg.
  * info: resultado do ffprobe ({ video, audio[], subs[], duration })
  */
-export function buildArgs({ src, out, info, backend }) {
+/** force = recodificar sempre vídeo e áudio com as definições atuais (reconversão) */
+export function buildArgs({ src, out, info, backend, force = false }) {
   const o = S.ffmpeg || {};
   const v = info.video;
   const tenBit = /10|12/.test(v.pix_fmt || '');
   const tooTall = o.maxHeight && (v.height || 0) > o.maxHeight;
   const browserOk = (BROWSER_VIDEO.has(v.codec_name) && !tenBit) || v.codec_name === 'hevc';
-  const copyVideo = o.videoMode !== 'always' && browserOk && !tooTall;
+  const copyVideo = !force && o.videoMode !== 'always' && browserOk && !tooTall;
 
   // faixa de áudio: a da língua preferida, senão a primeira
   let a = info.audio[0];
@@ -123,7 +124,7 @@ export function buildArgs({ src, out, info, backend }) {
     a = info.audio.find((x) => want.test(x.tags?.language || '')) || a;
   }
   const chans = o.audioChannels === 'original' ? null : Number(o.audioChannels);
-  const copyAudio = a && o.audioMode !== 'always' && a.codec_name === 'aac' && (!chans || chans === a.channels);
+  const copyAudio = !force && a && o.audioMode !== 'always' && a.codec_name === 'aac' && (!chans || chans === a.channels);
 
   const args = ['-y', '-hide_banner', '-nostats', '-progress', 'pipe:1'];
   if (o.threads) args.push('-threads', String(o.threads));

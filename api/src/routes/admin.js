@@ -203,21 +203,22 @@ r.post('/admin/uploads/:id/complete', asyncHandler(async (req, res) => {
 const PLAYABLE_EXT = new Set(['mp4']);
 
 /** põe na fila a conversão de um título da biblioteca (o original só é apagado no fim, se correr bem) */
-async function startLibraryConvert(m) {
-  if (PLAYABLE_EXT.has(String(m.ext || '').toLowerCase())) throw new HttpError(400, 'Já está em MP4');
+async function startLibraryConvert(m, { force = false } = {}) {
+  const mp4 = PLAYABLE_EXT.has(String(m.ext || '').toLowerCase());
+  if (mp4 && !force) throw new HttpError(400, 'Já está em MP4 (usa "Reconverter" para voltar a converter com as definições atuais do ffmpeg)');
   const busy = activeJobFor(m.id);
   if (busy) throw new HttpError(409, busy.state === 'queued' ? 'Já está na fila de conversão' : 'Já está a ser convertido');
   const src = resolveMediaFile(m);
   if (!src) throw new HttpError(400, `O disco "${m.disk}" não existe em Discos`);
   if (!(await exists(src))) throw new HttpError(404, `O ficheiro ${path.basename(src)} não existe no disco "${m.disk}"`);
-  // destino: mesmo nome com .mp4 (caminho personalizado → troca só a extensão)
+  // destino: mesmo nome com .mp4 (caminho personalizado → troca só a extensão); MP4 → o próprio ficheiro
   const newFilePath = m.file_path ? m.file_path.replace(/\.[^./\\]+$/, '') + '.mp4' : null;
-  const dest = newFilePath ? resolveMediaFile({ ...m, file_path: newFilePath }) : resolveMediaFile({ ...m, file_path: null, ext: 'mp4' });
+  const dest = mp4 ? src : (newFilePath ? resolveMediaFile({ ...m, file_path: newFilePath }) : resolveMediaFile({ ...m, file_path: null, ext: 'mp4' }));
   if (!dest) throw new HttpError(400, 'Caminho de destino inválido');
-  if (await exists(dest)) throw new HttpError(409, `Já existe ${path.basename(dest)} — apaga-o ou renomeia-o primeiro`);
-  const label = `${m.name}${m.season != null ? ` T${m.season}E${m.episode}` : ''}: ${path.basename(src)} → ${path.basename(dest)}`;
+  if (!mp4 && await exists(dest)) throw new HttpError(409, `Já existe ${path.basename(dest)} — apaga-o ou renomeia-o primeiro`);
+  const label = `${m.name}${m.season != null ? ` T${m.season}E${m.episode}` : ''}: ${mp4 ? `${path.basename(src)} (reconversão)` : `${path.basename(src)} → ${path.basename(dest)}`}`;
   return startConvertJob({
-    src, dest, mode: 'move', label, mediaId: m.id,
+    src, dest, mode: 'move', label, mediaId: m.id, force: mp4 || force,
     onDone: async ({ subtitleVtt }) => {
       const patch = { ext: 'mp4', file_path: newFilePath };
       const [[row]] = await pool.query('SELECT subtitle IS NULL AS none FROM media WHERE id = ?', [m.id]);
@@ -236,7 +237,7 @@ r.post('/admin/media/convert', asyncHandler(async (req, res) => {
   for (const id of ids) {
     const m = await getMedia(id);
     if (!m) { skipped.push({ id, error: 'não encontrado' }); continue; }
-    try { jobs.push(await startLibraryConvert(m)); } catch (e) { skipped.push({ id, name: m.name, error: e.message }); }
+    try { jobs.push(await startLibraryConvert(m, { force: !!req.body?.force })); } catch (e) { skipped.push({ id, name: m.name, error: e.message }); }
   }
   res.locals.audit = { summary: `${jobs.length} na fila de conversão${skipped.length ? ` · ${skipped.length} ignorado(s)` : ''}` };
   res.json({ queued: jobs.length, jobs, skipped });
@@ -245,7 +246,7 @@ r.post('/admin/media/convert', asyncHandler(async (req, res) => {
 r.post('/admin/media/:id/convert', asyncHandler(async (req, res) => {
   const m = await getMedia(req.params.id);
   if (!m) throw new HttpError(404, 'Não encontrado');
-  const job = await startLibraryConvert(m);
+  const job = await startLibraryConvert(m, { force: !!req.body?.force });
   res.locals.audit = { entityId: m.id, entityName: m.name, summary: job.label };
   res.json({ job });
 }));

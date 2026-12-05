@@ -1037,3 +1037,5 @@ input[type='checkbox'], input[type='radio'] { accent-color: var(--accent); width
 .jobs li.cancelled { opacity: 0.6; }
 .convert-bar { grid-template-columns: 1fr auto; align-items: center; margin: 0 0 12px; }
 @media (max-width: 760px) { .convert-bar { grid-template-columns: 1fr; } }
+.reconvert { display: flex; align-items: center; gap: 10px; margin-top: 8px; }
+.reconvert-season { justify-content: flex-end; margin: 0 0 10px; }
