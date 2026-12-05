@@ -167,6 +167,7 @@ export async function titleDetails(imdbid, { type } = {}) {
         season: n.series.episodeNumber.seasonNumber, episode: n.series.episodeNumber.episodeNumber,
         title: n.titleText?.text || null, plot: n.plot?.plotText?.plainText || null,
         image: resize(n.primaryImage?.url, 480), runtime: n.runtime?.seconds ? Math.round(n.runtime.seconds / 60) : null,
+        year: n.releaseYear?.year || null,
       }));
     } catch { data.episodes = []; }
   }

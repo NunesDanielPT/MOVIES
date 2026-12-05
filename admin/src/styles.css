@@ -1039,3 +1039,31 @@ input[type='checkbox'], input[type='radio'] { accent-color: var(--accent); width
 @media (max-width: 760px) { .convert-bar { grid-template-columns: 1fr; } }
 .reconvert { display: flex; align-items: center; gap: 10px; margin-top: 8px; }
 .reconvert-season { justify-content: flex-end; margin: 0 0 10px; }
+
+/* ---------- temporadas e episódios (Procurar) ---------- */
+.season-browser { display: grid; gap: 12px; margin: 4px 0 14px; padding: 14px; border-radius: var(--radius-sm); background: var(--panel-2, rgba(255,255,255,0.03)); border: 1px solid var(--border); }
+.season-tabs { display: flex; gap: 6px; flex-wrap: wrap; }
+.season-tab { display: inline-flex; align-items: center; gap: 8px; padding: 7px 12px; border-radius: 8px; border: 1px solid var(--border); background: transparent; color: var(--muted); font-weight: 700; font-size: 13px; cursor: pointer; }
+.season-tab:hover { color: var(--text); border-color: var(--border-2); }
+.season-tab.active { color: var(--text); border-color: var(--accent); background: rgba(229, 9, 20, 0.12); }
+.season-tab .count { font-size: 11px; padding: 1px 6px; border-radius: 5px; background: var(--hover); font-family: var(--mono, monospace); }
+.season-tab .count.full { background: var(--success-soft, rgba(43,182,115,0.18)); color: var(--success); }
+.season-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.season-toolbar .ok { color: var(--success); }
+.season-toolbar .info { color: var(--info); }
+.season-toolbar .check { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }
+.season-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+.season-block { display: grid; gap: 10px; padding: 12px; border-radius: var(--radius-sm); border: 1px solid var(--border); background: var(--panel); }
+.season-block-head { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; }
+.missing-list { display: grid; gap: 6px; }
+.missing-row { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.missing-row select { min-width: 0; }
+.missing-row.sent { opacity: 0.6; }
+.ep-code { font-size: 12.5px; font-weight: 700; color: var(--muted); flex: none; width: 62px; }
+.ep-browse { display: grid; gap: 4px; }
+.ep-browse-row { display: flex; align-items: center; gap: 10px; padding: 7px 8px; border-radius: 7px; min-width: 0; }
+.ep-browse-row:hover { background: var(--hover); }
+.ep-browse-torrents { padding: 4px 0 10px 8px; }
+.tag-info { background: rgba(59, 130, 246, 0.15); color: var(--info); }
+.tag-success { background: rgba(43, 182, 115, 0.15); color: var(--success); }
+.season-toolbar .check { white-space: nowrap; }

@@ -1,9 +1,10 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
-  Search, Film, Tv, Star, Settings as Cog, Inbox, AlertTriangle, Magnet, RefreshCw, TrendingUp, X,
+  Search, Film, Tv, Star, Settings as Cog, Inbox, AlertTriangle, Magnet, RefreshCw, TrendingUp, X, Layers,
 } from 'lucide-react';
 import TorrentGroups from '../components/TorrentGroups.jsx';
+import SeasonBrowser from '../components/SeasonBrowser.jsx';
 import { AvailabilityTags, existsFor } from '../components/Availability.jsx';
 import { api } from '../api.js';
 import { Segmented, Spinner, Empty, useToast, useConfirm, Poster, Modal } from '../components/ui.jsx';
@@ -47,8 +48,8 @@ export default function Discover() {
 
   const patch = (imdbid, p) => setData((d) => (d ? { ...d, results: d.results.map((r) => (r.imdbid === imdbid ? { ...r, ...p } : r)) } : d));
 
-  async function download(item, t, season) {
-    const dup = existsFor(item, t);
+  async function download(item, t, season, { quiet = false } = {}) {
+    const dup = quiet ? null : existsFor(item, t);
     if (dup && !(await confirm({ title: 'Já existe', message: `${dup} Descarregar na mesma?`, confirmLabel: 'Descarregar na mesma' }))) return false;
     try {
       await api('/admin/discover/download', {
@@ -64,7 +65,7 @@ export default function Discover() {
           },
         },
       });
-      toast(`${item.title}${t.quality ? ` (${t.quality})` : ''} enviado para o uTorrent`);
+      if (!quiet) toast(`${item.title}${t.quality ? ` (${t.quality})` : ''} enviado para o uTorrent`);
       return true;
     } catch (err) { toast(err.message, 'error'); return false; }
   }
@@ -193,6 +194,7 @@ function ResultCard({ item: base, onDownload, onRequest, autoLoad = false, bare 
   const [episode, setEpisode] = useState('');
   const [tor, setTor] = useState(null); // { torrents, errors, checkedAt, meta }
   const [loading, setLoading] = useState(false);
+  const [browse, setBrowse] = useState(false); // séries: temporadas e episódios
 
   useEffect(() => { setItem((it) => (it.imdbid === base.imdbid ? { ...it, ...base } : base)); }, [base]);
 
@@ -249,13 +251,23 @@ function ResultCard({ item: base, onDownload, onRequest, autoLoad = false, bare 
           </div>
         </div>
 
+        {isSeries && (
+          <div className="torrent-actions">
+            <button className={`btn btn-sm ${browse ? 'btn-ghost' : 'btn-primary'}`} onClick={() => setBrowse((v) => !v)}>
+              <Layers size={14} />{browse ? 'Esconder temporadas' : 'Temporadas e episódios'}
+            </button>
+            <span className="small muted">vê a lista do IMDb, o que já tens e procura a temporada inteira ou os episódios em falta</span>
+          </div>
+        )}
+        {isSeries && browse && <SeasonBrowser item={item} onDownload={onDownload} />}
+
         <div className="torrent-actions">
           {isSeries && <>
             <input className="input w-num" inputMode="numeric" value={season} onChange={(e) => setSeason(e.target.value.replace(/\D/g, ''))} placeholder="Temp." title="Temporada (opcional)" />
             <input className="input w-num" inputMode="numeric" value={episode} onChange={(e) => setEpisode(e.target.value.replace(/\D/g, ''))} placeholder="Ep." title="Episódio (opcional)" />
           </>}
-          <button className="btn btn-sm btn-primary" onClick={() => loadTorrents(false)} disabled={loading}>
-            {loading ? <Spinner size={14} /> : <Magnet size={14} />}{tor ? 'Procurar de novo' : 'Procurar torrents'}
+          <button className={`btn btn-sm ${isSeries ? 'btn-ghost' : 'btn-primary'}`} onClick={() => loadTorrents(false)} disabled={loading}>
+            {loading ? <Spinner size={14} /> : <Magnet size={14} />}{tor ? 'Procurar de novo' : isSeries ? 'Pesquisa livre' : 'Procurar torrents'}
           </button>
           {tor && !loading && (
             <button className="btn btn-sm btn-ghost" onClick={() => loadTorrents(true)} title="Ignorar a cache e perguntar de novo às fontes"><RefreshCw size={13} />Atualizar</button>

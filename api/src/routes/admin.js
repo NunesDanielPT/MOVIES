@@ -17,6 +17,7 @@ import { ytsSearch, torznabSearch, torrentsForTitle, mapLimit, ytsConfigured, to
 import { diskReport, listMounts, torrentDirReport } from '../lib/disks.js';
 import { searchSubtitles, fetchSubtitle, bestSubtitle } from '../lib/opensubs.js';
 import { detectHardware, pickBackend, OPTIONS as FFMPEG_OPTIONS } from '../lib/ffmpeg.js';
+import { titleDetails } from '../lib/imdbDetails.js';
 import { listTokens, createToken, updateToken, deleteToken, listPeers, addPeer, updatePeer, deletePeer, checkPeer, testPeer, refreshPeerCatalog, meshOverview, makeInvite, parseInvite, localInfo, networkLibrary, networkAvailability } from '../lib/mesh.js';
 import { startImdbBulk, imdbBulkStatus, cancelImdbBulk } from '../lib/imdbBulk.js';
 import { DRIVERS, browseSource, sourceFields, listTargets, previewMigration, startMigration, migrationStatus, cancelMigration } from '../lib/migration/index.js';
@@ -971,6 +972,30 @@ r.get('/admin/discover/torrents', asyncHandler(async (req, res) => {
     checkedAt: found.at || null,
     sources: { yts: ytsConfigured(), torznab: torznabConfigured() },
   });
+}));
+
+/**
+ * Temporadas e episódios de uma série (IMDb) + o que já existe na biblioteca e na rede.
+ * GET /admin/discover/episodes?imdbid=tt…
+ */
+r.get('/admin/discover/episodes', asyncHandler(async (req, res) => {
+  const imdbid = String(req.query.imdbid || '').trim();
+  if (!/^tt\d{5,}$/.test(imdbid)) throw new HttpError(400, 'IMDb ID inválido');
+  const d = await titleDetails(imdbid, { type: 'series' }).catch(() => null);
+  const bySeason = new Map();
+  for (const e of d?.episodes || []) {
+    if (!e.season || e.season < 1 || !e.episode) continue;
+    if (!bySeason.has(e.season)) bySeason.set(e.season, []);
+    bySeason.get(e.season).push({ episode: e.episode, title: e.title, year: e.year || null, runtime: e.runtime || null });
+  }
+  const seasons = [...bySeason.entries()].sort((a, b) => a[0] - b[0])
+    .map(([season, eps]) => ({ season, episodes: eps.sort((a, b) => a.episode - b.episode) }));
+  // o que já há (local / rede), por temporada
+  const [rows] = await pool.query("SELECT season, episode FROM media WHERE imdbid = ? AND type = 'series'", [imdbid]);
+  const library = {};
+  rows.forEach((x) => { (library[x.season ?? 0] ||= []).push(x.episode); });
+  const net = await networkAvailability([imdbid]).catch(() => ({}));
+  res.json({ imdbid, title: d?.title || null, years: d?.years || null, seasons, library, network: net[imdbid] || [] });
 }));
 
 r.get('/admin/discover/trending', asyncHandler(async (req, res) => {
