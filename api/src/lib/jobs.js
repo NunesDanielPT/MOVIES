@@ -65,9 +65,7 @@ export function startFileJob({ src, dest, mode = 'hardlink', label }) {
 
   (async () => {
     await fsp.mkdir(path.dirname(dest), { recursive: true });
-    if (!inPlace) {
-      try { await fsp.access(dest); throw new Error('O ficheiro de destino já existe'); } catch (e) { if (e.code !== 'ENOENT') throw e; }
-    }
+    try { await fsp.access(dest); throw new Error('O ficheiro de destino já existe'); } catch (e) { if (e.code !== 'ENOENT') throw e; }
 
     if (mode === 'move') {
       try {
