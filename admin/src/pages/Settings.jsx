@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Save, Plug, Globe, Download, Database, HardDrive, FolderSync, CheckCircle2, AlertTriangle, ListChecks, ExternalLink, Magnet, Captions, FileVideo } from 'lucide-react';
+import { Save, Plug, Globe, Download, Database, HardDrive, FolderSync, CheckCircle2, AlertTriangle, ListChecks, ExternalLink, Magnet, Captions, FileVideo, Clock, Square, Ban } from 'lucide-react';
 import { api, timeAgo, SITE_URL } from '../api.js';
 import FfmpegSettings from '../components/FfmpegSettings.jsx';
 import { Field, Spinner, useToast, Progress } from '../components/ui.jsx';
@@ -14,6 +14,13 @@ export default function Settings() {
   const [testing, setTesting] = useState(false);
   const [test, setTest] = useState(null);
   const [jobs, setJobs] = useState([]);
+  async function cancelTask(j) {
+    try {
+      await api(`/admin/jobs/${j.id}/cancel`, { method: 'POST' });
+      toast(j.state === 'queued' ? 'Tirada da fila' : 'Tarefa parada');
+      api('/admin/jobs').then(setJobs).catch(() => {});
+    } catch (e) { toast(e.message, 'error'); }
+  }
   const [dirty, setDirty] = useState(false);
   const [autoSubs, setAutoSubs] = useState(false);
   const [autoResult, setAutoResult] = useState('');
@@ -171,7 +178,7 @@ export default function Settings() {
 
         <section className="card pad span-2">
           <h3 className="section-title"><FileVideo size={17} />Ficheiros da biblioteca</h3>
-          <p className="small muted">Todos os vídeos ficam em <b>MP4</b> e com o nome pelo IMDb ID. Ficheiros .mkv/.avi são convertidos na importação (o vídeo só é recodificado se o browser não o conseguir tocar). Caminhos relativos à pasta do disco; placeholders: <span className="mono">{'{imdbid} {season} {episode} {name} {year}'}</span>.</p>
+          <p className="small muted">Os vídeos ficam com o nome pelo IMDb ID e com a <b>extensão original</b> (um .mkv importado fica <span className="mono">tt….mkv</span>). Na Biblioteca, os que não são MP4 têm o botão <b>Converter para MP4</b> (o vídeo só é recodificado se o browser não o conseguir tocar). Se o padrão terminar em <span className="mono">.mp4</span>, essa parte segue a extensão real; também podes usar <span className="mono">{'{ext}'}</span>. Caminhos relativos à pasta do disco; placeholders: <span className="mono">{'{imdbid} {season} {episode} {name} {year}'}</span>.</p>
           <div className="form-grid cols-4">
             <Field label="Filmes" span={2} hint="Ex.: tt8310486.mp4 → movies/{imdbid}.mp4 ou só {imdbid}.mp4">
               <input className="input mono" {...bind('movie_path_pattern')} />
@@ -213,19 +220,31 @@ export default function Settings() {
         </section>
 
         <section className="card pad span-2">
-          <h3 className="section-title"><ListChecks size={17} />Tarefas de ficheiros</h3>
-          {jobs.length === 0 ? <p className="small muted">Sem tarefas recentes. Cópias/ligações das importações aparecem aqui.</p> : (
+          <h3 className="section-title"><ListChecks size={17} />Tarefas de ficheiros e conversões</h3>
+          <p className="small muted">As conversões para MP4 correm uma de cada vez; as outras ficam na fila. Podes parar a que está a correr ou tirar uma da fila — o ficheiro original fica intacto.</p>
+          {jobs.length === 0 ? <p className="small muted">Sem tarefas recentes. Cópias/ligações das importações e conversões aparecem aqui.</p> : (
             <ul className="jobs">
               {jobs.map((j) => (
-                <li key={j.id}>
-                  {j.state === 'done' ? <CheckCircle2 size={15} className="ok" /> : j.state === 'error' ? <AlertTriangle size={15} className="err" /> : <Spinner size={15} />}
-                  <span className="grow ellipsis small">{j.label}</span>
+                <li key={j.id} className={j.state}>
+                  {j.state === 'done' ? <CheckCircle2 size={15} className="ok" />
+                    : j.state === 'error' ? <AlertTriangle size={15} className="err" />
+                      : j.state === 'cancelled' ? <Ban size={15} className="muted" />
+                        : j.state === 'queued' ? <Clock size={15} className="muted" /> : <Spinner size={15} />}
+                  <span className="grow ellipsis small" title={j.label}>{j.label}</span>
                   {j.state === 'running' && <div className="job-progress"><Progress value={j.progress} state="info" /></div>}
+                  {j.state === 'running' && j.mode === 'convert' && <span className="small mono">{(j.progress || 0).toFixed(1)}%</span>}
                   {j.state === 'running' && j.speed ? <span className="small mono muted">{j.speed}x</span> : null}
+                  {j.state === 'queued' && <span className="small muted">na fila</span>}
+                  {j.state === 'cancelled' && <span className="small muted">parada</span>}
                   {j.state === 'error' && <span className="err small ellipsis" title={j.error}>{j.error}</span>}
                   {j.warning && <span className="small warn ellipsis" title={j.warning}><AlertTriangle size={13} />{j.warning}</span>}
                   {j.method && <span className="tag">{j.method}</span>}
                   <span className="small muted">{timeAgo(j.createdAt)}</span>
+                  {j.cancellable && (
+                    <button className="btn btn-sm btn-danger-ghost" onClick={() => cancelTask(j)} title={j.state === 'queued' ? 'Tirar da fila' : 'Parar'}>
+                      <Square size={12} />{j.state === 'queued' ? 'Tirar da fila' : 'Parar'}
+                    </button>
+                  )}
                 </li>
               ))}
             </ul>

@@ -65,14 +65,18 @@ export default function ImportModal({ torrent, onClose, onDone }) {
   }));
 
   const pad = (n) => String(n ?? 0).padStart(2, '0');
-  const destName = (season, episode) => {
+  // a biblioteca fica com a extensão do ficheiro do torrent (igual à API)
+  const extOf = (f) => (/\.([a-z0-9]+)$/i.exec(f?.name || '')?.[1] || 'mp4').toLowerCase();
+  const destName = (season, episode, file) => {
+    const ext = extOf(file);
     const tpl = (type === 'series' ? sys?.episode_path_pattern : sys?.movie_path_pattern) || (type === 'series' ? 'series/{imdbid}_s{season}_e{episode}.mp4' : 'movies/{imdbid}.mp4');
-    return tpl.replace(/\{imdbid\}/g, meta.imdbid || 'tt???????').replace(/\{season\}/g, pad(season)).replace(/\{episode\}/g, pad(episode))
-      .replace(/\{name\}/g, meta.name || '').replace(/\{year\}/g, meta.year || '').replace(/\{ext\}/g, 'mp4');
+    const out = tpl.replace(/\{imdbid\}/g, meta.imdbid || 'tt???????').replace(/\{season\}/g, pad(season)).replace(/\{episode\}/g, pad(episode))
+      .replace(/\{name\}/g, meta.name || '').replace(/\{year\}/g, meta.year || '').replace(/\{ext\}/g, ext);
+    return !tpl.includes('{ext}') && ext !== 'mp4' ? out.replace(/\.mp4$/i, `.${ext}`) : out;
   };
   const imdbOk = /^tt\d{5,}$/.test(String(meta.imdbid || '').trim());
   const selVideo = videos.find((f) => String(f.index) === String(fileIndex));
-  const needsConvert = (f) => f && !/\.(mp4|m4v)$/i.test(f.name);
+  const needsConvert = (f) => f && extOf(f) !== 'mp4';
 
   const setEp = (i, patch) => setEpisodes((list) => list.map((e, j) => (j === i ? { ...e, ...patch } : e)));
 
@@ -176,8 +180,8 @@ export default function ImportModal({ torrent, onClose, onDone }) {
                   </select>
                 </Field>
                 <div className="dest-preview span-2">
-                  <span className="muted small">Fica como</span> <span className="mono">{destName()}</span>
-                  {needsConvert(selVideo) && <span className="tag tag-warn">convertido para MP4</span>}
+                  <span className="muted small">Fica como</span> <span className="mono">{destName(null, null, selVideo)}</span>
+                  {needsConvert(selVideo) && <span className="tag tag-warn" title="O ficheiro do torrent não é alterado. Na Biblioteca tens o botão Converter para MP4.">fica .{extOf(selVideo)} — converte depois na Biblioteca</span>}
                 </div>
                 <Field label="Legenda" span={2} hint="Convertida para WebVTT e guardada em base64. Sem legenda, procura no OpenSubtitles (se ligado).">
                   <select className="input" value={subIndex} onChange={(e) => setSubIndex(e.target.value)}>
@@ -206,8 +210,8 @@ export default function ImportModal({ torrent, onClose, onDone }) {
                 ))}
                 {selectedEps.length > 0 && (
                   <p className="small muted mt-s">
-                    Ficam como <span className="mono">{destName(selectedEps[0].season, selectedEps[0].episode)}</span>
-                    {selectedEps.some((e) => !/\.(mp4|m4v)$/i.test(e.name)) && <> · <span className="tag tag-warn">convertidos para MP4</span></>}. Legendas com o mesmo SxxEyy no torrent são associadas sozinhas.
+                    Ficam como <span className="mono">{destName(selectedEps[0].season, selectedEps[0].episode, selectedEps[0])}</span>
+                    {selectedEps.some((e) => needsConvert(e)) && <> · <span className="tag tag-warn" title="Os ficheiros do torrent não são alterados.">ficam com a extensão original — converte depois na Biblioteca</span></>}. Legendas com o mesmo SxxEyy no torrent são associadas sozinhas.
                   </p>
                 )}
               </div>

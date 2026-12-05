@@ -1,5 +1,6 @@
-import { useEffect, useState } from 'react';
-import { Save, Trash2, Pencil, Captions, Eye, RefreshCw } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import { Save, Trash2, Pencil, Captions, Eye, RefreshCw, Wand2 } from 'lucide-react';
+import { useConvertJobs, isMp4, ConvertState, cancelJob } from '../components/Convert.jsx';
 import { api, imageUrl, epCode, timeAgo } from '../api.js';
 import { Modal, Field, Spinner, useToast, Poster } from '../components/ui.jsx';
 import ImdbPicker from '../components/ImdbPicker.jsx';
@@ -17,6 +18,15 @@ export default function SeriesModal({ name, onClose, onChanged }) {
   const [editingEp, setEditingEp] = useState(null);
   const [deleting, setDeleting] = useState(false);
   const [bust, setBust] = useState(Date.now());
+  const { byMedia, refresh: refreshJobs, jobs } = useConvertJobs();
+  const doneCount = jobs.filter((j) => j.mediaId && j.state === 'done').length;
+  const lastDone = useRef(null);
+  useEffect(() => {
+    // terminou uma conversão → recarrega (o episódio passa a .mp4)
+    if (lastDone.current !== null && doneCount > lastDone.current) load().catch(() => {});
+    lastDone.current = doneCount;
+    /* eslint-disable-next-line */
+  }, [doneCount]);
 
   const load = async () => {
     const d = await api(`/admin/series/${encodeURIComponent(name)}`);
@@ -62,6 +72,17 @@ export default function SeriesModal({ name, onClose, onChanged }) {
   };
 
   const current = s?.seasons.find((x) => x.season === season);
+  const busyJob = (e) => ['queued', 'running'].includes(byMedia[e.id]?.state);
+  const toConvert = (current?.episodes || []).filter((e) => !isMp4(e.ext) && !busyJob(e));
+  const allToConvert = (s?.seasons || []).flatMap((x) => x.episodes).filter((e) => !isMp4(e.ext) && !busyJob(e));
+
+  async function convert(list) {
+    try {
+      const r = await api('/admin/media/convert', { method: 'POST', body: { ids: list.map((e) => e.id) } });
+      toast(`${r.queued} episódio(s) na fila de conversão${r.skipped.length ? ` · ${r.skipped.length} ignorado(s): ${r.skipped[0].error}` : ''}`);
+      refreshJobs();
+    } catch (e) { toast(e.message, 'error'); }
+  }
 
   return (
     <Modal
@@ -105,11 +126,24 @@ export default function SeriesModal({ name, onClose, onChanged }) {
                 </button>
               ))}
             </div>
+            {(toConvert.length > 0 || allToConvert.length > 0) && (
+              <div className="convert-block convert-bar">
+                <span className="small"><b>{allToConvert.length}</b> episódio(s) não estão em MP4 (o browser e as apps podem não os tocar). A conversão é feita na biblioteca, um de cada vez.</span>
+                <div className="row-actions">
+                  {toConvert.length > 0 && <button className="btn btn-sm btn-primary" onClick={() => convert(toConvert)}><Wand2 size={14} />Converter temporada {season} ({toConvert.length})</button>}
+                  {allToConvert.length > toConvert.length && <button className="btn btn-sm btn-ghost" onClick={() => convert(allToConvert)}><Wand2 size={14} />Converter todos ({allToConvert.length})</button>}
+                </div>
+              </div>
+            )}
             <div className="ep-list">
               {current?.episodes.map((e) => (
                 <div key={e.id} className="ep-item">
                   <span className="mono ep-code">{epCode(e.season, e.episode)}</span>
-                  <span className="grow small muted">.{e.ext} · {e.disk} · {timeAgo(e.creation_date)}</span>
+                  <span className="grow small muted">
+                    {isMp4(e.ext) ? '.mp4' : <span className="tag tag-warn">.{e.ext}</span>} · {e.disk} · {timeAgo(e.creation_date)}
+                    <ConvertState job={byMedia[e.id]} onCancel={() => cancelJob(byMedia[e.id].id, toast).then(refreshJobs)} />
+                  </span>
+                  {!isMp4(e.ext) && !busyJob(e) && <button className="icon-btn" onClick={() => convert([e])} title="Converter para MP4"><Wand2 size={15} /></button>}
                   {e.has_subtitle ? <span className="badge" title="Legenda"><Captions size={12} /></span> : <span className="badge dim" title="Sem legenda"><Captions size={12} /></span>}
                   <span className="badge" title="Visualizações"><Eye size={12} />{e.hits}</span>
                   <button className="icon-btn" onClick={() => setEditingEp(e.id)} title="Editar episódio"><Pencil size={15} /></button>

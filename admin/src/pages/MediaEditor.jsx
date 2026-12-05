@@ -4,6 +4,7 @@ import { api, imageUrl, streamUrl, subtitleUrl, API_IS_CROSS_ORIGIN, uploadVideo
 import { Modal, Field, Spinner, useToast, Poster, Progress } from '../components/ui.jsx';
 import DeleteModal from '../components/DeleteModal.jsx';
 import ImdbPicker from '../components/ImdbPicker.jsx';
+import { ConvertBlock } from '../components/Convert.jsx';
 
 const EMPTY = { name: '', ext: 'mp4', imdbid: '', type: 'movies', disk: '', hits: 0, imdbrating: '', year: '', season: '', episode: '', plot: '', genre: '', file_path: '', creation_date: '' };
 
@@ -249,6 +250,7 @@ export default function MediaEditor({ id, defaultType = 'movies', onClose, onSav
                   <span className="mono small break">{m.resolved_file || 'disco não configurado'}</span>
                 </div>
                 {m.file_exists && <button className="btn btn-sm btn-ghost" onClick={() => setPreview((v) => !v)}><Play size={14} />Pré-visualizar</button>}
+                <ConvertBlock media={m} onDone={() => load()} />
               </div>
             )}
           </aside>
@@ -315,7 +317,7 @@ export default function MediaEditor({ id, defaultType = 'movies', onClose, onSav
               <Field label="Géneros" span={2}><input className="input" value={form.genre} onChange={set('genre')} placeholder="Drama, Thriller" /></Field>
               <Field label="Data de criação" span={2}><input className="input" type="datetime-local" value={form.creation_date} onChange={set('creation_date')} /></Field>
               <Field label="Sinopse" span={4}><textarea className="input" rows={3} value={form.plot} onChange={set('plot')} /></Field>
-              <Field label="Caminho do ficheiro (opcional)" span={4} hint={`Relativo ao disco. Vazio = automático: ${form.type === 'series' ? `${form.imdbid || '<imdbid>'}_s${String(form.season || 0).padStart(2, '0')}_e${String(form.episode || 0).padStart(2, '0')}.mp4` : `${form.imdbid || '<imdbid>'}.mp4`} (padrões em Definições → Ficheiros). Mudar o IMDb ID, a temporada ou o episódio renomeia o ficheiro.`}>
+              <Field label="Caminho do ficheiro (opcional)" span={4} hint={`Relativo ao disco. Vazio = automático: ${form.type === 'series' ? `${form.imdbid || '<imdbid>'}_s${String(form.season || 0).padStart(2, '0')}_e${String(form.episode || 0).padStart(2, '0')}.${form.ext || 'mp4'}` : `${form.imdbid || '<imdbid>'}.${form.ext || 'mp4'}`} (padrões em Definições → Ficheiros). Mudar o IMDb ID, a temporada ou o episódio renomeia o ficheiro.`}>
                 <div className="inline-input">
                   <FileVideo size={14} className="muted" />
                   <input value={form.file_path} onChange={set('file_path')} placeholder="automático" />

@@ -24,7 +24,7 @@ import { queryLogs, getLog, logStats, clearLogs } from '../lib/httplog.js';
 import { auditMiddleware, queryAudit, auditFacets } from '../lib/audit.js';
 import { diagnoseHost, fallbackServers } from '../lib/netfix.js';
 import axios from 'axios';
-import { listJobs, startFileJob, startConvertJob, probe } from '../lib/jobs.js';
+import { listJobs, startFileJob, startConvertJob, probe, cancelJob, activeJobFor, extractEmbeddedSubtitle } from '../lib/jobs.js';
 import { createUpload, writeChunk, finishUpload, cancelUpload, getUpload, CHUNK as UPLOAD_CHUNK } from '../lib/uploads.js';
 import express from 'express';
 import { ut, testUTorrent } from '../lib/client.js';
@@ -73,6 +73,14 @@ r.get('/admin/system', asyncHandler(async (req, res) => {
 
 r.get('/admin/jobs', (req, res) => res.json(listJobs()));
 
+// parar uma tarefa (conversão em curso ou em fila, cópia)
+r.post('/admin/jobs/:id/cancel', (req, res) => {
+  const out = cancelJob(req.params.id);
+  if (!out.ok) return res.status(400).json({ error: out.error });
+  res.locals.audit = { entityId: req.params.id };
+  res.json(out);
+});
+
 /* ---------------- IMDb (OMDb) ---------------- */
 
 r.get('/admin/imdb/search', asyncHandler(async (req, res) => {
@@ -111,7 +119,7 @@ r.get('/admin/media/:id', asyncHandler(async (req, res) => {
   let fileExists = false;
   const file = resolveMediaFile(m);
   if (file) fileExists = await fsp.access(file).then(() => true, () => false);
-  res.json({ ...toPublic(m), plot: m.plot, genre: m.genre, file_path: m.file_path, torrent_hash: m.torrent_hash, resolved_file: file, file_exists: fileExists });
+  res.json({ ...toPublic(m), plot: m.plot, genre: m.genre, file_path: m.file_path, torrent_hash: m.torrent_hash, resolved_file: file, file_exists: fileExists, convert_job: activeJobFor(m.id) });
 }));
 
 r.post('/admin/media', asyncHandler(async (req, res) => {
@@ -188,6 +196,58 @@ r.post('/admin/uploads/:id/complete', asyncHandler(async (req, res) => {
   });
   res.locals.audit = { entityId: m.id, entityName: m.name, summary: `Vídeo enviado (${up.filename}) → a converter para ${dest}` };
   res.json({ done: false, job, path: dest, converted: true });
+}));
+
+/* ---------------- converter vídeos da biblioteca para MP4 ---------------- */
+
+const PLAYABLE_EXT = new Set(['mp4']);
+
+/** põe na fila a conversão de um título da biblioteca (o original só é apagado no fim, se correr bem) */
+async function startLibraryConvert(m) {
+  if (PLAYABLE_EXT.has(String(m.ext || '').toLowerCase())) throw new HttpError(400, 'Já está em MP4');
+  const busy = activeJobFor(m.id);
+  if (busy) throw new HttpError(409, busy.state === 'queued' ? 'Já está na fila de conversão' : 'Já está a ser convertido');
+  const src = resolveMediaFile(m);
+  if (!src) throw new HttpError(400, `O disco "${m.disk}" não existe em Discos`);
+  if (!(await exists(src))) throw new HttpError(404, `O ficheiro ${path.basename(src)} não existe no disco "${m.disk}"`);
+  // destino: mesmo nome com .mp4 (caminho personalizado → troca só a extensão)
+  const newFilePath = m.file_path ? m.file_path.replace(/\.[^./\\]+$/, '') + '.mp4' : null;
+  const dest = newFilePath ? resolveMediaFile({ ...m, file_path: newFilePath }) : resolveMediaFile({ ...m, file_path: null, ext: 'mp4' });
+  if (!dest) throw new HttpError(400, 'Caminho de destino inválido');
+  if (await exists(dest)) throw new HttpError(409, `Já existe ${path.basename(dest)} — apaga-o ou renomeia-o primeiro`);
+  const label = `${m.name}${m.season != null ? ` T${m.season}E${m.episode}` : ''}: ${path.basename(src)} → ${path.basename(dest)}`;
+  return startConvertJob({
+    src, dest, mode: 'move', label, mediaId: m.id,
+    onDone: async ({ subtitleVtt }) => {
+      const patch = { ext: 'mp4', file_path: newFilePath };
+      const [[row]] = await pool.query('SELECT subtitle IS NULL AS none FROM media WHERE id = ?', [m.id]);
+      if (subtitleVtt && row?.none) patch.subtitle = toVttDataUri(Buffer.from(subtitleVtt, 'utf8'), 'x.vtt');
+      await updateMedia(m.id, patch);
+    },
+  });
+}
+
+// converter vários (ex.: episódios de uma série, filmes selecionados) — entram na fila, um de cada vez
+r.post('/admin/media/convert', asyncHandler(async (req, res) => {
+  const ids = Array.isArray(req.body?.ids) ? req.body.ids.map(String).slice(0, 2000) : [];
+  if (!ids.length) throw new HttpError(400, 'Nenhum título escolhido');
+  const jobs = [];
+  const skipped = [];
+  for (const id of ids) {
+    const m = await getMedia(id);
+    if (!m) { skipped.push({ id, error: 'não encontrado' }); continue; }
+    try { jobs.push(await startLibraryConvert(m)); } catch (e) { skipped.push({ id, name: m.name, error: e.message }); }
+  }
+  res.locals.audit = { summary: `${jobs.length} na fila de conversão${skipped.length ? ` · ${skipped.length} ignorado(s)` : ''}` };
+  res.json({ queued: jobs.length, jobs, skipped });
+}));
+
+r.post('/admin/media/:id/convert', asyncHandler(async (req, res) => {
+  const m = await getMedia(req.params.id);
+  if (!m) throw new HttpError(404, 'Não encontrado');
+  const job = await startLibraryConvert(m);
+  res.locals.audit = { entityId: m.id, entityName: m.name, summary: job.label };
+  res.json({ job });
 }));
 
 // PUT: se mudar name/type/disk/season/episode e o ficheiro seguir a convenção, renomeia-o no disco
@@ -568,7 +628,8 @@ r.post('/admin/torrents/:hash/import', asyncHandler(async (req, res) => {
       const src = await locateTorrentFile(t, file);
       if (!src) throw new Error(`a API não encontra ${path.join(mapTorrentPath(t.path), file.name)} (verifica volumes/TORRENT_PATH_MAP)`);
 
-      const ext = 'mp4'; // a biblioteca é sempre .mp4
+      // fica com a extensão original (.mkv, .avi…); a conversão para MP4 faz-se depois na Biblioteca
+      const ext = String(file.ext || path.extname(file.name) || '.mp4').replace(/^\./, '').toLowerCase() || 'mp4';
       const season = type === 'series' ? Number(it.season) : null;
       const episode = type === 'series' ? Number(it.episode) : null;
       const dest = path.join(root, libraryRelPath({ type, name, ext, season, episode, imdbid }));
@@ -577,22 +638,8 @@ r.post('/admin/torrents/:hash/import', asyncHandler(async (req, res) => {
       if (dup.length) throw new Error('já está na biblioteca');
 
       const filePath = null;
-      const isMp4 = file.ext.toLowerCase() === '.mp4' || file.ext.toLowerCase() === '.m4v';
-      let pendingSubFor = null; // preenchido depois de criar o registo
-      if (isMp4) {
-        jobs.push(startFileJob({ src, dest, mode, label: `${path.basename(dest)} → ${disk}` }));
-      } else {
-        jobs.push(startConvertJob({
-          src, dest, mode: mode === 'move' ? 'move' : 'copy',
-          label: `${path.basename(file.name)} → ${path.basename(dest)} (${disk})`,
-          onDone: async ({ subtitleVtt }) => {
-            if (subtitleVtt && pendingSubFor) {
-              const [[row]] = await pool.query('SELECT subtitle IS NULL AS none FROM media WHERE id = ?', [pendingSubFor]);
-              if (row?.none) await updateMedia(pendingSubFor, { subtitle: `data:text/vtt;base64,${Buffer.from(subtitleVtt).toString('base64')}` });
-            }
-          },
-        }));
-      }
+      // os ficheiros do torrent nunca são alterados: ligação/cópia para a biblioteca, sem conversão
+      jobs.push(startFileJob({ src, dest, mode, label: `${path.basename(dest)} → ${disk}` }));
 
       let subtitle = null;
       const subIdx = it.subtitleFileIndex ?? (type === 'series' ? matchSubtitle(t.files, season, episode) : null);
@@ -618,7 +665,14 @@ r.post('/admin/torrents/:hash/import', asyncHandler(async (req, res) => {
         file_path: filePath,
         torrent_hash: t.hash,
       });
-      pendingSubFor = media.id;
+      // sem legenda e o ficheiro tem uma embutida (ex.: .mkv) → extrai em segundo plano (só lê o ficheiro)
+      if (!subtitle && ext !== 'mp4' && S.ffmpeg?.extractSubs !== false) {
+        extractEmbeddedSubtitle(src).then(async (vtt) => {
+          if (!vtt) return;
+          const [[row]] = await pool.query('SELECT subtitle IS NULL AS none FROM media WHERE id = ?', [media.id]);
+          if (row?.none) await updateMedia(media.id, { subtitle: toVttDataUri(Buffer.from(vtt, 'utf8'), 'x.vtt') });
+        }).catch(() => {});
+      }
       created.push(toPublic(media));
     } catch (e) {
       errors.push({ item: label, error: e.message });

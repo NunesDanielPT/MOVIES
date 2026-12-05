@@ -124,7 +124,7 @@ flowchart LR
 - **Painel**: contagens, visualizações, downloads em curso, espaço em disco, mais vistos, atividade recente, títulos sem imagem/legenda/IMDb
 - **Procurar**: pesquisa no IMDb e, para cada título encontrado, vai buscar os torrents às fontes certas — filmes à API YTS pelo IMDb ID (`?query_term=tt…`) e ao Torznab; séries ao Torznab (Jackett/Prowlarr), com temporada/episódio. Um clique envia para o uTorrent com os dados do IMDb guardados para a importação; sem torrents → **Adicionar aos pedidos**
 - **Torrents**: adicionar magnet/URL (vários de uma vez) ou ficheiros `.torrent` (arrastar e largar), iniciar/pausar/parar/verificar, **Retomar** (resolve o *“Invalid download state, try resuming”*), apagar com ou sem ficheiros, ações em lote, ficheiros de cada torrent, velocidades e ETA ao vivo
-- **Guardar na biblioteca**: escolhe filme ou série, procura no IMDb (poster, rating, ano, géneros, sinopse; o IMDb ID é obrigatório porque dá o nome ao ficheiro), escolhe o disco e como tratar o ficheiro (hardlink / copiar / mover; não-MP4 é convertido). Em séries deteta `S01E02`/`1x02` e importa a temporada inteira de uma vez, associando as legendas certas
+- **Guardar na biblioteca**: escolhe filme ou série, procura no IMDb (poster, rating, ano, géneros, sinopse; o IMDb ID é obrigatório porque dá o nome ao ficheiro), escolhe o disco e como tratar o ficheiro (hardlink / copiar / mover). O ficheiro fica com a **extensão original** (`.mkv`, `.avi`…) e os ficheiros do torrent nunca são alterados; a conversão para MP4 faz-se depois na Biblioteca. Em séries deteta `S01E02`/`1x02` e importa a temporada inteira de uma vez, associando as legendas certas
 - **Biblioteca**: **enviar o vídeo** em *Adicionar manualmente* (ou substituir o de um título): fica `{imdbid}.mp4` pelo padrão configurado, e MKV/AVI/MOV… são convertidos para MP4 — envio por partes (passa por proxies, mostra o progresso e retoma a parte que falhar); vista em posters ou **tabela** com seleção múltipla e apagar em lote (confirmação com a lista de títulos e os caminhos dos ficheiros que vão ser apagados); editar tudo (nome, ano, rating, hits, data, disco, temporada/episódio…), poster por upload/URL/IMDb, legendas `.srt`/`.vtt`/`.ass` (convertidas para WebVTT em base64), pré-visualizar o vídeo, renomeia o ficheiro no disco quando mudas o nome, apagar com ou sem ficheiro. Séries editáveis em bloco
 - **Discos**: pasta dos **torrents descarregados** (espaço, leitura/escrita, se dá hardlink para cada disco, e botão para aplicar a pasta no uTorrent); espaço usado/livre/total, **leitura e escrita em tempo real** (gráfico dos últimos 2 min), ocupação do disco, quantos filmes/séries há em cada um, e página para **configurar os caminhos** (com teste da pasta e lista das pastas montadas no contentor)
 - **Migração**: liga a MongoDB, MySQL/MariaDB, PostgreSQL, SQL Server ou SQLite; lista sozinho as bases de dados, tabelas/coleções e campos; arrastas cada campo de origem para a coluna de destino (qualquer tabela da BD movies, normalmente `media`), pré-visualizas e importas. Mantém o `_id` do MongoDB, converte posters/legendas (URL, BLOB, SRT) para base64 e deteta temporada/episódio
@@ -170,7 +170,7 @@ Tabela `media` com os campos obrigatórios (mais `season`, `episode`, `plot`, `g
   - filmes: `<pasta do disco>/movies/<imdbid>.mp4` → ex.: `movies/tt8310486.mp4`
   - episódios: `<pasta do disco>/series/<imdbid>_s01_e01.mp4` → ex.: `series/tt14452776_s01_e01.mp4`
   - os padrões (incluindo as subpastas `movies/` e `series/`) mudam-se em **Definições → Ficheiros da biblioteca**
-  - na importação, `.mkv`/`.avi`/… são convertidos para MP4 com ffmpeg (o vídeo só é recodificado se o browser não o tocar; legendas de texto embutidas são aproveitadas); o IMDb ID é obrigatório
+  - na importação, o ficheiro fica com a extensão original (`{imdbid}.mkv`…) e as legendas de texto embutidas são aproveitadas; na **Biblioteca**, títulos e episódios que não são MP4 têm o botão **Converter para MP4** (um título, os selecionados, uma temporada ou a série inteira). As conversões correm uma de cada vez, em fila, e podem ser paradas em **Definições → Tarefas** (o original só é substituído no fim, se correr bem); o IMDb ID é obrigatório
 - As tabelas são criadas/atualizadas automaticamente no arranque da API (referência em `api/schema.sql`)
 
 ---
@@ -415,7 +415,7 @@ D:\Torrents=>/mnt/torrents
 ```
 
 ### Formatos de vídeo
-O player usa o `<video>` do browser: **MP4 (H.264 + AAC)** funciona em todo o lado. Por isso a app guarda tudo em MP4 e converte o resto (ver [Conversão para MP4](#-conversão-para-mp4-e-aceleração-pela-gráfica)).
+O player usa o `<video>` do browser: **MP4 (H.264 + AAC)** funciona em todo o lado. Por isso a Biblioteca mostra um aviso nos títulos que não são MP4, com o botão para os converter (ver [Conversão para MP4](#-conversão-para-mp4-e-aceleração-pela-gráfica)).
 
 ### API noutro subdomínio
 O endereço da API é configurável no contentor `movies-web` com `API_URL` (ex.: `https://api.dominio.pt`), sem reconstruir imagens — ver [`portainer/README.md`](portainer/README.md#3c-subdomínios-diferentes-site-admin-e-api). Na API, `CORS_ORIGINS` limita que domínios a podem usar.

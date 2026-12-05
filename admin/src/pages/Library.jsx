@@ -1,8 +1,9 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { Film, Tv, Search, Plus, Captions, Star, Eye, Clapperboard, LayoutGrid, Rows3, Trash2, Pencil, X, Network, HardDrive, Layers, RefreshCw } from 'lucide-react';
+import { Film, Tv, Search, Plus, Captions, Star, Eye, Clapperboard, LayoutGrid, Rows3, Trash2, Pencil, X, Network, HardDrive, Layers, RefreshCw, Wand2 } from 'lucide-react';
 import { api, imageUrl, timeAgo } from '../api.js';
-import { Segmented, Spinner, Empty, Poster, Modal } from '../components/ui.jsx';
+import { Segmented, Spinner, Empty, Poster, Modal, useToast } from '../components/ui.jsx';
+import { useConvertJobs, isMp4, ConvertState, cancelJob } from '../components/Convert.jsx';
 import MediaEditor from './MediaEditor.jsx';
 import SeriesModal from './SeriesModal.jsx';
 import BulkDeleteModal from '../components/BulkDeleteModal.jsx';
@@ -23,6 +24,10 @@ export default function Library() {
   const [source, setSource] = useState(() => { try { return localStorage.getItem('movies.admin.libsource') || 'local'; } catch { return 'local'; } });
   const [remoteInfo, setRemoteInfo] = useState(null);
   const [bulkImdb, setBulkImdb] = useState(false);
+  const toast = useToast();
+  const { byMedia, refresh: refreshJobs, jobs } = useConvertJobs();
+  // quando uma conversão termina, a lista volta a carregar (a extensão passa a .mp4)
+  const doneCount = jobs.filter((j) => j.mediaId && j.state === 'done').length;
   const changeSource = (v) => { setSource(v); setSelected(new Set()); try { localStorage.setItem('movies.admin.libsource', v); } catch { /* */ } };
 
   const changeView = (v) => { setView(v); setSelected(new Set()); try { localStorage.setItem('movies.admin.libview', v); } catch { /* */ } };
@@ -59,6 +64,22 @@ export default function Library() {
     const id = setTimeout(load, q ? 250 : 0);
     return () => clearTimeout(id);
   }, [load, q]);
+
+  const lastDone = useRef(null);
+  useEffect(() => {
+    if (lastDone.current !== null && doneCount > lastDone.current) load();
+    lastDone.current = doneCount;
+    /* eslint-disable-next-line */
+  }, [doneCount]);
+
+  const selectedToConvert = tab === 'movies' ? localItems.filter((it) => selected.has(keyOf(it)) && !isMp4(it.ext) && !['queued', 'running'].includes(byMedia[it.id]?.state)) : [];
+  async function convertSelected() {
+    try {
+      const r = await api('/admin/media/convert', { method: 'POST', body: { ids: selectedToConvert.map((it) => it.id) } });
+      toast(`${r.queued} na fila de conversão${r.skipped.length ? ` · ${r.skipped.length} ignorado(s)` : ''}`);
+      refreshJobs();
+    } catch (e) { toast(e.message, 'error'); }
+  }
 
   const setTab = (t) => { setParams({ tab: t }); setQ(''); setSelected(new Set()); };
   const refresh = () => { setBust(Date.now()); load(); };
@@ -108,6 +129,7 @@ export default function Library() {
       {selected.size > 0 && (
         <div className="bulkbar">
           <span><b>{selected.size}</b> {tab === 'movies' ? 'filme(s)' : 'série(s)'} selecionado(s)</span>
+          {selectedToConvert.length > 0 && <button className="btn btn-sm btn-ghost" onClick={convertSelected}><Wand2 size={14} />Converter para MP4 ({selectedToConvert.length})</button>}
           <button className="btn btn-sm btn-danger-ghost" onClick={askDelete}><Trash2 size={14} />Apagar selecionados</button>
           <button className="btn btn-sm btn-ghost ml-auto" onClick={() => setSelected(new Set())}><X size={14} />Limpar seleção</button>
         </div>
@@ -160,7 +182,12 @@ export default function Library() {
                   <tr key={k} className={selected.has(k) ? 'selected' : ''} onClick={(e) => { if (e.target.closest('button,input,a')) return; toggle(k); }}>
                     <td className="w-check"><input type="checkbox" checked={selected.has(k)} onChange={() => toggle(k)} /></td>
                     <td className="w-thumb"><Poster src={isMovie ? (it.has_image ? imageUrl(it.id, bust) : null) : (it.cover_id ? imageUrl(it.cover_id, bust) : null)} alt={it.name} className="poster-xs" /></td>
-                    <td><b>{it.name}</b>{it.imdbrating && <span className="imdb-r small"> <Star size={11} fill="currentColor" />{it.imdbrating.split('/')[0]}</span>}</td>
+                    <td>
+                      <b>{it.name}</b>{it.imdbrating && <span className="imdb-r small"> <Star size={11} fill="currentColor" />{it.imdbrating.split('/')[0]}</span>}
+                      {isMovie && !isMp4(it.ext) && <span className="tag tag-warn ext-tag" title="Não é MP4 — abre para converter">.{it.ext}</span>}
+                      {!isMovie && it.not_mp4 > 0 && <span className="tag tag-warn ext-tag" title="Episódios que não são MP4">{it.not_mp4} por converter</span>}
+                      {isMovie && <ConvertState job={byMedia[it.id]} onCancel={() => cancelJob(byMedia[it.id].id, toast).then(refreshJobs)} />}
+                    </td>
                     {source !== 'local' && <td><span className="tag"><HardDrive size={11} />Local</span></td>}
                     <td>{it.year || '—'}</td>
                     <td className="mono small">{it.imdbid || <span className="err">—</span>}</td>
@@ -188,6 +215,8 @@ export default function Library() {
               <div className="poster-wrap">
                 <Poster src={m.has_image ? imageUrl(m.id, bust) : null} alt={m.name} />
                 <div className="poster-badges">
+                  {!isMp4(m.ext) && <span className="badge badge-warn" title="Não é MP4 — abre para converter">{String(m.ext).toUpperCase()}</span>}
+                  {['queued', 'running'].includes(byMedia[m.id]?.state) && <span className="badge badge-info" title="Conversão">{byMedia[m.id].state === 'queued' ? 'na fila' : `${Math.round(byMedia[m.id].progress || 0)}%`}</span>}
                   {m.has_subtitle && <span className="badge" title="Tem legenda"><Captions size={12} /></span>}
                   {m.hits > 0 && <span className="badge" title="Visualizações"><Eye size={12} />{m.hits}</span>}
                 </div>
@@ -205,6 +234,7 @@ export default function Library() {
               <div className="poster-wrap">
                 <Poster src={s.cover_id ? imageUrl(s.cover_id, bust) : null} alt={s.name} />
                 <div className="poster-badges">
+                  {s.not_mp4 > 0 && <span className="badge badge-warn" title="Episódios que não são MP4">{s.not_mp4} por converter</span>}
                   <span className="badge">{s.seasons} T</span>
                   <span className="badge">{s.episodes} ep</span>
                 </div>

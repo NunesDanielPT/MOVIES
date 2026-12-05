@@ -1022,3 +1022,18 @@ input[type='checkbox'], input[type='radio'] { accent-color: var(--accent); width
   .editor-poster { width: 110px; }
   .w-num { width: 64px; }
 }
+
+/* ---------- conversões ---------- */
+.badge-warn { background: rgba(245, 166, 35, 0.92) !important; color: #1a1205 !important; font-weight: 800; }
+.badge-info { background: rgba(59, 130, 246, 0.92) !important; color: #fff !important; font-weight: 800; }
+.ext-tag { margin-left: 8px; vertical-align: 1px; }
+.convert-state { display: inline-flex; align-items: center; gap: 5px; margin-left: 8px; font-size: 12px; color: var(--muted); vertical-align: 1px; }
+.convert-state.running { color: var(--info); }
+.convert-state.ok { color: var(--success); }
+.convert-state.err { color: var(--error); }
+.link-btn { border: 0; background: none; padding: 0 0 0 4px; color: var(--info); font: inherit; font-weight: 700; cursor: pointer; text-decoration: underline; }
+.convert-block { display: grid; gap: 8px; margin-top: 10px; padding: 11px 12px; border-radius: var(--radius-sm); background: var(--warn-soft); border: 1px solid rgba(245, 166, 35, 0.25); }
+.convert-block .btn { justify-self: start; }
+.jobs li.cancelled { opacity: 0.6; }
+.convert-bar { grid-template-columns: 1fr auto; align-items: center; margin: 0 0 12px; }
+@media (max-width: 760px) { .convert-bar { grid-template-columns: 1fr; } }

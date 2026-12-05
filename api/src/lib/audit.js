@@ -8,6 +8,9 @@ import { mask } from './httplog.js';
 
 // "MÉTODO /rota" → [ação, descrição, tipo de entidade]
 const ACTIONS = {
+  'POST /admin/media/:id/convert': ['media.convert', 'Converteu para MP4', 'media'],
+  'POST /admin/media/convert': ['media.convert_bulk', 'Pôs títulos na fila de conversão', 'media'],
+  'POST /admin/jobs/:id/cancel': ['jobs.cancel', 'Parou uma tarefa', 'job'],
   'POST /admin/security/devices/:id/approve': ['security.device_approve', 'Aprovou dispositivo', 'device'],
   'POST /admin/security/devices/:id/block': ['security.device_block', 'Bloqueou dispositivo', 'device'],
   'POST /admin/security/devices/:id/revoke': ['security.device_revoke', 'Terminou sessão de dispositivo', 'device'],

@@ -84,6 +84,10 @@ export async function updateMedia(id, data) {
 }
 
 export async function deleteMedia(id) {
+  // conversão em curso/em fila deste título → pára (o ficheiro a meio é apagado)
+  const { activeJobFor, cancelJob } = await import('./jobs.js');
+  const job = activeJobFor(id);
+  if (job) cancelJob(job.id);
   const [r] = await pool.query('DELETE FROM media WHERE id = ?', [id]);
   if (r.affectedRows) invalidateCatalog();
   return r.affectedRows > 0;
@@ -99,12 +103,13 @@ export async function listSeries({ q, sort = 'recent', limit = 200 } = {}) {
     `SELECT name, MAX(imdbid) AS imdbid, MIN(year) AS year, MAX(imdbrating) AS imdbrating,
             MAX(plot) AS plot, MAX(genre) AS genre, COUNT(*) AS episodes, COUNT(DISTINCT season) AS seasons, SUM(hits) AS hits,
             MAX(creation_date) AS last_added,
+            SUM(LOWER(COALESCE(NULLIF(ext, ''), 'mp4')) <> 'mp4') AS not_mp4,
             SUBSTRING_INDEX(GROUP_CONCAT(CASE WHEN image IS NOT NULL THEN id END ORDER BY season, episode), ',', 1) AS cover_id,
             SUBSTRING_INDEX(GROUP_CONCAT(id ORDER BY season, episode), ',', 1) AS first_id
        FROM media ${where} GROUP BY name ORDER BY ${order} LIMIT ?`,
     [...args, Math.min(Number(limit) || 200, 1000)]
   );
-  return rows.map((r) => ({ ...r, slug: encodeURIComponent(r.name), hits: Number(r.hits), episodes: Number(r.episodes), seasons: Number(r.seasons) }));
+  return rows.map((r) => ({ ...r, slug: encodeURIComponent(r.name), hits: Number(r.hits), episodes: Number(r.episodes), seasons: Number(r.seasons), not_mp4: Number(r.not_mp4 || 0) }));
 }
 
 /** episódios de uma série por nome ou imdbid, agrupados por temporada */
