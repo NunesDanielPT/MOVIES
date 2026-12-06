@@ -17,6 +17,49 @@ function fmtDur(sec) {
 
 class Cancelled extends Error { constructor() { super('Cancelado'); this.cancelled = true; } }
 
+const RETRY_CODES = new Set(['EIO', 'ETIMEDOUT', 'ECONNRESET', 'ESTALE', 'EAGAIN', 'EHOSTUNREACH', 'ENOTCONN', 'EPIPE', 'ECONNABORTED']);
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+/**
+ * Copia src → dest com retoma: se a leitura/escrita falhar a meio (disco de rede/SSH),
+ * espera e continua a partir de onde ficou. No fim confirma o tamanho.
+ * onProgress(bytes, total); setStop(fn) regista a função que interrompe a cópia.
+ */
+export async function resilientCopy(src, dest, { onProgress, setStop, tries = 6 } = {}) {
+  const { size } = await fsp.stat(src);
+  await fsp.unlink(dest).catch(() => {});
+  let done = 0;
+  let lastErr = null;
+  for (let attempt = 0; attempt < tries; attempt++) {
+    if (attempt) await sleep(Math.min(30000, 2000 * 2 ** (attempt - 1)));
+    try {
+      done = (await fsp.stat(dest).catch(() => null))?.size || 0;
+      if (done > size) { await fsp.unlink(dest); done = 0; }
+      if (done === size) break;
+      await new Promise((resolve, reject) => {
+        const rs = fs.createReadStream(src, { start: done, highWaterMark: 4 << 20 });
+        const ws = fs.createWriteStream(dest, { flags: done ? 'r+' : 'w', start: done });
+        setStop?.(() => { rs.destroy(); ws.destroy(); reject(new Cancelled()); });
+        rs.on('data', (c) => { done += c.length; onProgress?.(done, size); });
+        rs.on('error', reject);
+        ws.on('error', reject);
+        ws.on('finish', resolve);
+        rs.pipe(ws);
+      });
+      lastErr = null;
+      break;
+    } catch (e) {
+      if (e.cancelled) throw e;
+      lastErr = e;
+      if (e.code && !RETRY_CODES.has(e.code)) throw e;
+    }
+  }
+  if (lastErr) throw new Error(`A cópia falhou depois de ${tries} tentativas: ${lastErr.message}`);
+  const got = (await fsp.stat(dest)).size;
+  if (got !== size) throw new Error(`A cópia ficou incompleta (${got} de ${size} bytes)`);
+  return size;
+}
+
 export function listJobs() {
   return [...jobs.values()]
     .map((j) => ({ ...j, cancellable: j.state === 'queued' || (j.state === 'running' && stoppers.has(j.id)) }))
@@ -90,29 +133,12 @@ export function startFileJob({ src, dest, mode = 'hardlink', label, mediaId = nu
     }
 
     // cópia para um ficheiro temporário: se a API reiniciar a meio, nunca fica um ficheiro cortado com o nome final
-    const { size } = await fsp.stat(src);
     const part = `${dest}.part`;
-    await fsp.unlink(part).catch(() => {});
-    let copied = 0;
-    await new Promise((resolve, reject) => {
-      const rs = fs.createReadStream(src);
-      const ws = fs.createWriteStream(part);
-      stoppers.set(job.id, () => { rs.destroy(); ws.destroy(); reject(new Cancelled()); });
-      rs.on('data', (chunk) => {
-        copied += chunk.length;
-        job.progress = size ? Math.round((copied / size) * 1000) / 10 : 100;
-      });
-      rs.on('error', reject);
-      ws.on('error', reject);
-      ws.on('finish', resolve);
-      rs.pipe(ws);
+    await resilientCopy(src, part, {
+      onProgress: (d, total) => { job.progress = total ? Math.round((d / total) * 1000) / 10 : 100; },
+      setStop: (fn) => stoppers.set(job.id, fn),
     });
     stoppers.delete(job.id);
-    const got = (await fsp.stat(part)).size;
-    if (got !== size) {
-      await fsp.unlink(part).catch(() => {});
-      throw new Error(`A cópia ficou incompleta (${got} de ${size} bytes)`);
-    }
     await fsp.rename(part, dest);
     if (mode === 'move') await fsp.unlink(src);
     update(job, { state: 'done', progress: 100, method: 'copy' });
@@ -135,6 +161,12 @@ import { spawn } from 'node:child_process';
 import { S } from '../settings.js';
 import { buildArgs, pickBackend } from './ffmpeg.js';
 import { writeLog } from './httplog.js';
+import os from 'node:os';
+
+/** pasta temporária local (dentro do contentor) para as conversões */
+export const CONVERT_TMP = process.env.CONVERT_TMP || path.join(os.tmpdir(), 'movies-convert');
+// limpa restos de conversões interrompidas (a API reiniciou a meio)
+fsp.rm(CONVERT_TMP, { recursive: true, force: true }).catch(() => {});
 
 function run(cmd, args) {
   return new Promise((resolve, reject) => {
@@ -213,16 +245,45 @@ export function startConvertJob({ src, dest, mode = 'copy', label, onDone, media
     if (!inPlace) {
       try { await fsp.access(dest); throw new Error('O ficheiro de destino já existe'); } catch (e) { if (e.code !== 'ENOENT') throw e; }
     }
-    const info = await probe(src);
-    if (!info.video) throw new Error('Sem faixa de vídeo');
-    const tmp = `${dest}.part.mp4`;
-    const t0 = Date.now();
     const srcSize = (await fsp.stat(src).catch(() => null))?.size || null;
+    const t0 = Date.now();
     const attempts = []; // tudo o que o ffmpeg fez (vai para Admin → Logs)
-    log = { info, srcSize, attempts, t0 };
+
+    // trabalho no disco local: original copiado para /tmp do contentor, ffmpeg só mexe em ficheiros locais
+    let input = src;
+    let tmp = `${dest}.part.mp4`;
+    let workDir = null;
+    if (S.ffmpeg?.localWork !== false) {
+      const need = (srcSize || 0) * 2.2 + 512 * 1024 * 1024; // original + MP4 + margem
+      await fsp.mkdir(CONVERT_TMP, { recursive: true });
+      const st = await fsp.statfs(CONVERT_TMP).catch(() => null);
+      const free = st ? st.bavail * st.bsize : 0;
+      if (!st || free < need) {
+        job.warning = `Pouco espaço no disco local (${Math.round(free / 1e9)} GB livres, precisa de ~${Math.ceil(need / 1e9)} GB) — convertido diretamente no disco da biblioteca`;
+      } else {
+        workDir = await fsp.mkdtemp(path.join(CONVERT_TMP, `${job.id.slice(0, 8)}-`));
+        input = path.join(workDir, `src${path.extname(src) || '.bin'}`);
+        tmp = path.join(workDir, 'out.mp4');
+        job.phase = 'a copiar para o disco local';
+        job.progress = 0;
+        await resilientCopy(src, input, {
+          onProgress: (d, total) => { job.progress = total ? Math.round((d / total) * 1000) / 10 : 100; job.updatedAt = new Date().toISOString(); },
+          setStop: (fn) => stoppers.set(job.id, fn),
+        });
+        stoppers.delete(job.id);
+      }
+    }
+    job.localWork = !!workDir;
+    log = { info: null, srcSize, attempts, t0, workDir };
+
+    try {
+    const info = await probe(input);
+    log.info = info;
+    if (!info.video) throw new Error('Sem faixa de vídeo');
+    job.phase = 'a converter';
 
     const encode = (backend, forceNow = force) => {
-      const { args, label: how, copyVideo } = buildArgs({ src, out: tmp, info, backend, force: forceNow });
+      const { args, label: how, copyVideo } = buildArgs({ src: input, out: tmp, info, backend, force: forceNow });
       job.method = `ffmpeg: ${how}`;
       job.backend = backend;
       job.command = `ffmpeg ${args.join(' ')}`;
@@ -304,11 +365,29 @@ export function startConvertJob({ src, dest, mode = 'copy', label, onDone, media
     }
     stoppers.delete(job.id);
     // legenda de texto embutida (mkv) → WebVTT (lida antes de substituir o original)
-    const subtitleVtt = S.ffmpeg?.extractSubs !== false ? await extractEmbeddedSubtitle(src, info) : null;
-    await fsp.rename(tmp, dest);
+    const subtitleVtt = S.ffmpeg?.extractSubs !== false ? await extractEmbeddedSubtitle(input, info) : null;
+    if (workDir) {
+      // MP4 local → biblioteca: para um .part ao lado, confirma o tamanho e só depois troca
+      job.phase = 'a copiar o MP4 para a biblioteca';
+      job.progress = 0;
+      const part = `${dest}.part.mp4`;
+      try {
+        await resilientCopy(tmp, part, {
+          onProgress: (d, total) => { job.progress = total ? Math.round((d / total) * 1000) / 10 : 100; job.updatedAt = new Date().toISOString(); },
+          setStop: (fn) => stoppers.set(job.id, fn),
+        });
+      } catch (e) { await fsp.unlink(part).catch(() => {}); throw e; }
+      stoppers.delete(job.id);
+      await fsp.rename(part, dest);
+    } else {
+      await fsp.rename(tmp, dest);
+    }
     if (mode === 'move' && !inPlace) await fsp.unlink(src).catch(() => {});
-    update(job, { state: 'done', progress: 100 });
+    update(job, { state: 'done', progress: 100, phase: null });
     if (onDone) await onDone({ subtitleVtt }).catch(() => {});
+    } finally {
+      if (workDir) await fsp.rm(workDir, { recursive: true, force: true }).catch(() => {});
+    }
   };
 
   // escreve o resultado em Admin → Logs (origem "ffmpeg"), com tudo o que é preciso para perceber erros
@@ -329,7 +408,7 @@ export function startConvertJob({ src, dest, mode = 'copy', label, onDone, media
       errorCode: state === 'done' ? null : state === 'cancelled' ? 'CANCELADA' : err?.message?.includes('em vez de') ? 'DURACAO' : 'FFMPEG',
       errorMessage: state === 'done' ? (job.warning || null) : state === 'cancelled' ? 'Parada pelo administrador' : err?.message,
       details: {
-        job: { id: job.id, mediaId, force: !!force, mode, warning: job.warning || null },
+        job: { id: job.id, mediaId, force: !!force, mode, warning: job.warning || null, localWork: !!log?.workDir, workDir: log?.workDir || null },
         input: info ? {
           file: src, size: log.srcSize, duration: info.duration, durationText: fmtDur(info.duration),
           video: v ? { codec: v.codec_name, profile: v.profile, width: v.width, height: v.height, pix_fmt: v.pix_fmt, fps: v.avg_frame_rate, bitrate: v.bit_rate || null } : null,

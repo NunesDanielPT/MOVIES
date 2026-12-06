@@ -49,6 +49,8 @@ const DEFS = {
   ffmpeg_threads: { def: env.FFMPEG_THREADS || '0', type: 'string' },
   ffmpeg_extract_subs: { def: env.FFMPEG_EXTRACT_SUBS ?? 'true', type: 'bool' },
   ffmpeg_hw_fallback: { def: 'true', type: 'bool' },
+  // converter numa pasta local do contentor (discos montados por rede/SSH podem falhar a meio)
+  ffmpeg_local_work: { def: env.FFMPEG_LOCAL_WORK ?? 'true', type: 'bool' },
   // introdução antes dos filmes
   intro_enabled: { def: env.INTRO_ENABLED ?? 'true', type: 'bool' },
   intro_sound: { def: env.INTRO_SOUND ?? 'true', type: 'bool' },
@@ -149,6 +151,7 @@ function rebuild() {
       vaapiDevice: raw.ffmpeg_vaapi_device, audioMode: raw.ffmpeg_audio_mode, audioBitrate: raw.ffmpeg_audio_bitrate,
       audioChannels: raw.ffmpeg_audio_channels, audioLang: raw.ffmpeg_audio_lang, threads: Number(raw.ffmpeg_threads) || 0,
       extractSubs: cast('ffmpeg_extract_subs', raw.ffmpeg_extract_subs), hwFallback: cast('ffmpeg_hw_fallback', raw.ffmpeg_hw_fallback),
+      localWork: cast('ffmpeg_local_work', raw.ffmpeg_local_work),
       crf: cast('ffmpeg_crf', raw.ffmpeg_crf) || 21,
     },
     intro: { enabled: cast('intro_enabled', raw.intro_enabled), sound: cast('intro_sound', raw.intro_sound), frequency: raw.intro_frequency || 'always' },

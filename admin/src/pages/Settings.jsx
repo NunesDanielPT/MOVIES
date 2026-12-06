@@ -238,6 +238,7 @@ export default function Settings() {
                   {j.state === 'cancelled' && <span className="small muted">parada</span>}
                   {j.state === 'error' && <span className="err small ellipsis" title={j.error}>{j.error}</span>}
                   {j.warning && <span className="small warn ellipsis" title={j.warning}><AlertTriangle size={13} />{j.warning}</span>}
+                  {j.state === 'running' && j.phase && <span className="tag">{j.phase}</span>}
                   {j.method && <span className="tag">{j.method}</span>}
                   <span className="small muted">{timeAgo(j.createdAt)}</span>
                   {j.cancellable && (

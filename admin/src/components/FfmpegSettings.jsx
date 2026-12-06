@@ -62,6 +62,7 @@ export default function FfmpegSettings({ s, set, Toggle }) {
       </div>
       <Toggle checked={s.ffmpeg_hw_decode} onChange={(v) => set('ffmpeg_hw_decode', v)} title="Descodificar também na NVIDIA (NVDEC)" desc="Mais rápido; desliga se algum vídeo der erro na conversão." />
       <Toggle checked={s.ffmpeg_hw_fallback} onChange={(v) => set('ffmpeg_hw_fallback', v)} title="Se a gráfica falhar, converter no CPU" desc="O ficheiro é convertido na mesma, só mais devagar." />
+      <Toggle checked={s.ffmpeg_local_work} onChange={(v) => set('ffmpeg_local_work', v)} title="Converter no disco local do servidor" desc="Copia o original para uma pasta temporária local, converte aí e só no fim copia o MP4 para a biblioteca. Recomendado se os discos estiverem montados por rede/SSH (evita falhas e pausas a meio)." />
       <Toggle checked={s.ffmpeg_extract_subs} onChange={(v) => set('ffmpeg_extract_subs', v)} title="Aproveitar legendas embutidas" desc="Legendas de texto dentro do .mkv são guardadas como legenda do título." />
     </section>
   );

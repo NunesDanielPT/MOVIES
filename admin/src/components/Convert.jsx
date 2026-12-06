@@ -57,7 +57,7 @@ export function ConvertState({ job, onCancel }) {
   if (job.state === 'running') {
     return (
       <span className="convert-state running">
-        <Spinner size={12} />{(job.progress || 0).toFixed(0)}%{job.speed ? ` · ${job.speed}x` : ''}
+        <Spinner size={12} />{job.phase && job.phase !== 'a converter' ? `${job.phase.startsWith('a copiar o') ? 'a copiar MP4' : 'a copiar'} ` : ''}{(job.progress || 0).toFixed(0)}%{job.speed ? ` · ${job.speed}x` : ''}
         {onCancel && <button className="link-btn" onClick={onCancel}>parar</button>}
       </span>
     );
@@ -134,7 +134,7 @@ export function ConvertBlock({ media, onDone }) {
         </>
       ) : (
         <>
-          <div className="small"><b>{job.state === 'queued' ? 'Na fila de conversão…' : job.force ? 'A reconverter…' : 'A converter para MP4…'}</b> {job.state === 'running' && <span className="mono">{(job.progress || 0).toFixed(1)}%{job.speed ? ` · ${job.speed}x` : ''}</span>}</div>
+          <div className="small"><b>{job.state === 'queued' ? 'Na fila de conversão…' : job.phase && job.phase !== 'a converter' ? `${job.phase[0].toUpperCase()}${job.phase.slice(1)}…` : job.force ? 'A reconverter…' : 'A converter para MP4…'}</b> {job.state === 'running' && <span className="mono">{(job.progress || 0).toFixed(1)}%{job.speed ? ` · ${job.speed}x` : ''}</span>}</div>
           {job.state === 'running' && <Progress value={job.progress || 0} state="info" />}
           {job.method && job.state === 'running' && <div className="small muted">{job.method}</div>}
           <button className="btn btn-sm btn-ghost" onClick={async () => { await cancelJob(job.id, toast); setJob({ ...job, state: 'cancelled' }); }}>
