@@ -89,11 +89,14 @@ export function startFileJob({ src, dest, mode = 'hardlink', label, mediaId = nu
       } catch (e) { if (!['EXDEV', 'EPERM', 'ENOTSUP'].includes(e.code)) throw e; }
     }
 
+    // cópia para um ficheiro temporário: se a API reiniciar a meio, nunca fica um ficheiro cortado com o nome final
     const { size } = await fsp.stat(src);
+    const part = `${dest}.part`;
+    await fsp.unlink(part).catch(() => {});
     let copied = 0;
     await new Promise((resolve, reject) => {
       const rs = fs.createReadStream(src);
-      const ws = fs.createWriteStream(dest);
+      const ws = fs.createWriteStream(part);
       stoppers.set(job.id, () => { rs.destroy(); ws.destroy(); reject(new Cancelled()); });
       rs.on('data', (chunk) => {
         copied += chunk.length;
@@ -105,16 +108,20 @@ export function startFileJob({ src, dest, mode = 'hardlink', label, mediaId = nu
       rs.pipe(ws);
     });
     stoppers.delete(job.id);
+    const got = (await fsp.stat(part)).size;
+    if (got !== size) {
+      await fsp.unlink(part).catch(() => {});
+      throw new Error(`A cópia ficou incompleta (${got} de ${size} bytes)`);
+    }
+    await fsp.rename(part, dest);
     if (mode === 'move') await fsp.unlink(src);
     update(job, { state: 'done', progress: 100, method: 'copy' });
   })().then(async () => {
     if (job.state === 'done' && onDone) await onDone(job).catch((e) => update(job, { warning: `Copiado, mas não foi possível atualizar a biblioteca: ${e.message}` }));
   }).catch(async (err) => {
     stoppers.delete(job.id);
-    if (err.cancelled) {
-      await fsp.unlink(dest).catch(() => {});
-      return update(job, { state: 'cancelled', error: null });
-    }
+    await fsp.unlink(`${dest}.part`).catch(() => {});
+    if (err.cancelled) return update(job, { state: 'cancelled', error: null });
     update(job, { state: 'error', error: err.message });
   });
 
