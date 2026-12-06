@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { Film, Tv, Search, Plus, Captions, Star, Eye, Clapperboard, LayoutGrid, Rows3, Trash2, Pencil, X, Network, HardDrive, Layers, RefreshCw, Wand2 } from 'lucide-react';
+import { Film, Tv, Search, Plus, Captions, Star, Eye, Clapperboard, LayoutGrid, Rows3, Trash2, Pencil, X, Network, HardDrive, Layers, RefreshCw, Wand2, ArrowRightLeft } from 'lucide-react';
 import { api, imageUrl, timeAgo } from '../api.js';
 import { Segmented, Spinner, Empty, Poster, Modal, useToast, useConfirm } from '../components/ui.jsx';
 import { useConvertJobs, isMp4, ConvertState, cancelJob, confirmReconvert } from '../components/Convert.jsx';
@@ -76,6 +76,26 @@ export default function Library() {
   const selFree = tab === 'movies' ? localItems.filter((it) => selected.has(keyOf(it)) && !['queued', 'running'].includes(byMedia[it.id]?.state)) : [];
   const selectedToConvert = selFree.filter((it) => !isMp4(it.ext));
   const selectedMp4 = selFree.filter((it) => isMp4(it.ext));
+  // mover filmes selecionados para outro disco
+  const [disks, setDisks] = useState({});
+  useEffect(() => { api('/admin/settings').then((x) => setDisks(x.disks || {})).catch(() => {}); }, []);
+  const selectedMovable = selFree;
+  async function moveSelected(disk) {
+    if (!disk || !selectedMovable.length) return;
+    const n = selectedMovable.filter((it) => it.disk !== disk).length;
+    if (!n) { toast(`Já estão todos no disco ${disk}`, 'info'); return; }
+    if (!(await confirm({
+      title: `Mover ${n} filme(s) para "${disk}"?`,
+      message: `Os ficheiros passam para ${disks[disk]}. No mesmo disco físico é instantâneo; entre discos diferentes é copiado e só depois apagado do disco antigo. A biblioteca só muda quando a cópia acabar.`,
+      confirmLabel: 'Mover',
+    }))) return;
+    try {
+      const r = await api('/admin/media/move', { method: 'POST', body: { ids: selectedMovable.map((it) => it.id), disk } });
+      toast(`${r.started} a mover para ${disk}${r.skipped.length ? ` · ${r.skipped.length} ignorado(s): ${r.skipped[0].name ? `${r.skipped[0].name} — ` : ''}${r.skipped[0].error}` : ''}`, r.started ? 'success' : 'error');
+      refreshJobs();
+    } catch (e) { toast(e.message, 'error'); }
+  }
+
   async function convertSelected(force = false) {
     const list = force ? selectedMp4 : selectedToConvert;
     if (force && !(await confirmReconvert(confirm, list.length))) return;
@@ -134,6 +154,15 @@ export default function Library() {
       {selected.size > 0 && (
         <div className="bulkbar">
           <span><b>{selected.size}</b> {tab === 'movies' ? 'filme(s)' : 'série(s)'} selecionado(s)</span>
+          {selectedMovable.length > 0 && Object.keys(disks).length > 1 && (
+            <label className="move-disk" title="Mover os ficheiros para outro disco">
+              <ArrowRightLeft size={14} />
+              <select className="input input-sm" value="" onChange={(e) => moveSelected(e.target.value)}>
+                <option value="">Mover para o disco…</option>
+                {Object.entries(disks).map(([k, v]) => <option key={k} value={k}>{k} — {v}</option>)}
+              </select>
+            </label>
+          )}
           {selectedToConvert.length > 0 && <button className="btn btn-sm btn-ghost" onClick={() => convertSelected(false)}><Wand2 size={14} />Converter para MP4 ({selectedToConvert.length})</button>}
           {selectedMp4.length > 0 && <button className="btn btn-sm btn-ghost" onClick={() => convertSelected(true)} title="Volta a codificar com as definições atuais do ffmpeg"><RefreshCw size={14} />Reconverter ({selectedMp4.length})</button>}
           <button className="btn btn-sm btn-danger-ghost" onClick={askDelete}><Trash2 size={14} />Apagar selecionados</button>

@@ -1,12 +1,12 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
-  Search, Film, Tv, Star, Settings as Cog, Inbox, AlertTriangle, Magnet, RefreshCw, TrendingUp, X, Layers,
+  Search, Film, Tv, Star, Settings as Cog, Inbox, AlertTriangle, Magnet, RefreshCw, TrendingUp, X, Layers, History,
 } from 'lucide-react';
 import TorrentGroups from '../components/TorrentGroups.jsx';
 import SeasonBrowser from '../components/SeasonBrowser.jsx';
 import { AvailabilityTags, existsFor } from '../components/Availability.jsx';
-import { api } from '../api.js';
+import { api, timeAgo } from '../api.js';
 import { Segmented, Spinner, Empty, useToast, useConfirm, Poster, Modal } from '../components/ui.jsx';
 
 /**
@@ -25,15 +25,17 @@ export default function Discover() {
   const [error, setError] = useState('');
   const [open, setOpen] = useState(null); // título do top 10 aberto (torrents)
 
-  async function search(e) {
+  async function search(e, again) {
     e?.preventDefault();
-    const term = q.trim();
+    const term = (again?.q ?? q).trim();
+    const kind = again ? (again.type || 'all') : type;
+    if (again) { setQ(again.q); setType(kind); }
     if (!term) return;
     setLoading(true);
     setError('');
     try {
       const qs = new URLSearchParams({ q: term });
-      if (type !== 'all') qs.set('type', type);
+      if (kind !== 'all') qs.set('type', kind);
       setData(await api(`/admin/discover/search?${qs}`));
       setLastQ(term);
     } catch (err) {
@@ -126,12 +128,42 @@ export default function Discover() {
         </>
       )}
 
+      {!loading && !data && <RecentSearches onPick={(r) => search(null, r)} />}
       {!loading && !data && <Trending onOpen={setOpen} />}
 
       <Modal open={!!open} onClose={() => setOpen(null)} size="lg" title={open?.title} subtitle={open ? `${open.type === 'series' ? 'Série' : 'Filme'}${open.year ? ` · ${open.years || open.year}` : ''} · ${open.imdbid}` : ''}>
         {open && <ResultCard item={open} onDownload={download} onRequest={addRequest} autoLoad bare />}
       </Modal>
     </div>
+  );
+}
+
+/* ---------------- Últimas pesquisas ---------------- */
+
+function RecentSearches({ onPick }) {
+  const [items, setItems] = useState(null);
+  useEffect(() => { api('/admin/discover/recent').then(setItems).catch(() => setItems([])); }, []);
+  if (!items?.length) return null;
+  async function clearAll() {
+    await api('/admin/discover/recent', { method: 'DELETE' }).catch(() => {});
+    setItems([]);
+  }
+  return (
+    <section className="recent-searches">
+      <div className="trending-head">
+        <h2><History size={18} />Últimas pesquisas</h2>
+        <button className="btn btn-sm btn-ghost" onClick={clearAll}><X size={14} />Limpar</button>
+      </div>
+      <div className="recent-list">
+        {items.map((r) => (
+          <button key={`${r.q}-${r.type || ''}`} className="recent-chip" onClick={() => onPick(r)} title={`Procurar "${r.q}" outra vez`}>
+            {r.type === 'series' ? <Tv size={14} /> : r.type === 'movies' ? <Film size={14} /> : <Search size={14} />}
+            <span className="recent-q">{r.q}</span>
+            <span className="recent-meta">{r.results} · {timeAgo(r.created_at)}</span>
+          </button>
+        ))}
+      </div>
+    </section>
   );
 }
 

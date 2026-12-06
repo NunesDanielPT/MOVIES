@@ -202,6 +202,17 @@ const TABLES = [
     KEY idx_user (username)
   ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
 
+  // últimas pesquisas em Admin → Procurar
+  `CREATE TABLE IF NOT EXISTS discover_searches (
+    id         BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+    q          VARCHAR(200) NOT NULL,
+    type       VARCHAR(10)  NULL,
+    results    INT          NOT NULL DEFAULT 0,
+    user_id    CHAR(24)     NULL,
+    created_at DATETIME     NOT NULL,
+    KEY idx_created (created_at)
+  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
+
   // segurança: um registo por dispositivo com sessão (site, APK telemóvel, APK TV, painel)
   `CREATE TABLE IF NOT EXISTS devices (
     id          CHAR(24)     NOT NULL PRIMARY KEY,

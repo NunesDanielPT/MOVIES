@@ -1067,3 +1067,12 @@ input[type='checkbox'], input[type='radio'] { accent-color: var(--accent); width
 .tag-info { background: rgba(59, 130, 246, 0.15); color: var(--info); }
 .tag-success { background: rgba(43, 182, 115, 0.15); color: var(--success); }
 .season-toolbar .check { white-space: nowrap; }
+.dir-job { color: var(--info); }
+.recent-searches { margin-bottom: 26px; }
+.recent-list { display: flex; flex-wrap: wrap; gap: 8px; }
+.recent-chip { display: inline-flex; align-items: center; gap: 8px; max-width: 100%; padding: 8px 12px; border-radius: 999px; border: 1px solid var(--border); background: var(--panel); color: var(--text); font: inherit; font-size: 13.5px; cursor: pointer; transition: border-color 0.15s, background 0.15s; }
+.recent-chip:hover { border-color: var(--accent); background: rgba(229, 9, 20, 0.08); }
+.recent-chip svg { color: var(--muted); flex: none; }
+.recent-q { font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.recent-meta { font-size: 11.5px; color: var(--dim); white-space: nowrap; }
+.move-disk { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); } .move-disk select { min-width: 190px; }

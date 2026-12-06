@@ -1,9 +1,16 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  ScrollText, ArrowDownLeft, ArrowUpRight, Search, RefreshCw, Trash2, Activity, AlertTriangle, CheckCircle2, Copy, Wifi, Globe, Clock,
+  ScrollText, ArrowDownLeft, ArrowUpRight, Search, RefreshCw, Trash2, Activity, AlertTriangle, CheckCircle2, Copy, Wifi, Globe, Clock, Clapperboard,
 } from 'lucide-react';
 import { api, timeAgo } from '../api.js';
 import { Modal, Segmented, Spinner, Empty, useToast, useConfirm } from '../components/ui.jsx';
+
+const fmtSecs = (sec) => {
+  const t = Math.round(Number(sec) || 0);
+  const h = Math.floor(t / 3600), m = Math.floor((t % 3600) / 60), x = t % 60;
+  return `${h ? `${h}:${String(m).padStart(2, '0')}` : m}:${String(x).padStart(2, '0')}`;
+};
+const fmtSize = (b) => (b ? (b > 1073741824 ? `${(b / 1073741824).toFixed(2)} GB` : `${(b / 1048576).toFixed(0)} MB`) : '—');
 
 const fmtTs = (ts) => {
   const d = new Date(ts);
@@ -113,7 +120,7 @@ export default function Logs() {
 
       <div className="toolbar">
         <Segmented value={filter.ok} onChange={set('ok')} options={[{ value: '', label: 'Todos' }, { value: '0', label: 'Erros' }, { value: '1', label: 'Sucesso' }]} />
-        <Segmented value={filter.direction} onChange={set('direction')} options={[{ value: '', label: 'Entrada e saída' }, { value: 'in', label: 'Recebidos', icon: ArrowDownLeft }, { value: 'out', label: 'Enviados', icon: ArrowUpRight }]} />
+        <Segmented value={filter.direction} onChange={set('direction')} options={[{ value: '', label: 'Tudo' }, { value: 'in', label: 'Recebidos', icon: ArrowDownLeft }, { value: 'out', label: 'Enviados', icon: ArrowUpRight }, { value: 'job', label: 'Conversões', icon: Clapperboard }]} />
         <select className="input w-sort" value={filter.source} onChange={set('source')}>
           <option value="">Todas as origens</option>
           {sources.map((s) => <option key={s} value={s}>{s}</option>)}
@@ -137,11 +144,11 @@ export default function Logs() {
             <tbody>
               {items.map((l) => {
                 const t = fmtTs(l.ts);
-                const target = `${l.direction === 'out' ? `${l.host}${l.port ? `:${l.port}` : ''}` : ''}${l.path || ''}`;
+                const target = l.direction === 'job' ? (l.path || '') : `${l.direction === 'out' ? `${l.host}${l.port ? `:${l.port}` : ''}` : ''}${l.path || ''}`;
                 return (
                   <tr key={l.id} className={l.ok ? '' : 'row-error'} onClick={() => setDetail(l.id)}>
                     <td className="mono small nowrap"><span>{t.time}</span><span className="muted log-date">{t.date}</span></td>
-                    <td className="ta-c">{l.direction === 'out' ? <ArrowUpRight size={16} className="dir-out" title="Enviado" /> : <ArrowDownLeft size={16} className="dir-in" title="Recebido" />}</td>
+                    <td className="ta-c">{l.direction === 'job' ? <Clapperboard size={16} className="dir-job" title="Conversão (ffmpeg)" /> : l.direction === 'out' ? <ArrowUpRight size={16} className="dir-out" title="Enviado" /> : <ArrowDownLeft size={16} className="dir-in" title="Recebido" />}</td>
                     <td><span className="tag ellipsis-tag" title={l.source}>{l.source}</span></td>
                     <td>
                       <div className="log-req">
@@ -149,8 +156,10 @@ export default function Logs() {
                         <span className="mono small ellipsis" title={l.url}>{target}</span>
                       </div>
                     </td>
-                    <td className="ta-c">{l.status ? <span className={`pill pill-${l.ok ? 'success' : 'error'}`}>{l.status}</span> : <span className="pill pill-error">{l.error_code || 'falhou'}</span>}</td>
-                    <td className="mono small ta-r nowrap">{l.duration_ms != null ? `${l.duration_ms} ms` : '—'}</td>
+                    <td className="ta-c">{l.direction === 'job'
+                      ? <span className={`pill pill-${l.ok ? 'success' : l.error_code === 'CANCELADA' ? 'muted' : 'error'}`}>{l.ok ? 'OK' : l.error_code}</span>
+                      : l.status ? <span className={`pill pill-${l.ok ? 'success' : 'error'}`}>{l.status}</span> : <span className="pill pill-error">{l.error_code || 'falhou'}</span>}</td>
+                    <td className="mono small ta-r nowrap">{l.duration_ms != null ? (l.direction === 'job' ? fmtSecs(l.duration_ms / 1000) : `${l.duration_ms} ms`) : '—'}</td>
                     <td className="small ellipsis" title={l.username || ''}>{l.username || <span className="muted">—</span>}</td>
                     <td className="small ellipsis" title={l.error_message || ''}>{l.error_message ? <span className="log-errmsg">{l.error_message}</span> : <span className="muted">—</span>}</td>
                   </tr>
@@ -210,6 +219,7 @@ function LogDetail({ id, onClose }) {
 
   const d = l?.details || {};
   const copy = (text) => navigator.clipboard?.writeText(typeof text === 'string' ? text : JSON.stringify(text, null, 2)).then(() => toast('Copiado', 'info'));
+  if (l?.direction === 'job') return <ConversionDetail l={l} d={d} onClose={onClose} copy={copy} />;
   const tabs = [
     { value: 'resumo', label: 'Resumo' },
     { value: 'request', label: 'Pedido' },
@@ -285,5 +295,51 @@ function Pre({ value, onCopy }) {
       <button className="icon-btn pre-copy" onClick={() => onCopy(text)} title="Copiar"><Copy size={13} /></button>
       <pre className="pre">{text}</pre>
     </div>
+  );
+}
+
+/** detalhe de uma conversão do ffmpeg: entrada vs. saída, tentativas, comando e mensagens do ffmpeg */
+function ConversionDetail({ l, d, onClose, copy }) {
+  const [tab, setTab] = useState('resumo');
+  const inp = d.input || {};
+  const out = d.output || {};
+  const attempts = d.attempts || [];
+  const short = inp.duration && out.duration && out.duration < inp.duration * 0.9;
+  const tabs = [{ value: 'resumo', label: 'Resumo' }, ...attempts.map((a, i) => ({ value: `a${i}`, label: `Tentativa ${i + 1}` })), { value: 'json', label: 'JSON' }];
+  const v = inp.video || {};
+  return (
+    <Modal open onClose={onClose} size="lg" title={l.path || 'Conversão'} subtitle={`${new Date(l.ts).toLocaleString('pt-PT')} · conversão ffmpeg${l.host ? ` · ${l.host}` : ''}`}>
+      <Segmented value={tab} onChange={setTab} options={tabs} />
+      <div className="mt-s">
+        {tab === 'resumo' && (
+          <div className="kv">
+            <KV k="Resultado" v={<span className={`pill pill-${l.ok ? 'success' : l.error_code === 'CANCELADA' ? 'muted' : 'error'}`}>{l.ok ? 'Convertido' : l.error_code}</span>} />
+            {l.error_message && <KV k={l.ok ? 'Aviso' : 'Erro'} v={<span className={l.ok ? 'warn' : 'err'}>{l.error_message}</span>} />}
+            <KV k="Duração" v={<span className={short ? 'err' : ''}><b>{inp.durationText || '—'}</b> no original → <b>{out.durationText || '—'}</b> no MP4</span>} />
+            <KV k="Tamanho" v={`${fmtSize(inp.size)} → ${fmtSize(out.size)}`} />
+            <KV k="Vídeo original" v={<span className="mono small">{v.codec || '?'} {v.profile ? `(${v.profile})` : ''} · {v.width}×{v.height} · {v.pix_fmt} · {v.fps} fps</span>} />
+            <KV k="Áudio original" v={<span className="mono small">{(inp.audio || []).map((a) => `#${a.index} ${a.codec} ${a.channels}ch${a.language ? ` ${a.language}` : ''}`).join(' · ') || 'sem áudio'}</span>} />
+            {inp.subtitles?.length > 0 && <KV k="Legendas" v={<span className="mono small">{inp.subtitles.map((x) => `#${x.index} ${x.codec}${x.language ? ` ${x.language}` : ''}`).join(' · ')}</span>} />}
+            <KV k="Tempo da conversão" v={l.duration_ms != null ? fmtSecs(l.duration_ms / 1000) : '—'} />
+            <KV k="Tentativas" v={attempts.map((a, i) => `${i + 1}. ${a.label} → ${a.result}${a.outDuration ? ` (${fmtSecs(a.outDuration)})` : ''}`).join('  ·  ') || '—'} />
+            <KV k="Ficheiros" v={<span className="mono small break">{l.url}</span>} copy={l.url} onCopy={copy} />
+          </div>
+        )}
+        {attempts.map((a, i) => tab === `a${i}` && (
+          <div key={i} className="log-section">
+            <div className="kv">
+              <KV k="Como" v={a.label} />
+              <KV k="Resultado" v={`${a.result}${a.exitCode != null ? ` (código ${a.exitCode})` : ''}${a.seconds != null ? ` · ${fmtSecs(a.seconds)}` : ''}`} />
+              {a.outDuration != null && <KV k="Duração do MP4" v={fmtSecs(a.outDuration)} />}
+            </div>
+            <div className="section-label mt-s">Comando</div>
+            <Pre value={a.command} onCopy={copy} />
+            <div className="section-label mt-s">Mensagens do ffmpeg (stderr)</div>
+            <Pre value={a.stderr || '(sem mensagens)'} onCopy={copy} />
+          </div>
+        ))}
+        {tab === 'json' && <Pre value={l} onCopy={copy} />}
+      </div>
+    </Modal>
   );
 }

@@ -130,7 +130,8 @@ export function buildArgs({ src, out, info, backend, force = false }) {
   if (o.threads) args.push('-threads', String(o.threads));
   if (!copyVideo && backend === 'nvidia' && o.hwDecode) args.push('-hwaccel', 'cuda', '-hwaccel_device', String(o.gpu || 0));
   if (!copyVideo && backend === 'intel') args.push('-vaapi_device', o.vaapiDevice || '/dev/dri/renderD128');
-  args.push('-i', src, '-map', '0:v:0');
+  // +genpts: gera os tempos dos frames que faltam (MKV de HDTV) — sem isto o MP4 pode ficar com a duração errada
+  args.push('-fflags', '+genpts', '-i', src, '-map', '0:v:0');
   if (a) args.push('-map', `0:${a.index}`);
 
   let label;
@@ -171,7 +172,7 @@ export function buildArgs({ src, out, info, backend, force = false }) {
       if (chans) args.push('-ac', String(chans));
     }
   }
-  args.push('-sn', '-movflags', '+faststart', out);
+  args.push('-sn', '-max_muxing_queue_size', '4096', '-avoid_negative_ts', 'make_zero', '-movflags', '+faststart', out);
   return { args, label: `${label}, ${a ? (copyAudio ? 'áudio copiado' : `áudio→aac${chans ? ` ${chans}ch` : ''}`) : 'sem áudio'}`, copyVideo };
 }
 

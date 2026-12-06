@@ -229,6 +229,39 @@ async function startLibraryConvert(m, { force = false } = {}) {
   });
 }
 
+/**
+ * Mover títulos para outro disco: o ficheiro passa para o disco escolhido (mesmo caminho relativo)
+ * e o registo só muda de disco quando a cópia acaba. POST /admin/media/move { ids, disk }
+ */
+r.post('/admin/media/move', asyncHandler(async (req, res) => {
+  const ids = Array.isArray(req.body?.ids) ? req.body.ids.map(String).slice(0, 2000) : [];
+  const disk = String(req.body?.disk || '');
+  if (!ids.length) throw new HttpError(400, 'Nenhum título escolhido');
+  if (!S.disks[disk]) throw new HttpError(400, `O disco "${disk}" não está configurado`);
+  if (!(await exists(S.disks[disk]))) throw new HttpError(400, `A pasta do disco "${disk}" (${S.disks[disk]}) não existe no contentor`);
+  const jobs = [];
+  const skipped = [];
+  for (const id of ids) {
+    const m = await getMedia(id);
+    if (!m) { skipped.push({ id, error: 'não encontrado' }); continue; }
+    const why = (msg) => skipped.push({ id, name: m.name, error: msg });
+    if (m.disk === disk) { why('já está neste disco'); continue; }
+    if (activeJobFor(m.id)) { why('tem uma tarefa a decorrer'); continue; }
+    const src = resolveMediaFile(m);
+    if (!src || !(await exists(src))) { why('o ficheiro não existe no disco atual'); continue; }
+    const dest = resolveMediaFile({ ...m, disk });
+    if (!dest) { why('caminho de destino inválido'); continue; }
+    if (await exists(dest)) { why(`já existe ${path.basename(dest)} no disco ${disk}`); continue; }
+    jobs.push(startFileJob({
+      src, dest, mode: 'move', mediaId: m.id, purpose: 'disk-move',
+      label: `${m.name}${m.season != null ? ` T${m.season}E${m.episode}` : ''}: ${m.disk} → ${disk}`,
+      onDone: () => updateMedia(m.id, { disk }),
+    }));
+  }
+  res.locals.audit = { summary: `${jobs.length} para o disco ${disk}${skipped.length ? ` · ${skipped.length} ignorado(s)` : ''}` };
+  res.json({ started: jobs.length, jobs, skipped });
+}));
+
 // converter vários (ex.: episódios de uma série, filmes selecionados) — entram na fila, um de cada vez
 r.post('/admin/media/convert', asyncHandler(async (req, res) => {
   const ids = Array.isArray(req.body?.ids) ? req.body.ids.map(String).slice(0, 2000) : [];
@@ -933,7 +966,26 @@ r.get('/admin/discover/search', asyncHandler(async (req, res) => {
     async () => (await searchTitles(q, { type })).filter((t) => t.type === 'movies' || t.type === 'series').slice(0, 12));
   const results = await annotateTitles(titles);
   res.locals.audit = { summary: `"${q}"${type ? ` (${type})` : ''} → ${results.length} título(s) no IMDb` };
+  // guarda nas últimas pesquisas (não repete a mesma pesquisa seguida)
+  pool.query('INSERT INTO discover_searches (q, type, results, user_id, created_at) VALUES (?, ?, ?, ?, ?)', [q.slice(0, 200), type || null, results.length, req.user?.sub || null, new Date()])
+    .then(() => pool.query('DELETE FROM discover_searches WHERE created_at < ?', [new Date(Date.now() - 180 * 864e5)]))
+    .catch(() => {});
   res.json({ results, sources: { yts: ytsConfigured(), torznab: torznabConfigured() } });
+}));
+
+// últimas 10 pesquisas (mais recente primeiro; a mesma pesquisa só aparece uma vez)
+r.get('/admin/discover/recent', asyncHandler(async (req, res) => {
+  const [rows] = await pool.query(
+    `SELECT s.q, s.type, s.results, s.created_at FROM discover_searches s
+     JOIN (SELECT LOWER(q) AS lq, COALESCE(type, '') AS t, MAX(id) AS id FROM discover_searches GROUP BY LOWER(q), COALESCE(type, '')) x ON x.id = s.id
+     ORDER BY s.id DESC LIMIT 10`
+  );
+  res.json(rows);
+}));
+
+r.delete('/admin/discover/recent', asyncHandler(async (req, res) => {
+  await pool.query('DELETE FROM discover_searches');
+  res.json({ ok: true });
 }));
 
 r.get('/admin/discover/torrents', asyncHandler(async (req, res) => {

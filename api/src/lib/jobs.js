@@ -8,6 +8,13 @@ const jobs = new Map();
 // o que é preciso para parar cada tarefa (fora do objeto job, que é enviado em JSON)
 const stoppers = new Map(); // job.id → () => void
 
+/** 2534.2 → "42:14" (ou "1:02:14") */
+function fmtDur(sec) {
+  const t = Math.round(Number(sec) || 0);
+  const h = Math.floor(t / 3600), m = Math.floor((t % 3600) / 60), x = t % 60;
+  return `${h ? `${h}:${String(m).padStart(2, '0')}` : m}:${String(x).padStart(2, '0')}`;
+}
+
 class Cancelled extends Error { constructor() { super('Cancelado'); this.cancelled = true; } }
 
 export function listJobs() {
@@ -48,13 +55,15 @@ function update(job, patch) {
  * mode: 'hardlink' (mantém o seed sem ocupar espaço; cai para cópia se estiver noutro disco),
  *       'copy', 'move'
  */
-export function startFileJob({ src, dest, mode = 'hardlink', label }) {
+export function startFileJob({ src, dest, mode = 'hardlink', label, mediaId = null, purpose = null, onDone = null }) {
   const job = {
     id: crypto.randomUUID(),
     label,
     src,
     dest,
     mode,
+    mediaId,
+    purpose, // 'disk-move' = mover para outro disco
     state: 'running',
     progress: 0,
     error: null,
@@ -98,7 +107,9 @@ export function startFileJob({ src, dest, mode = 'hardlink', label }) {
     stoppers.delete(job.id);
     if (mode === 'move') await fsp.unlink(src);
     update(job, { state: 'done', progress: 100, method: 'copy' });
-  })().catch(async (err) => {
+  })().then(async () => {
+    if (job.state === 'done' && onDone) await onDone(job).catch((e) => update(job, { warning: `Copiado, mas não foi possível atualizar a biblioteca: ${e.message}` }));
+  }).catch(async (err) => {
     stoppers.delete(job.id);
     if (err.cancelled) {
       await fsp.unlink(dest).catch(() => {});
@@ -116,6 +127,7 @@ export function startFileJob({ src, dest, mode = 'hardlink', label }) {
 import { spawn } from 'node:child_process';
 import { S } from '../settings.js';
 import { buildArgs, pickBackend } from './ffmpeg.js';
+import { writeLog } from './httplog.js';
 
 function run(cmd, args) {
   return new Promise((resolve, reject) => {
@@ -188,7 +200,8 @@ export function startConvertJob({ src, dest, mode = 'copy', label, onDone, media
   };
   jobs.set(job.id, job);
 
-  const work = async () => {
+  let log = null; // dados para o log da conversão
+  const inner = async () => {
     await fsp.mkdir(path.dirname(dest), { recursive: true });
     if (!inPlace) {
       try { await fsp.access(dest); throw new Error('O ficheiro de destino já existe'); } catch (e) { if (e.code !== 'ENOENT') throw e; }
@@ -196,12 +209,19 @@ export function startConvertJob({ src, dest, mode = 'copy', label, onDone, media
     const info = await probe(src);
     if (!info.video) throw new Error('Sem faixa de vídeo');
     const tmp = `${dest}.part.mp4`;
+    const t0 = Date.now();
+    const srcSize = (await fsp.stat(src).catch(() => null))?.size || null;
+    const attempts = []; // tudo o que o ffmpeg fez (vai para Admin → Logs)
+    log = { info, srcSize, attempts, t0 };
 
-    const encode = (backend) => {
-      const { args, label: how } = buildArgs({ src, out: tmp, info, backend, force });
+    const encode = (backend, forceNow = force) => {
+      const { args, label: how, copyVideo } = buildArgs({ src, out: tmp, info, backend, force: forceNow });
       job.method = `ffmpeg: ${how}`;
       job.backend = backend;
       job.command = `ffmpeg ${args.join(' ')}`;
+      job.progress = 0;
+      const attempt = { backend, label: how, copyVideo, command: job.command, startedAt: new Date().toISOString(), stderr: '' };
+      attempts.push(attempt);
       return new Promise((resolve, reject) => {
         const p = spawn('ffmpeg', args);
         job.pid = p.pid;
@@ -215,26 +235,65 @@ export function startConvertJob({ src, dest, mode = 'copy', label, onDone, media
           if (sp && Number(sp[1]) > 0 && Number(sp[1]) < 500) job.speed = Math.round(Number(sp[1]) * 10) / 10;
           job.updatedAt = new Date().toISOString();
         });
-        p.stderr.on('data', (d) => { err = (err + d).slice(-3000); });
+        p.stderr.on('data', (d) => { err = (err + d).slice(-12000); });
         p.on('error', (e) => reject(e.code === 'ENOENT' ? new Error('ffmpeg não está instalado') : e));
-        p.on('close', (code) => {
-          if (stopped) return reject(new Cancelled());
-          return code === 0 ? resolve() : reject(new Error(err.split('\n').filter(Boolean).slice(-3).join(' ') || `ffmpeg terminou com o código ${code}`));
+        p.on('close', async (code) => {
+          attempt.exitCode = code;
+          attempt.stderr = err;
+          attempt.seconds = Math.round((Date.now() - Date.parse(attempt.startedAt)) / 1000);
+          if (stopped) { attempt.result = 'parada'; return reject(new Cancelled()); }
+          if (code !== 0) {
+            attempt.result = 'erro';
+            return reject(new Error(err.split('\n').filter(Boolean).slice(-3).join(' ') || `ffmpeg terminou com o código ${code}`));
+          }
+          // confirma a duração do resultado: um MP4 bem mais curto que o original não serve
+          const out = await probe(tmp).catch(() => null);
+          attempt.outDuration = out?.duration || 0;
+          attempt.outSize = (await fsp.stat(tmp).catch(() => null))?.size || null;
+          const short = info.duration > 60 && attempt.outDuration < info.duration * 0.9 && info.duration - attempt.outDuration > 30;
+          if (short) {
+            attempt.result = 'curto';
+            const e = new Error(`O MP4 ficou com ${fmtDur(attempt.outDuration)} em vez de ${fmtDur(info.duration)}`);
+            e.short = true;
+            return reject(e);
+          }
+          attempt.result = 'ok';
+          return resolve();
         });
       });
     };
 
     const backend = await pickBackend();
+    const tryEncode = async (b, forceNow) => {
+      try { await encode(b, forceNow); } catch (e) { await fsp.unlink(tmp).catch(() => {}); throw e; }
+    };
     try {
-      await encode(backend);
+      await tryEncode(backend, force);
     } catch (e) {
-      await fsp.unlink(tmp).catch(() => {});
       if (e.cancelled) throw e;
-      // a GPU falhou (driver, formato não suportado…) → tenta no CPU
-      if (backend === 'cpu' || !S.ffmpeg?.hwFallback) throw e;
-      job.warning = `A ${backend === 'nvidia' ? 'NVIDIA' : 'gráfica Intel/AMD'} falhou (${e.message.slice(0, 200)}) — convertido no CPU`;
-      job.progress = 0;
-      await encode('cpu').catch(async (e2) => { await fsp.unlink(tmp).catch(() => {}); throw e2; });
+      if (e.short && !attempts[attempts.length - 1].copyVideo) {
+        // já foi recodificado e continua curto → o próprio ficheiro está danificado/incompleto
+        throw new Error(`${e.message} — o ficheiro original parece danificado ou incompleto (foi mantido)`);
+      }
+      if (e.short) {
+        // copiar o vídeo deu uma duração errada (tempos estragados) → recodifica
+        job.warning = `${e.message} ao copiar o vídeo — recodificado`;
+        await tryEncode(backend, true).catch(async (e2) => {
+          if (e2.cancelled || backend === 'cpu' || !S.ffmpeg?.hwFallback || e2.short) throw e2.short ? new Error(`${e2.message} — o ficheiro original parece danificado ou incompleto (foi mantido)`) : e2;
+          await tryEncode('cpu', true);
+        });
+      } else {
+        // a GPU falhou (driver, formato não suportado…) → tenta no CPU
+        if (backend === 'cpu' || !S.ffmpeg?.hwFallback) throw e;
+        job.warning = `A ${backend === 'nvidia' ? 'NVIDIA' : 'gráfica Intel/AMD'} falhou (${e.message.slice(0, 200)}) — convertido no CPU`;
+        await tryEncode('cpu', force).catch(async (e2) => {
+          if (e2.short && attempts[attempts.length - 1].copyVideo) {
+            job.warning = `${e2.message} ao copiar o vídeo — recodificado`;
+            return tryEncode('cpu', true);
+          }
+          throw e2;
+        });
+      }
     }
     stoppers.delete(job.id);
     // legenda de texto embutida (mkv) → WebVTT (lida antes de substituir o original)
@@ -243,6 +302,46 @@ export function startConvertJob({ src, dest, mode = 'copy', label, onDone, media
     if (mode === 'move' && !inPlace) await fsp.unlink(src).catch(() => {});
     update(job, { state: 'done', progress: 100 });
     if (onDone) await onDone({ subtitleVtt }).catch(() => {});
+  };
+
+  // escreve o resultado em Admin → Logs (origem "ffmpeg"), com tudo o que é preciso para perceber erros
+  const writeConvLog = (state, err) => {
+    const info = log?.info;
+    const last = log?.attempts?.[log.attempts.length - 1];
+    const v = info?.video;
+    writeLog({
+      direction: 'job',
+      source: 'ffmpeg',
+      method: 'CONV',
+      host: job.backend || '',
+      path: label,
+      url: `${src} → ${dest}`,
+      status: last?.exitCode ?? null,
+      ok: state === 'done',
+      duration: log ? Date.now() - log.t0 : null,
+      errorCode: state === 'done' ? null : state === 'cancelled' ? 'CANCELADA' : err?.message?.includes('em vez de') ? 'DURACAO' : 'FFMPEG',
+      errorMessage: state === 'done' ? (job.warning || null) : state === 'cancelled' ? 'Parada pelo administrador' : err?.message,
+      details: {
+        job: { id: job.id, mediaId, force: !!force, mode, warning: job.warning || null },
+        input: info ? {
+          file: src, size: log.srcSize, duration: info.duration, durationText: fmtDur(info.duration),
+          video: v ? { codec: v.codec_name, profile: v.profile, width: v.width, height: v.height, pix_fmt: v.pix_fmt, fps: v.avg_frame_rate, bitrate: v.bit_rate || null } : null,
+          audio: info.audio.map((a) => ({ index: a.index, codec: a.codec_name, channels: a.channels, language: a.tags?.language || null })),
+          subtitles: info.subs.map((x) => ({ index: x.index, codec: x.codec_name, language: x.tags?.language || null })),
+        } : null,
+        output: last ? { file: dest, size: last.outSize ?? null, duration: last.outDuration ?? null, durationText: last.outDuration ? fmtDur(last.outDuration) : null } : null,
+        attempts: (log?.attempts || []).map((a) => ({ ...a, stderr: a.stderr?.slice(-6000) })),
+      },
+    });
+  };
+  const work = async () => {
+    try {
+      await inner();
+      writeConvLog('done');
+    } catch (e) {
+      writeConvLog(e?.cancelled || job.cancelRequested ? 'cancelled' : 'error', e);
+      throw e;
+    }
   };
 
   queue.push({ job, work });
