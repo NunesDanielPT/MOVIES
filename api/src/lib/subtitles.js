@@ -60,3 +60,34 @@ export function dataUriToBuffer(uri) {
     buffer: m[2] ? Buffer.from(m[3], 'base64') : Buffer.from(decodeURIComponent(m[3])),
   };
 }
+
+/**
+ * Desloca todos os tempos de uma legenda WebVTT.
+ * seconds > 0 → a legenda aparece mais tarde; < 0 → mais cedo. Tempos negativos ficam a 0.
+ */
+export function shiftVtt(vtt, seconds) {
+  const ms = Math.round(Number(seconds) * 1000);
+  if (!ms) return vtt;
+  const toMs = (t) => {
+    const p = t.split(':');
+    const [s, frac = '0'] = p.pop().split('.');
+    const h = p.length === 2 ? Number(p[0]) : 0;
+    const m = Number(p[p.length - 1] || 0);
+    return ((h * 60 + m) * 60 + Number(s)) * 1000 + Number(frac.padEnd(3, '0').slice(0, 3));
+  };
+  const fmt = (v) => {
+    v = Math.max(0, v);
+    const h = Math.floor(v / 3600000), m = Math.floor((v % 3600000) / 60000), s = Math.floor((v % 60000) / 1000), x = v % 1000;
+    return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}.${String(x).padStart(3, '0')}`;
+  };
+  return vtt.replace(/^((?:\d+:)?\d{1,2}:\d{2}\.\d{1,3})(\s+-->\s+)((?:\d+:)?\d{1,2}:\d{2}\.\d{1,3})/gm,
+    (_, a, arrow, b) => `${fmt(toMs(a) + ms)}${arrow}${fmt(toMs(b) + ms)}`);
+}
+
+/** data URI da legenda guardada → desloca → novo data URI */
+export function shiftVttDataUri(uri, seconds) {
+  const d = dataUriToBuffer(uri);
+  if (!d) return null;
+  const vtt = shiftVtt(decodeText(d.buffer), seconds);
+  return `data:text/vtt;base64,${Buffer.from(vtt, 'utf8').toString('base64')}`;
+}

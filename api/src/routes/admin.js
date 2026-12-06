@@ -1,3 +1,4 @@
+import { spawn } from 'node:child_process';
 /** Rotas de administração (protegidas por JWT) */
 import { Router } from 'express';
 import multer from 'multer';
@@ -10,7 +11,7 @@ import { S, publicSettings, saveSettings } from '../settings.js';
 import { requireAdmin } from '../middleware/auth.js';
 import { asyncHandler, HttpError, mapTorrentPath, parseReleaseName, parseEpisode, safeFileName, resolveMediaFile, libraryRelPath } from '../lib/util.js';
 import { listMedia, getMedia, createMedia, updateMedia, deleteMedia, toPublic, listSeries, getSeries } from '../lib/media.js';
-import { toVttDataUri } from '../lib/subtitles.js';
+import { toVttDataUri, shiftVttDataUri } from '../lib/subtitles.js';
 import { imageUrlToDataUri } from '../lib/omdb.js';
 import { searchTitles, getTitle, imdbSuggest, imdbTrending } from '../lib/imdb.js';
 import { ytsSearch, torznabSearch, torrentsForTitle, mapLimit, ytsConfigured, torznabConfigured, torznabKey, jackettAutoKey } from '../lib/providers.js';
@@ -394,8 +395,10 @@ r.post('/admin/media/:id/opensubtitles/:subId', asyncHandler(async (req, res) =>
   const item = list.find((x) => x.id === req.params.subId);
   if (!item) throw new HttpError(404, 'Legenda não encontrada');
   const { dataUri } = await fetchSubtitle(item);
-  await updateMedia(m.id, { subtitle: dataUri });
-  res.json({ ok: true, language: item.language });
+  // { shift } opcional: guarda já com a sincronização corrigida
+  const shift = Number(req.body?.shift) || 0;
+  await updateMedia(m.id, { subtitle: shift ? shiftVttDataUri(dataUri, shift) : dataUri });
+  res.json({ ok: true, language: item.language, shift });
 }));
 
 // procura legendas automaticamente para todos os títulos sem legenda (com IMDb)
@@ -410,6 +413,60 @@ r.post('/admin/subtitles/auto', asyncHandler(async (req, res) => {
     } catch (e) { errors.push(e.message); if (errors.length > 5) break; }
   }
   res.json({ checked: rows.length, added: done, errors: [...new Set(errors)] });
+}));
+
+/**
+ * Onda do som de um troço do vídeo (para a timeline de sincronização de legendas).
+ * GET /admin/media/:id/waveform?from=120&dur=60&bins=600 → { from, dur, peaks: [0..1] }
+ */
+const waveCache = new Map();
+r.get('/admin/media/:id/waveform', asyncHandler(async (req, res) => {
+  const from = Math.max(0, Math.floor(Number(req.query.from) || 0));
+  const dur = Math.min(120, Math.max(5, Math.round(Number(req.query.dur) || 60)));
+  const bins = Math.min(2000, Math.max(50, Math.round(Number(req.query.bins) || 600)));
+  const key = `${req.params.id}:${from}:${dur}:${bins}`;
+  if (waveCache.has(key)) return res.json(waveCache.get(key));
+  const m = await getMedia(req.params.id);
+  if (!m) throw new HttpError(404, 'Não encontrado');
+  const file = resolveMediaFile(m);
+  if (!file || !(await exists(file))) throw new HttpError(404, 'O ficheiro de vídeo não existe');
+  const rate = 4000;
+  const pcm = await new Promise((resolve, reject) => {
+    const p = spawn('ffmpeg', ['-v', 'error', '-ss', String(from), '-t', String(dur), '-i', file, '-vn', '-ac', '1', '-ar', String(rate), '-f', 's16le', 'pipe:1']);
+    const chunks = [];
+    p.stdout.on('data', (d) => chunks.push(d));
+    p.on('error', reject);
+    p.on('close', (code) => (code === 0 || chunks.length ? resolve(Buffer.concat(chunks)) : reject(new Error('ffmpeg não conseguiu ler o áudio'))));
+  });
+  const samples = Math.floor(pcm.length / 2);
+  const per = Math.max(1, Math.floor((dur * rate) / bins));
+  const peaks = [];
+  let max = 1;
+  for (let b = 0; b < bins; b++) {
+    let sum = 0, n = 0;
+    for (let i = b * per; i < Math.min(samples, (b + 1) * per); i++) { const v = pcm.readInt16LE(i * 2); sum += v * v; n++; }
+    const rms = n ? Math.sqrt(sum / n) : 0;
+    peaks.push(rms);
+    if (rms > max) max = rms;
+  }
+  const out = { from, dur, peaks: peaks.map((v) => Math.round((v / max) * 1000) / 1000) };
+  waveCache.set(key, out);
+  if (waveCache.size > 300) waveCache.delete(waveCache.keys().next().value);
+  res.json(out);
+}));
+
+// corrige a sincronização da legenda guardada (para toda a gente): { seconds } > 0 = mais tarde
+r.post('/admin/media/:id/subtitle/shift', asyncHandler(async (req, res) => {
+  const seconds = Number(req.body?.seconds);
+  if (!Number.isFinite(seconds) || !seconds || Math.abs(seconds) > 600) throw new HttpError(400, 'Indica os segundos a ajustar (ex.: 1.5 ou -0.8)');
+  const [[row]] = await pool.query('SELECT subtitle FROM media WHERE id = ?', [req.params.id]);
+  if (!row) throw new HttpError(404, 'Não encontrado');
+  if (!row.subtitle) throw new HttpError(400, 'Este título não tem legenda guardada');
+  const subtitle = shiftVttDataUri(row.subtitle, seconds);
+  if (!subtitle) throw new HttpError(400, 'Não foi possível ler a legenda guardada');
+  await updateMedia(req.params.id, { subtitle });
+  res.locals.audit = { entityId: req.params.id, summary: `${seconds > 0 ? '+' : ''}${seconds} s` };
+  res.json({ ok: true, seconds });
 }));
 
 r.delete('/admin/media/:id/subtitle', asyncHandler(async (req, res) => {

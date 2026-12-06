@@ -5,6 +5,7 @@ import { Modal, Field, Spinner, useToast, Poster, Progress } from '../components
 import DeleteModal from '../components/DeleteModal.jsx';
 import ImdbPicker from '../components/ImdbPicker.jsx';
 import { ConvertBlock } from '../components/Convert.jsx';
+import SubtitleSync from '../components/SubtitleSync.jsx';
 
 const EMPTY = { name: '', ext: 'mp4', imdbid: '', type: 'movies', disk: '', hits: 0, imdbrating: '', year: '', season: '', episode: '', plot: '', genre: '', file_path: '', creation_date: '' };
 
@@ -154,6 +155,10 @@ export default function MediaEditor({ id, defaultType = 'movies', onClose, onSav
     } catch (e) { toast(e.message, 'error'); } finally { setOsSaving(null); }
   }
 
+  // sincronizar legenda (timeline): { kind: 'stored' } ou { kind: 'online', id, label }
+  const [syncing, setSyncing] = useState(null);
+  const [subVer, setSubVer] = useState(0);
+
   async function removeSubtitle() {
     try {
       await api(`/admin/media/${id}/subtitle`, { method: 'DELETE' });
@@ -234,6 +239,11 @@ export default function MediaEditor({ id, defaultType = 'movies', onClose, onSav
                     <button className="icon-btn danger ml-auto" onClick={removeSubtitle} title="Remover"><X size={14} /></button>
                   </div>
                 ) : <p className="small muted">Sem legenda.</p>}
+                {m?.subtitle && m.file_exists && (
+                  <button className="btn btn-sm btn-primary" onClick={() => setSyncing({ kind: 'stored' })} title="Pré-visualizar o vídeo e acertar a legenda numa timeline">
+                    <Captions size={14} />Sincronizar legenda
+                  </button>
+                )}
                 <button className="btn btn-sm btn-ghost" onClick={() => subRef.current.click()}><Captions size={14} />{m?.subtitle ? 'Substituir' : 'Carregar'} .srt / .vtt / .ass</button>
                 <button className="btn btn-sm btn-ghost" disabled={!form.imdbid || osLoading} onClick={searchOpenSubs} title={form.imdbid ? '' : 'Precisa de IMDb ID'}>
                   {osLoading ? <Spinner size={13} /> : <Search size={14} />}Procurar no OpenSubtitles
@@ -276,6 +286,7 @@ export default function MediaEditor({ id, defaultType = 'movies', onClose, onSav
                         <span className="grow ellipsis small" title={x.name}>{x.release || x.name}</span>
                         {x.hearingImpaired && <span className="tag" title="Para surdos">HI</span>}
                         <span className="small muted mono">{x.downloads}↓</span>
+                        {m?.file_exists && <button className="btn btn-sm btn-ghost" onClick={() => setSyncing({ kind: 'online', id: x.id, label: `${x.language} · ${x.release || x.name}` })} title="Ver com o vídeo e acertar antes de guardar">Testar</button>}
                         <button className="btn btn-sm btn-ghost" disabled={!!osSaving} onClick={() => useOpenSub(x)}>{osSaving === x.id ? <Spinner size={13} /> : 'Usar'}</button>
                       </div>
                     ))}
@@ -283,9 +294,17 @@ export default function MediaEditor({ id, defaultType = 'movies', onClose, onSav
                 )}
               </div>
             )}
+            {syncing && m && (
+              <SubtitleSync
+                media={{ ...m, id }}
+                source={syncing}
+                onClose={() => setSyncing(null)}
+                onSaved={() => { setOsList(null); setSubVer((x) => x + 1); load(); }}
+              />
+            )}
             {preview && (
               <video className="preview-video" src={streamUrl(id)} controls autoPlay crossOrigin={API_IS_CROSS_ORIGIN ? 'anonymous' : undefined}>
-                {m?.subtitle && <track kind="subtitles" src={subtitleUrl(id)} srcLang="pt" label="Português" default />}
+                {m?.subtitle && <track key={subVer} kind="subtitles" src={`${subtitleUrl(id)}${subVer ? `${subtitleUrl(id).includes('?') ? '&' : '?'}v=${subVer}` : ''}`} srcLang="pt" label="Português" default />}
               </video>
             )}
 

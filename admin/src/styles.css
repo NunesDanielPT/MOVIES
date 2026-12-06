@@ -1076,3 +1076,26 @@ input[type='checkbox'], input[type='radio'] { accent-color: var(--accent); width
 .recent-q { font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .recent-meta { font-size: 11.5px; color: var(--dim); white-space: nowrap; }
 .move-disk { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); } .move-disk select { min-width: 190px; }
+
+/* ---------- sincronizar legenda (timeline) ---------- */
+.subsync { display: grid; gap: 12px; }
+.subsync-video { position: relative; background: #000; border-radius: var(--radius-sm); overflow: hidden; display: grid; place-items: center; }
+.subsync-video video { width: 100%; max-height: 46vh; display: block; cursor: pointer; }
+.subsync-caption { position: absolute; left: 50%; bottom: 7%; transform: translateX(-50%); max-width: 86%; display: grid; justify-items: center; gap: 2px; pointer-events: none; }
+.subsync-caption span { padding: 2px 8px; background: rgba(0, 0, 0, 0.72); color: #fff; font-size: clamp(14px, 2.2vw, 22px); font-weight: 600; line-height: 1.3; text-align: center; border-radius: 3px; }
+.subsync-bar, .subsync-offset { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.subsync-offset .input { width: 74px; text-align: center; }
+.subsync-offval { font-size: 12.5px; color: var(--muted); margin-left: 6px; }
+.subsync-offval.on { color: var(--warn); font-weight: 700; }
+.subsync-timeline { border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--panel-2, #111); overflow: hidden; user-select: none; }
+.subsync-ruler { position: relative; height: 22px; border-bottom: 1px solid var(--border); cursor: pointer; overflow: hidden; }
+.subsync-ruler span { position: absolute; top: 4px; font-size: 10.5px; color: var(--dim); transform: translateX(-50%); white-space: nowrap; font-family: var(--mono, monospace); }
+.subsync-ruler span::before { content: ''; position: absolute; left: 50%; top: 14px; width: 1px; height: 6px; background: var(--border-2); }
+.subsync-lane { position: relative; height: 112px; cursor: grab; overflow: hidden; touch-action: none; }
+.subsync-lane:active { cursor: grabbing; }
+.subsync-wave { position: absolute; left: 0; top: 4px; pointer-events: none; }
+.subsync-ghost { position: absolute; top: 78px; height: 26px; border: 1px dashed rgba(255, 255, 255, 0.25); border-radius: 4px; pointer-events: none; }
+.subsync-cue { position: absolute; top: 78px; height: 26px; border-radius: 4px; background: rgba(245, 166, 35, 0.85); color: #1a1205; font-size: 11px; font-weight: 700; padding: 0 5px; display: flex; align-items: center; overflow: hidden; box-shadow: inset 0 0 0 1px rgba(0,0,0,0.25); }
+.subsync-cue.on { background: #ffd166; }
+.subsync-cue span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.subsync-playhead { position: absolute; top: 0; bottom: 0; width: 2px; margin-left: -1px; background: var(--accent); pointer-events: none; box-shadow: 0 0 8px rgba(229, 9, 20, 0.6); }
