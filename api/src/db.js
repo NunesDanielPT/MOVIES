@@ -290,6 +290,13 @@ const TABLES = [
     season     SMALLINT     NULL,
     created_at DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP
   ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
+  // fotografias de perfil (fora da tabela users para não pesar nas consultas)
+  `CREATE TABLE IF NOT EXISTS user_avatars (
+    user_id    CHAR(24)    NOT NULL PRIMARY KEY,
+    mime       VARCHAR(40) NOT NULL,
+    image      MEDIUMBLOB  NOT NULL,
+    updated_at DATETIME    NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
   // testes de rede feitos pelos utilizadores (sem IP)
   `CREATE TABLE IF NOT EXISTS net_tests (
     id              BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
@@ -345,6 +352,7 @@ async function tableInfo(name) {
 const USER_COLUMNS = [
   ['users', 'sessions_valid_after', 'DATETIME NULL'], // sessões criadas antes disto deixam de valer
   ['users', 'max_devices', 'INT NULL'],               // NULL = valor global
+  ['users', 'avatar_at', 'DATETIME NULL'],            // quando mudou a fotografia de perfil
   ['users', 'max_streams', 'INT NULL'],
   ['users', 'traffic_cap_gb', 'INT NULL'],            // NULL = global, 0 = sem limite
   ['users', 'stream_mbps', 'INT NULL'],               // NULL = global, 0 = sem limite

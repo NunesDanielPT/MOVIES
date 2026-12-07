@@ -5,7 +5,7 @@ import { hashPassword } from '../middleware/auth.js';
 import { invalidateUser, logoutAll, hooks } from './security.js';
 
 const COLORS = ['#e50914', '#f5a623', '#2bb673', '#3b82f6', '#a855f7', '#ec4899', '#14b8a6', '#f97316'];
-const FIELDS = 'id, username, display_name, role, color, active, created_at, last_login, max_devices, max_streams, traffic_cap_gb, stream_mbps';
+const FIELDS = 'id, username, display_name, role, color, active, created_at, last_login, max_devices, max_streams, traffic_cap_gb, stream_mbps, avatar_at';
 
 export const publicUser = (u) => u && ({
   id: u.id,
@@ -13,6 +13,8 @@ export const publicUser = (u) => u && ({
   display_name: u.display_name || u.username,
   role: u.role,
   color: u.color,
+  // versão da fotografia (muda quando o utilizador a troca) — o site pede /users/:id/avatar?v=…
+  avatar_v: u.avatar_at ? new Date(u.avatar_at).getTime() : null,
   active: !!u.active,
   created_at: u.created_at,
   last_login: u.last_login,

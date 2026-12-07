@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom';
 import { Search, X, ChevronDown, LogOut, Shield, Inbox, LogIn, UserCog, Activity } from 'lucide-react';
 import AccountModal from './AccountModal.jsx';
+import Avatar from './Avatar.jsx';
 import { useStore } from '../store.jsx';
 import { ADMIN_URL } from '../api.js';
 
@@ -66,13 +67,13 @@ export default function Navbar() {
         {user ? (
           <div className="profile" onMouseEnter={() => setMenu(true)} onMouseLeave={() => setMenu(false)}>
             <button className="profile-btn" onClick={() => setMenu((m) => !m)}>
-              <span className="avatar" style={{ background: user.color }}>{user.display_name.slice(0, 1).toUpperCase()}</span>
+              <Avatar user={user} />
               <ChevronDown size={14} className={menu ? 'flip' : ''} />
             </button>
             {menu && (
               <div className="profile-menu">
                 <div className="profile-menu-head">
-                  <span className="avatar" style={{ background: user.color }}>{user.display_name.slice(0, 1).toUpperCase()}</span>
+                  <Avatar user={user} />
                   <div><b>{user.display_name}</b><div className="muted small">@{user.username}</div></div>
                 </div>
                 <button onClick={() => { setMenu(false); setAccount(true); }}><UserCog size={16} />A minha conta</button>

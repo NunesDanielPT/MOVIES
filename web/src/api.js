@@ -97,3 +97,6 @@ export function fmtTime(s) {
   const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60);
   return h ? `${h} h ${m} min` : `${m} min`;
 }
+
+/** fotografia de perfil (null se não tiver) */
+export const avatarUrl = (u) => (u?.avatar_v ? `${BASE}/users/${u.id}/avatar?v=${u.avatar_v}` : null);

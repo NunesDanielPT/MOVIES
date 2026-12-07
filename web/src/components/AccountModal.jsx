@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { X, User, KeyRound, MonitorSmartphone, Check, Monitor, Smartphone, Tv, Shield, LogOut } from 'lucide-react';
+import { X, User, KeyRound, MonitorSmartphone, Check, Monitor, Smartphone, Tv, Shield, LogOut, Camera, Trash2 } from 'lucide-react';
 import { api, auth } from '../api.js';
 import { useStore } from '../store.jsx';
+import Avatar from './Avatar.jsx';
 
 const COLORS = ['#e50914', '#f97316', '#f5a623', '#eab308', '#2bb673', '#14b8a6', '#06b6d4', '#3b82f6', '#6366f1', '#a855f7', '#ec4899', '#64748b'];
 const KIND = { web: Monitor, android: Smartphone, tv: Tv, admin: Shield };
@@ -14,6 +15,26 @@ function ago(iso) {
   if (s < 3600) return `há ${Math.round(s / 60)} min`;
   if (s < 86400) return `há ${Math.round(s / 3600)} h`;
   return `há ${Math.round(s / 86400)} dias`;
+}
+
+/** reduz/corta ao centro para um quadrado de 256 px (JPEG) — a fotografia fica leve */
+function squareJpeg(file, size = 256) {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    const url = URL.createObjectURL(file);
+    img.onload = () => {
+      const side = Math.min(img.naturalWidth, img.naturalHeight);
+      const c = document.createElement('canvas');
+      c.width = size; c.height = size;
+      const g = c.getContext('2d');
+      g.imageSmoothingQuality = 'high';
+      g.drawImage(img, (img.naturalWidth - side) / 2, (img.naturalHeight - side) / 2, side, side, 0, 0, size, size);
+      URL.revokeObjectURL(url);
+      resolve(c.toDataURL('image/jpeg', 0.86));
+    };
+    img.onerror = () => { URL.revokeObjectURL(url); reject(new Error('Não foi possível ler essa imagem')); };
+    img.src = url;
+  });
 }
 
 /** A minha conta: nome, cor do perfil, palavra-passe e dispositivos */
@@ -52,6 +73,25 @@ function Profile({ user, setUser, notify }) {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
   const dirty = name.trim() !== user.display_name || color !== user.color;
+  const [photoBusy, setPhotoBusy] = useState(false);
+
+  async function setPhoto(file) {
+    setPhotoBusy(true); setError('');
+    try {
+      const image = await squareJpeg(file);
+      const u = await api('/auth/me/avatar', { method: 'PUT', body: { image } });
+      setUser((old) => ({ ...old, ...u }));
+      notify('Fotografia atualizada');
+    } catch (e) { setError(e.message); } finally { setPhotoBusy(false); }
+  }
+  async function removePhoto() {
+    setPhotoBusy(true); setError('');
+    try {
+      const u = await api('/auth/me/avatar', { method: 'DELETE' });
+      setUser((old) => ({ ...old, ...u }));
+      notify('Fotografia removida');
+    } catch (e) { setError(e.message); } finally { setPhotoBusy(false); }
+  }
 
   async function save() {
     setSaving(true); setError('');
@@ -65,8 +105,18 @@ function Profile({ user, setUser, notify }) {
   return (
     <div className="account-body">
       <div className="account-preview">
-        <span className="avatar avatar-xl" style={{ background: color }}>{(name || user.username).slice(0, 1).toUpperCase()}</span>
-        <div><b>{name || user.username}</b><div className="muted small">@{user.username}</div></div>
+        <label className="avatar-edit" title="Mudar a fotografia">
+          <Avatar user={user} name={name || user.username} color={color} className="avatar-xl" />
+          <span className="avatar-cam">{photoBusy ? '…' : <Camera size={16} />}</span>
+          <input type="file" accept="image/*" hidden disabled={photoBusy} onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) setPhoto(f); }} />
+        </label>
+        <div>
+          <b>{name || user.username}</b><div className="muted small">@{user.username}</div>
+          <div className="avatar-links small">
+            <label className="link-like">{user.avatar_v ? 'Mudar fotografia' : 'Pôr fotografia'}<input type="file" accept="image/*" hidden disabled={photoBusy} onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) setPhoto(f); }} /></label>
+            {user.avatar_v && <button type="button" className="link-like" onClick={removePhoto} disabled={photoBusy}><Trash2 size={12} />Tirar</button>}
+          </div>
+        </div>
       </div>
       <label className="account-field">
         <span>Nome a mostrar</span>

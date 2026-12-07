@@ -124,4 +124,37 @@ r.put('/auth/me', requireUser, asyncHandler(async (req, res) => {
   res.json({ ...publicUser(updated), ...(token ? { token } : {}) });
 }));
 
+/* ---------------- fotografia de perfil ---------------- */
+
+const AVATAR_TYPES = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp' };
+
+// { image: "data:image/jpeg;base64,…" } — o site já a manda reduzida (256×256)
+r.put('/auth/me/avatar', requireUser, asyncHandler(async (req, res) => {
+  const m = /^data:(image\/(?:jpeg|png|webp));base64,([A-Za-z0-9+/=\s]+)$/.exec(String(req.body?.image || ''));
+  if (!m) throw new HttpError(400, 'Imagem inválida (JPG, PNG ou WebP)');
+  const buf = Buffer.from(m[2], 'base64');
+  if (buf.length < 100) throw new HttpError(400, 'Imagem vazia');
+  if (buf.length > 1.5 * 1024 * 1024) throw new HttpError(413, 'Imagem demasiado grande (máx. 1,5 MB)');
+  await pool.query('INSERT INTO user_avatars (user_id, mime, image) VALUES (?, ?, ?) ON DUPLICATE KEY UPDATE mime = VALUES(mime), image = VALUES(image)', [req.user.sub, m[1], buf]);
+  await pool.query('UPDATE users SET avatar_at = NOW() WHERE id = ?', [req.user.sub]);
+  invalidateUser(req.user.sub);
+  const [[u]] = await pool.query('SELECT * FROM users WHERE id = ?', [req.user.sub]);
+  res.json(publicUser(u));
+}));
+
+r.delete('/auth/me/avatar', requireUser, asyncHandler(async (req, res) => {
+  await pool.query('DELETE FROM user_avatars WHERE user_id = ?', [req.user.sub]);
+  await pool.query('UPDATE users SET avatar_at = NULL WHERE id = ?', [req.user.sub]);
+  invalidateUser(req.user.sub);
+  const [[u]] = await pool.query('SELECT * FROM users WHERE id = ?', [req.user.sub]);
+  res.json(publicUser(u));
+}));
+
+// a imagem em si (pública como as capas: o id do utilizador não é adivinhável)
+r.get('/users/:id/avatar', asyncHandler(async (req, res) => {
+  const [[a]] = await pool.query('SELECT mime, image FROM user_avatars WHERE user_id = ?', [String(req.params.id).slice(0, 24)]);
+  if (!a) throw new HttpError(404, 'Sem fotografia');
+  res.set({ 'Content-Type': a.mime, 'Cache-Control': 'public, max-age=604800, immutable' }).send(a.image);
+}));
+
 export default r;

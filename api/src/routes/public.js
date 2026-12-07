@@ -12,6 +12,7 @@ import { S } from '../settings.js';
 import { beginStream, stopStream } from '../lib/traffic.js';
 import { mediaToken } from '../lib/security.js';
 import { cached, CATALOG_TTL } from '../lib/cache.js';
+import { personalRows, genrePt, genresOf } from '../lib/recs.js';
 
 const r = Router();
 r.use(['/media', '/series', '/home', '/browse', '/search', '/title', '/play'], viewer);
@@ -88,16 +89,33 @@ async function withRemote() {
 /* ---------- Home ---------- */
 
 r.get('/home', asyncHandler(async (req, res) => {
-  res.set('X-Cache-TTL', String(CATALOG_TTL)).json(await cached('catalog:home', CATALOG_TTL, buildHome));
+  const { all, ...home } = await cached('catalog:home', CATALOG_TTL, buildHome);
+  if (!req.user || req.user.scoped) return res.set('X-Cache-TTL', String(CATALOG_TTL)).json(home);
+  // com sessão: boas-vindas + sugestões feitas para este utilizador (não vão para a cache)
+  let personal = { rows: [], topGenres: [] };
+  try { personal = await personalRows(req.user.sub, all); } catch (e) { console.warn('[recs]', e.message); }
+  const rows = [...home.rows];
+  const at = Math.max(0, rows.findIndex((r) => r.key === 'recent'));
+  const [foryou, ...more] = personal.rows.map((row) => ({ ...row, items: row.items.map(clean) }));
+  if (foryou) rows.splice(at, 0, foryou);                       // "Sugeridos para ti" antes dos recentes
+  const after = rows.findIndex((r) => r.key === 'top');
+  if (more.length) rows.splice(after >= 0 ? after + 1 : rows.length, 0, ...more); // "Porque viste…" depois dos mais vistos
+  res.set('Cache-Control', 'private, no-store').json({
+    ...home,
+    rows,
+    welcome: { name: req.user.name || null, topGenres: personal.topGenres },
+  });
 }));
 
 async function buildHome() {
-  const [recentLocal, topLocal, ratedLocal, seriesLocal, remote] = await Promise.all([
+  const [recentLocal, topLocal, ratedLocal, seriesLocal, remote, allMovies, allSeries] = await Promise.all([
     movies('creation_date DESC', 30),
     movies('hits DESC, creation_date DESC', 30, 'AND hits > 0'),
     movies("CAST(SUBSTRING_INDEX(imdbrating, '/', 1) AS DECIMAL(3,1)) DESC", 30, 'AND imdbrating IS NOT NULL'),
     listSeries({ sort: 'recent', limit: 60 }),
     withRemote(),
+    movies('creation_date DESC', 100000),
+    listSeries({ sort: 'recent', limit: 100000 }),
   ]);
   const recentMovies = [...recentLocal, ...remote.movies].sort(SORTS.recent).slice(0, 30);
   const topMovies = [...topLocal, ...remote.movies.filter((c) => c.hits > 0)].sort(SORTS.hits).slice(0, 30);
@@ -112,17 +130,22 @@ async function buildHome() {
   const seen = new Set();
   const hero = heroPool.filter((c) => !seen.has(c.key) && seen.add(c.key)).slice(0, 6);
 
-  // linhas por género (primeiro género de cada título)
+  // todo o catálogo (para as linhas por género e para as sugestões de cada utilizador)
+  const seenAll = new Set();
+  const all = [...allMovies, ...allSeries.map(seriesCard), ...remote.movies, ...remote.series]
+    .filter((c) => !seenAll.has(c.key) && seenAll.add(c.key));
+
+  // uma linha por cada género que existe na biblioteca (um título entra em todos os seus géneros)
   const byGenre = {};
-  for (const c of [...recentMovies, ...seriesCards]) {
-    const g = (c.genre || '').split(',')[0].trim();
-    if (g) (byGenre[g] ||= []).push(c);
-  }
+  for (const c of all) for (const g of genresOf(c)) (byGenre[g] ||= []).push(c);
   const genreRows = Object.entries(byGenre)
-    .filter(([, list]) => list.length >= 3)
-    .sort((a, b) => b[1].length - a[1].length)
-    .slice(0, 5)
-    .map(([g, items]) => ({ key: `genre:${g}`, title: g, items }));
+    .sort((a, b) => b[1].length - a[1].length || genrePt(a[0]).localeCompare(genrePt(b[0]), 'pt'))
+    .map(([g, items]) => ({
+      key: `genre:${g}`,
+      title: genrePt(g),
+      genre: g,
+      items: [...items].sort((a, b) => rating(b) - rating(a) || SORTS.recent(a, b)).slice(0, 40),
+    }));
 
   const rows = [
     { key: 'recent', title: 'Adicionados recentemente', items: recent },
@@ -133,7 +156,7 @@ async function buildHome() {
     ...genreRows,
   ].filter((row) => row.items.length).map((row) => ({ ...row, items: row.items.map(clean) }));
 
-  return { hero: hero.map(clean), rows };
+  return { hero: hero.map(clean), rows, all };
 }
 
 /* ---------- Navegar / pesquisar ---------- */
