@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { useRangeSelect, noTextSelect } from '../components/rangeSelect.js';
 import { useSearchParams } from 'react-router-dom';
 import { Film, Tv, Search, Plus, Captions, Star, Eye, Clapperboard, LayoutGrid, Rows3, Trash2, Pencil, X, Network, HardDrive, Layers, RefreshCw, Wand2, ArrowRightLeft, VolumeX, ListFilter } from 'lucide-react';
 import { api, imageUrl, timeAgo, formatBytes } from '../api.js';
@@ -37,7 +38,9 @@ export default function Library() {
   const changeView = (v) => { setView(v); setSelected(new Set()); try { localStorage.setItem('movies.admin.libview', v); } catch { /* */ } };
   const keyOf = (it) => (it.remote ? `r:${it.id || it.key}` : tab === 'movies' ? it.id : it.name);
   const localItems = (items || []).filter((it) => !it.remote);
-  const toggle = (k) => setSelected((s) => { const n = new Set(s); n.has(k) ? n.delete(k) : n.add(k); return n; });
+  // clique marca um; Shift/Ctrl + clique marca o intervalo desde o último
+  const pick = useRangeSelect(localItems.map(keyOf), setSelected);
+  const toggle = (k, e) => pick(k, e);
   const allSelected = localItems.length > 0 && localItems.every((it) => selected.has(keyOf(it)));
   const toggleAll = () => setSelected(allSelected ? new Set() : new Set(localItems.map(keyOf)));
   const askDelete = () => setDeleting(tab === 'movies' ? { ids: [...selected], series: [] } : { ids: [], series: [...selected] });
@@ -272,8 +275,8 @@ export default function Library() {
                   );
                 }
                 return (
-                  <tr key={k} className={selected.has(k) ? 'selected' : ''} onClick={(e) => { if (e.target.closest('button,input,a')) return; toggle(k); }}>
-                    <td className="w-check"><input type="checkbox" checked={selected.has(k)} onChange={() => toggle(k)} /></td>
+                  <tr key={k} className={selected.has(k) ? 'selected' : ''} onMouseDown={noTextSelect} onClick={(e) => { if (e.target.closest('button,input,a')) return; toggle(k, e); }}>
+                    <td className="w-check"><input type="checkbox" checked={selected.has(k)} onChange={() => {}} onClick={(e) => toggle(k, e)} title="Shift ou Ctrl + clique: seleciona o intervalo" /></td>
                     <td className="w-thumb"><Poster src={isMovie ? (it.has_image ? imageUrl(it.id, bust) : null) : (it.cover_id ? imageUrl(it.cover_id, bust) : null)} alt={it.name} className="poster-xs" /></td>
                     <td>
                       <b>{it.name}</b>{it.imdbrating && <span className="imdb-r small"> <Star size={11} fill="currentColor" />{it.imdbrating.split('/')[0]}</span>}

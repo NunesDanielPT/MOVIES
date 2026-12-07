@@ -8,6 +8,7 @@ import MediaEditor from './MediaEditor.jsx';
 import DeleteModal from '../components/DeleteModal.jsx';
 import BulkDeleteModal from '../components/BulkDeleteModal.jsx';
 import MarkersEditor from '../components/MarkersEditor.jsx';
+import { useRangeSelect, noTextSelect } from '../components/rangeSelect.js';
 
 export default function SeriesModal({ name, onClose, onChanged }) {
   const toast = useToast();
@@ -97,7 +98,9 @@ export default function SeriesModal({ name, onClose, onChanged }) {
   const chosen = allEps.filter((e) => sel.has(e.id));
   const seasonIds = (current?.episodes || []).map((e) => e.id);
   const seasonAll = seasonIds.length > 0 && seasonIds.every((x) => sel.has(x));
-  const toggleSel = (eid) => setSel((cur) => { const n = new Set(cur); if (n.has(eid)) n.delete(eid); else n.add(eid); return n; });
+  // clique marca um; Shift/Ctrl + clique marca o intervalo desde o último
+  const pickEp = useRangeSelect(allEps.map((e) => e.id), setSel);
+  const toggleSel = (eid, ev) => pickEp(eid, ev);
   const toggleSeason = () => setSel((cur) => { const n = new Set(cur); seasonIds.forEach((x) => (seasonAll ? n.delete(x) : n.add(x))); return n; });
   const selAllSeries = () => setSel(new Set(allEps.map((e) => e.id)));
   useEffect(() => { // episódios que deixaram de existir saem da seleção
@@ -205,8 +208,8 @@ export default function SeriesModal({ name, onClose, onChanged }) {
             </div>
             <div className="ep-list">
               {current?.episodes.map((e) => (
-                <div key={e.id} className={`ep-item ${sel.has(e.id) ? 'selected' : ''}`}>
-                  <input type="checkbox" className="ep-cb" checked={sel.has(e.id)} onChange={() => toggleSel(e.id)} aria-label={`Selecionar ${epCode(e.season, e.episode)}`} />
+                <div key={e.id} className={`ep-item ${sel.has(e.id) ? 'selected' : ''}`} onMouseDown={noTextSelect}>
+                  <input type="checkbox" className="ep-cb" checked={sel.has(e.id)} onChange={() => {}} onClick={(ev) => toggleSel(e.id, ev)} title="Shift ou Ctrl + clique: seleciona o intervalo" aria-label={`Selecionar ${epCode(e.season, e.episode)}`} />
                   <span className="mono ep-code">{epCode(e.season, e.episode)}</span>
                   <span className="grow small muted">
                     {isMp4(e.ext) ? '.mp4' : <span className="tag tag-warn">.{e.ext}</span>} · <b className="ep-size">{e.size ? formatBytes(e.size) : 'sem ficheiro'}</b> · {e.disk} · {timeAgo(e.creation_date)}
