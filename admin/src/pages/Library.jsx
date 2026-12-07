@@ -42,8 +42,9 @@ export default function Library() {
   const toggleAll = () => setSelected(allSelected ? new Set() : new Set(localItems.map(keyOf)));
   const askDelete = () => setDeleting(tab === 'movies' ? { ids: [...selected], series: [] } : { ids: [], series: [...selected] });
 
-  const load = useCallback(async () => {
-    setItems(null);
+  // silent = recarrega sem o spinner (ex.: enquanto a análise de som/vídeo avança)
+  const load = useCallback(async (silent = false) => {
+    if (silent !== true) setItems(null);
     const qs = new URLSearchParams({ sort });
     if (q) qs.set('q', q);
     const getLocal = async () => {
@@ -83,6 +84,15 @@ export default function Library() {
     const t = setInterval(() => document.visibilityState === 'visible' && loadCompat(), 10000);
     return () => clearInterval(t);
   }, [compat?.pending, loadCompat]);
+  // a análise avançou → as etiquetas "Sem som" / "Vídeo" aparecem na lista sem recarregar a página
+  const lastPending = useRef(null);
+  useEffect(() => {
+    const p = compat?.pending;
+    if (p == null) return;
+    if (lastPending.current != null && p < lastPending.current) load(true);
+    lastPending.current = p;
+    /* eslint-disable-next-line */
+  }, [compat?.pending]);
 
   const confirm = useConfirm();
   const selFree = tab === 'movies' ? localItems.filter((it) => selected.has(keyOf(it)) && !['queued', 'running'].includes(byMedia[it.id]?.state)) : [];
