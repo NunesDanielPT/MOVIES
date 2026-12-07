@@ -9,6 +9,7 @@ import android.os.Looper
 import android.os.SystemClock
 import android.view.KeyEvent
 import android.view.WindowManager
+import android.widget.FrameLayout
 import android.widget.TextView
 import androidx.activity.OnBackPressedCallback
 import androidx.annotation.OptIn
@@ -41,6 +42,13 @@ class PlayerActivity : AppCompatActivity() {
 
     private lateinit var playerView: PlayerView
     private lateinit var titleView: TextView
+    private lateinit var skip: SkipOverlay
+    private val skipTicker = object : Runnable {
+        override fun run() {
+            player?.let { p -> if (p.duration > 0 && p.duration != C.TIME_UNSET) skip.tick(p.currentPosition, p.duration) }
+            handler.postDelayed(this, 500)
+        }
+    }
     private var player: ExoPlayer? = null
 
     private var mediaId = ""
@@ -64,6 +72,11 @@ class PlayerActivity : AppCompatActivity() {
 
         val id = intent.getStringExtra("id") ?: run { finish(); return }
         initPlayer()
+        // "Saltar intro" / "Próximo episódio" (marcas do painel); OK do comando carrega no botão
+        skip = SkipOverlay(this, playerView.parent as FrameLayout, tv = true,
+            onSeek = { ms -> player?.seekTo(ms) },
+            onNext = { nextId?.let { saveProgress(); load(it, resume = false) } })
+        lifecycleScope.launch { skip.loadConfig() }
         playerView.setControllerVisibilityListener(PlayerView.ControllerVisibilityListener { v -> titleView.visibility = v })
 
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
@@ -124,6 +137,7 @@ class PlayerActivity : AppCompatActivity() {
             fail(e); finish(); return@launch
         }
         val isSeries = m.s("type") == "series"
+        skip.reset(m, null)
         titleView.text = if (isSeries) "${m.s("name") ?: ""}  ·  T${m.n("season")}:E${m.n("episode")}" else (m.s("name") ?: "")
 
         var startMs = 0L
@@ -171,6 +185,7 @@ class PlayerActivity : AppCompatActivity() {
                 val n = all[idx + 1]
                 nextId = n.s("id")
                 nextLabel = "T${n.n("season")}:E${n.n("episode")}"
+                skip.setNext(nextLabel)
             }
         } catch (_: Exception) { }
     }
@@ -250,6 +265,8 @@ class PlayerActivity : AppCompatActivity() {
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         if (event.keyCode == KeyEvent.KEYCODE_BACK) return super.dispatchKeyEvent(event)
+        // "Saltar intro" / "Próximo episódio" à vista: OK carrega, ◀/▶ escolhe
+        if (!playerView.isControllerFullyVisible && ::skip.isInitialized && skip.handleKey(event)) return true
         // ☰ Menu, botão de legendas do comando ou ▲ (com os controlos escondidos): aspeto das legendas
         if (event.action == KeyEvent.ACTION_DOWN && (event.keyCode == KeyEvent.KEYCODE_MENU || event.keyCode == KeyEvent.KEYCODE_CAPTIONS ||
                 (event.keyCode == KeyEvent.KEYCODE_DPAD_UP && !playerView.isControllerFullyVisible))) {
@@ -282,10 +299,12 @@ class PlayerActivity : AppCompatActivity() {
             toast("▲ ou ☰ no comando: aspeto das legendas")
         }
         handler.postDelayed(saver, 10_000)
+        handler.post(skipTicker)
     }
 
     override fun onStop() {
         handler.removeCallbacks(saver)
+        handler.removeCallbacks(skipTicker)
         saveProgress()
         player?.pause()
         super.onStop()

@@ -10,6 +10,7 @@ import android.view.GestureDetector
 import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
+import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.SeekBar
 import android.widget.TextView
@@ -50,6 +51,7 @@ class PlayerActivity : AppCompatActivity() {
     private lateinit var subsLabel: TextView
     private lateinit var btnNext: View
     private var player: ExoPlayer? = null
+    private lateinit var skip: SkipOverlay
 
     private var mediaId = ""
     private var nextId: String? = null
@@ -94,6 +96,11 @@ class PlayerActivity : AppCompatActivity() {
 
         val id = intent.getStringExtra("id") ?: run { finish(); return }
         initPlayer()
+        // "Saltar intro" / "Próximo episódio" (marcas do painel)
+        skip = SkipOverlay(this, playerView.parent as FrameLayout, tv = false,
+            onSeek = { ms -> player?.seekTo(ms) },
+            onNext = { nextId?.let { saveProgress(); load(it, resume = false) } })
+        lifecycleScope.launch { skip.loadConfig() }
 
         // toque simples mostra os controlos; duplo toque à esquerda/direita recua/avança 10 s
         val gestures = GestureDetector(this, object : GestureDetector.SimpleOnGestureListener() {
@@ -212,6 +219,7 @@ class PlayerActivity : AppCompatActivity() {
             fail(e); finish(); return@launch
         }
         val isSeries = m.s("type") == "series"
+        skip.reset(m, null)
         title.text = if (isSeries) "${m.s("name") ?: ""}  T${m.n("season")}:E${m.n("episode")}" else (m.s("name") ?: "")
 
         var startMs = 0L
@@ -260,6 +268,7 @@ class PlayerActivity : AppCompatActivity() {
                 nextId = n.s("id")
                 nextLabel = "T${n.n("season")}:E${n.n("episode")}"
                 btnNext.visibility = View.VISIBLE
+                skip.setNext(nextLabel)
             }
         } catch (_: Exception) { }
     }
@@ -298,6 +307,7 @@ class PlayerActivity : AppCompatActivity() {
         val p = player ?: return
         val dur = p.duration
         if (dur <= 0 || dur == C.TIME_UNSET) return
+        if (::skip.isInitialized) skip.tick(p.currentPosition, dur)
         if (!userSeeking) {
             seek.max = (dur / 1000).toInt()
             seek.progress = (p.currentPosition / 1000).toInt()
