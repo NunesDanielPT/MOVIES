@@ -91,7 +91,7 @@ async function withRemote() {
 r.get('/home', asyncHandler(async (req, res) => {
   const { all, ...home } = await cached('catalog:home', CATALOG_TTL, buildHome);
   if (!req.user || req.user.scoped) return res.set('X-Cache-TTL', String(CATALOG_TTL)).json(home);
-  // com sessão: boas-vindas + sugestões feitas para este utilizador (não vão para a cache)
+  // com sessão: sugestões feitas para este utilizador (não vão para a cache)
   let personal = { rows: [], topGenres: [] };
   try { personal = await personalRows(req.user.sub, all); } catch (e) { console.warn('[recs]', e.message); }
   const rows = [...home.rows];
@@ -100,11 +100,7 @@ r.get('/home', asyncHandler(async (req, res) => {
   if (foryou) rows.splice(at, 0, foryou);                       // "Sugeridos para ti" antes dos recentes
   const after = rows.findIndex((r) => r.key === 'top');
   if (more.length) rows.splice(after >= 0 ? after + 1 : rows.length, 0, ...more); // "Porque viste…" depois dos mais vistos
-  res.set('Cache-Control', 'private, no-store').json({
-    ...home,
-    rows,
-    welcome: { name: req.user.name || null, topGenres: personal.topGenres },
-  });
+  res.set('Cache-Control', 'private, no-store').json({ ...home, rows });
 }));
 
 async function buildHome() {

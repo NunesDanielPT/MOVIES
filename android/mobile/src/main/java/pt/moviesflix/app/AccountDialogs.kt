@@ -28,11 +28,12 @@ object AccountDialogs {
     fun open(a: AppCompatActivity, onChanged: () -> Unit) {
         AlertDialog.Builder(a)
             .setTitle("A minha conta")
-            .setItems(arrayOf("Fotografia de perfil", "Nome e cor do perfil", "Mudar palavra-passe", "Os meus aparelhos")) { _, which ->
+            .setItems(arrayOf("Pedir um filme ou série", "Fotografia de perfil", "Nome e cor do perfil", "Mudar palavra-passe", "Os meus aparelhos")) { _, which ->
                 when (which) {
-                    0 -> photo(a)
-                    1 -> profile(a, onChanged)
-                    2 -> password(a)
+                    0 -> RequestDialog.open(a)
+                    1 -> photo(a)
+                    2 -> profile(a, onChanged)
+                    3 -> password(a)
                     else -> devices(a)
                 }
             }

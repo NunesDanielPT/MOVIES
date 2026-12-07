@@ -52,7 +52,6 @@ class MainActivity : AppCompatActivity() {
             onHeroList = { c, b -> toggleList(c) { HomeAdapter.updateListButton(b, it) } },
             onContinueMore = { c, v -> continueMenu(c, v) },
             onHeroBitmap = { tintFrom(it) },
-            onRequest = { if (Api.prefs.loggedIn) RequestDialog.open(this) else Nav.login(this) },
         )
     }
     private val newsAdapter by lazy {
@@ -324,17 +323,6 @@ class MainActivity : AppCompatActivity() {
         val hero = heroes.filter { it.imageId != null }.randomOrNull() ?: allCards.firstOrNull { it.imageId != null }
         if (hero != null) out += HomeItem.Hero(hero)
 
-        // "Bem-vindo, Nome" (o servidor só manda isto com sessão iniciada)
-        home.optJSONObject("welcome")?.let { w ->
-            val name = w.s("name") ?: Api.prefs.userName ?: ""
-            val g = (w.optJSONArray("topGenres")?.let { a -> (0 until a.length()).map { a.optString(it) } } ?: emptyList()).filter { it.isNotBlank() }
-            val likes = when (g.size) {
-                0 -> "Vê o que acabou de chegar e as sugestões para ti. Quanto mais vires, melhores ficam."
-                1 -> "Pelo que tens visto, gostas de ${g[0]} — tens sugestões a pensar nisso."
-                else -> "Pelo que tens visto, gostas de ${g.dropLast(1).joinToString(", ")} e ${g.last()} — tens sugestões a pensar nisso."
-            }
-            out += HomeItem.Welcome("Bem-vindo, $name", likes)
-        }
 
         if (Api.prefs.loggedIn) {
             try {

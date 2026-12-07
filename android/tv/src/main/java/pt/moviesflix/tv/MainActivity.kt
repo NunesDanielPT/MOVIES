@@ -121,45 +121,6 @@ class MainActivity : AppCompatActivity() {
             })
     }
 
-    /** "Bem-vindo, Nome" ao entrar: aparece uns segundos no canto, com os géneros preferidos */
-    private var welcomed = false
-    private fun showWelcome(w: org.json.JSONObject) {
-        if (welcomed) return
-        welcomed = true
-        val name = w.s("name") ?: Api.prefs.userName ?: return
-        val g = (w.optJSONArray("topGenres")?.let { a -> (0 until a.length()).map { a.optString(it) } } ?: emptyList()).filter { it.isNotBlank() }
-        val dp = resources.displayMetrics.density
-        val card = android.widget.LinearLayout(this).apply {
-            orientation = android.widget.LinearLayout.VERTICAL
-            setPadding((18 * dp).toInt(), (12 * dp).toInt(), (18 * dp).toInt(), (12 * dp).toInt())
-            background = android.graphics.drawable.GradientDrawable(
-                android.graphics.drawable.GradientDrawable.Orientation.LEFT_RIGHT,
-                intArrayOf(android.graphics.Color.parseColor("#E6E50914"), android.graphics.Color.parseColor("#E6141414")),
-            ).apply { cornerRadius = 10 * dp }
-            alpha = 0f
-            addView(TextView(this@MainActivity).apply {
-                text = "Bem-vindo, $name"
-                setTextColor(android.graphics.Color.WHITE); textSize = 20f
-                typeface = android.graphics.Typeface.DEFAULT_BOLD
-            })
-            addView(TextView(this@MainActivity).apply {
-                text = if (g.isNotEmpty()) "Gostas de ${g.joinToString(", ")} — vê \"Sugeridos para ti\"" else "Vê as novidades e as sugestões para ti"
-                setTextColor(android.graphics.Color.parseColor("#DDFFFFFF")); textSize = 13f
-            })
-            addView(TextView(this@MainActivity).apply {
-                text = "Falta algum título? Pede-o na app do telemóvel ou no site (Pedidos)"
-                setTextColor(android.graphics.Color.parseColor("#99FFFFFF")); textSize = 12f
-                setPadding(0, (4 * dp).toInt(), 0, 0)
-            })
-        }
-        val root = findViewById<android.widget.FrameLayout>(android.R.id.content)
-        root.addView(card, android.widget.FrameLayout.LayoutParams(
-            android.widget.FrameLayout.LayoutParams.WRAP_CONTENT, android.widget.FrameLayout.LayoutParams.WRAP_CONTENT,
-            android.view.Gravity.TOP or android.view.Gravity.END,
-        ).apply { setMargins(0, (70 * dp).toInt(), (40 * dp).toInt(), 0) })
-        card.animate().alpha(1f).setDuration(400).start()
-        handler.postDelayed({ card.animate().alpha(0f).setDuration(600).withEndAction { root.removeView(card) }.start() }, 7000)
-    }
 
     override fun onRestart() {
         super.onRestart()
@@ -198,7 +159,6 @@ class MainActivity : AppCompatActivity() {
 
     private suspend fun loadHome() {
         val home = Api.obj("/home")
-        home.optJSONObject("welcome")?.let { showWelcome(it) }
         val rows = mutableListOf<Row>()
         if (Api.prefs.loggedIn) {
             try {

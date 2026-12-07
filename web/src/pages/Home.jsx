@@ -4,7 +4,6 @@ import { Play, Info, Star, Plus, Check, Film, Inbox, ChevronRight } from 'lucide
 import { api, imageUrl, rating } from '../api.js';
 import { useStore } from '../store.jsx';
 import { Row, usePlay } from '../components/Cards.jsx';
-import Avatar from '../components/Avatar.jsx';
 
 export default function Home() {
   const { user } = useStore();
@@ -45,7 +44,6 @@ export default function Home() {
             <p>Os títulos aparecem aqui assim que forem adicionados no painel de administração.</p>
           </div>
         )}
-        {user && <Welcome user={user} welcome={home.welcome} returning={cont.length > 0} />}
         <Row title={`Continuar a ver${user ? ` como ${user.display_name}` : ''}`} items={cont} onRemove={removeContinue} />
         {home.rows.slice(0, split).map((r) => <Row key={r.key} {...r} />)}
         <Row title="A minha lista" items={list} link="/lista" />
@@ -59,22 +57,6 @@ export default function Home() {
         )}
       </div>
     </main>
-  );
-}
-
-/** "Bem-vindo, Nome" + lembrete de que pode pedir títulos */
-function Welcome({ user, welcome, returning }) {
-  const g = welcome?.topGenres || [];
-  const likes = g.length ? `Pelo que tens visto, gostas de ${g.length > 1 ? `${g.slice(0, -1).join(', ')} e ${g[g.length - 1]}` : g[0]} — tens sugestões a pensar nisso.` : 'Vê o que acabou de chegar e as nossas sugestões. Quanto mais vires, melhores ficam.';
-  return (
-    <section className="welcome">
-      <Avatar user={user} className="avatar-lg" />
-      <div className="welcome-text">
-        <h2>{returning ? 'Bem-vindo de volta' : 'Bem-vindo'}, {user.display_name}</h2>
-        <p>{likes}</p>
-      </div>
-      <Link to="/pedidos" className="welcome-req"><Inbox size={18} /><span>Falta algum filme ou série? <b>Pede aqui</b></span><ChevronRight size={16} /></Link>
-    </section>
   );
 }
 
