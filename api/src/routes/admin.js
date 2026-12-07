@@ -26,7 +26,7 @@ import { queryLogs, getLog, logStats, clearLogs } from '../lib/httplog.js';
 import { auditMiddleware, queryAudit, auditFacets } from '../lib/audit.js';
 import { diagnoseHost, fallbackServers } from '../lib/netfix.js';
 import axios from 'axios';
-import { listJobs, startFileJob, startConvertJob, probe, cancelJob, activeJobFor, extractEmbeddedSubtitle, pump as pumpConvert, pumpFiles } from '../lib/jobs.js';
+import { listJobs, startFileJob, startConvertJob, probe, cancelJob, activeJobFor, startSubtitleJob, pump as pumpConvert, pumpFiles } from '../lib/jobs.js';
 import { createUpload, writeChunk, finishUpload, cancelUpload, getUpload, CHUNK as UPLOAD_CHUNK } from '../lib/uploads.js';
 import express from 'express';
 import { ut, testUTorrent } from '../lib/client.js';
@@ -137,6 +137,19 @@ r.post('/admin/media', asyncHandler(async (req, res) => {
 
 /* ---------------- envio de vídeo (por partes) ---------------- */
 
+/** legenda embutida (.mkv…) → fila das legendas; só grava se o título continuar sem legenda */
+function queueEmbeddedSub(m, file) {
+  return startSubtitleJob({
+    src: file,
+    forMedia: m.id,
+    label: `Legenda embutida: ${m.name}${m.season != null ? ` T${m.season}E${m.episode}` : ''}`,
+    onVtt: async (vtt) => {
+      const [[row]] = await pool.query('SELECT subtitle IS NULL AS none FROM media WHERE id = ?', [m.id]);
+      if (row?.none) await updateMedia(m.id, { subtitle: toVttDataUri(Buffer.from(vtt, 'utf8'), 'x.vtt') });
+    },
+  });
+}
+
 /** destino do vídeo de um título, com a extensão do ficheiro enviado ({imdbid}.mkv …); a conversão para MP4 é feita depois, na fila */
 function uploadDest(m, filename) {
   const ext = path.extname(String(filename || '')).replace('.', '').toLowerCase() || 'mp4';
@@ -183,11 +196,6 @@ r.post('/admin/uploads/:id/complete', asyncHandler(async (req, res) => {
   if (old && path.resolve(old) !== path.resolve(dest) && (await exists(old))) await fsp.unlink(old).catch(() => {});
   const patch = { ext: up.ext };
   if (m.file_path) patch.file_path = null;
-  // legenda embutida (.mkv) → aproveitada já, sem esperar pela conversão
-  if (!m.subtitle && up.ext !== 'mp4' && S.ffmpeg?.extractSubs !== false) {
-    const vtt = await extractEmbeddedSubtitle(dest, info).catch(() => null);
-    if (vtt) patch.subtitle = toVttDataUri(Buffer.from(vtt, 'utf8'), 'x.vtt');
-  }
   const fresh = await updateMedia(m.id, patch);
 
   // conversão só se foi pedida (switch) — e sempre pela fila
@@ -198,6 +206,8 @@ r.post('/admin/uploads/:id/complete', asyncHandler(async (req, res) => {
     const needs = up.ext !== 'mp4' || !vOk || !aOk || S.ffmpeg?.videoMode === 'always';
     if (needs) job = await startLibraryConvert(fresh || { ...m, ...patch }, { force: up.ext === 'mp4' });
   }
+  // sem conversão: a legenda embutida (.mkv) é tirada na fila das legendas (a conversão já a tira sozinha)
+  if (!job && !m.subtitle && up.ext !== 'mp4' && S.ffmpeg?.extractSubs !== false) queueEmbeddedSub({ ...m, ...patch }, dest);
   res.locals.audit = { entityId: m.id, entityName: m.name, summary: `Vídeo enviado (${up.filename}) → ${dest}${job ? ' · na fila de conversão' : ''}` };
   res.json({ done: true, path: dest, converted: false, queued: !!job, job });
 }));
@@ -744,9 +754,12 @@ r.post('/admin/torrents/:hash/import', asyncHandler(async (req, res) => {
         src, dest, mode, label: `${path.basename(dest)} → ${disk}`,
         onDone: async () => {
           const mid = await mediaP;
-          if (!mid || !wantConvert || ext === 'mp4') return;
+          if (!mid || ext === 'mp4') return;
           const fresh = await getMedia(mid);
-          if (fresh) await startLibraryConvert(fresh).catch(() => {});
+          if (!fresh) return;
+          // a conversão já tira a legenda embutida; sem conversão, vai para a fila das legendas (uma de cada vez)
+          if (wantConvert && (await startLibraryConvert(fresh).then(() => true).catch(() => false))) return;
+          if (!fresh.subtitle && S.ffmpeg?.extractSubs !== false) queueEmbeddedSub(fresh, dest);
         },
       });
       jobs.push(fileJob);
@@ -777,14 +790,6 @@ r.post('/admin/torrents/:hash/import', asyncHandler(async (req, res) => {
       });
       fileJob.mediaId = media.id; // a Biblioteca mostra "na fila de cópia / a copiar"
       mediaReady(media.id);
-      // sem legenda e o ficheiro tem uma embutida (ex.: .mkv) → extrai em segundo plano (só lê o ficheiro)
-      if (!subtitle && ext !== 'mp4' && S.ffmpeg?.extractSubs !== false) {
-        extractEmbeddedSubtitle(src).then(async (vtt) => {
-          if (!vtt) return;
-          const [[row]] = await pool.query('SELECT subtitle IS NULL AS none FROM media WHERE id = ?', [media.id]);
-          if (row?.none) await updateMedia(media.id, { subtitle: toVttDataUri(Buffer.from(vtt, 'utf8'), 'x.vtt') });
-        }).catch(() => {});
-      }
       created.push(toPublic(media));
     } catch (e) {
       mediaReady?.(null);

@@ -81,6 +81,8 @@ export function cancelJob(id) {
     if (i >= 0) queue.splice(i, 1);
     const k = fileQueue.findIndex((q) => q.job.id === id);
     if (k >= 0) fileQueue.splice(k, 1);
+    const n = subQueue.findIndex((q) => q.job.id === id);
+    if (n >= 0) subQueue.splice(n, 1);
     update(job, { state: 'cancelled', error: null });
     return { ok: true };
   }
@@ -236,16 +238,74 @@ export async function probe(file) {
 
 const TEXT_SUBS = new Set(['subrip', 'ass', 'ssa', 'mov_text', 'webvtt', 'text']);
 
-/** legenda de texto embutida (ex.: .mkv) → WebVTT, sem mexer no vídeo (null se não houver) */
-export async function extractEmbeddedSubtitle(src, info = null) {
+/** escolhe a faixa de legenda de texto (português primeiro) */
+function pickTextSub(info) {
+  return info?.subs?.find((x) => TEXT_SUBS.has(x.codec_name) && /^(por|pt)/i.test(x.tags?.language || ''))
+    || info?.subs?.find((x) => TEXT_SUBS.has(x.codec_name)) || null;
+}
+
+/**
+ * legenda de texto embutida (ex.: .mkv) → WebVTT, sem mexer no vídeo (null se não houver).
+ * Atenção: o ffmpeg tem de ler o ficheiro todo — fora das conversões usa startSubtitleJob (fila).
+ * opts.setStop(fn) regista quem mata o processo; opts.timeout em ms.
+ */
+export async function extractEmbeddedSubtitle(src, info = null, { setStop, timeout = 20 * 60 * 1000 } = {}) {
   try {
     info = info || (await probe(src));
-    const sub = info.subs.find((x) => TEXT_SUBS.has(x.codec_name) && /^(por|pt)/i.test(x.tags?.language || ''))
-      || info.subs.find((x) => TEXT_SUBS.has(x.codec_name));
+    const sub = pickTextSub(info);
     if (!sub) return null;
-    const vtt = await run('ffmpeg', ['-v', 'error', '-i', src, '-map', `0:${sub.index}`, '-f', 'webvtt', 'pipe:1']);
+    const vtt = await new Promise((resolve, reject) => {
+      const p = spawn('ffmpeg', ['-v', 'error', '-nostdin', '-i', src, '-map', `0:${sub.index}`, '-f', 'webvtt', 'pipe:1']);
+      let out = '';
+      const t = setTimeout(() => p.kill('SIGKILL'), timeout);
+      setStop?.(() => { p.kill('SIGKILL'); reject(new Cancelled()); });
+      p.stdout.on('data', (d) => { out += d; });
+      p.stderr.on('data', () => {});
+      p.on('error', reject);
+      p.on('close', (code) => { clearTimeout(t); if (code === 0) resolve(out); else reject(new Error(`ffmpeg saiu com ${code}`)); });
+    });
     return vtt && vtt.includes('-->') ? vtt : null;
-  } catch { return null; }
+  } catch (e) {
+    if (e.cancelled) throw e;
+    return null;
+  }
+}
+
+/* ---- fila das legendas embutidas: uma de cada vez, visível em Tarefas ---- */
+const subQueue = [];
+let subRunning = false;
+
+function pumpSubs() {
+  if (subRunning || !subQueue.length) return;
+  const next = subQueue.shift();
+  subRunning = true;
+  update(next.job, { state: 'running', startedAt: new Date().toISOString() });
+  next.work()
+    .then(() => update(next.job, { state: 'done', progress: 100 }))
+    .catch((err) => update(next.job, err?.cancelled ? { state: 'cancelled', error: null } : { state: 'error', error: err.message }))
+    .finally(() => { stoppers.delete(next.job.id); subRunning = false; pumpSubs(); });
+}
+
+/**
+ * Extrai a legenda embutida de um ficheiro, na fila (uma de cada vez).
+ * onVtt(vtt) é chamado se encontrar legenda.
+ */
+export function startSubtitleJob({ src, label, forMedia = null, onVtt }) {
+  const job = {
+    id: crypto.randomUUID(), kind: 'subs', label, src, forMedia, mode: 'subs',
+    state: 'queued', progress: 0, error: null,
+    createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(),
+  };
+  jobs.set(job.id, job);
+  subQueue.push({
+    job,
+    work: async () => {
+      const vtt = await extractEmbeddedSubtitle(src, null, { setStop: (fn) => stoppers.set(job.id, fn) });
+      if (vtt) { await onVtt?.(vtt); update(job, { method: 'legenda encontrada' }); } else update(job, { method: 'sem legenda de texto' });
+    },
+  });
+  pumpSubs();
+  return job;
 }
 
 /* ---- fila: as conversões correm N de cada vez (Definições → Conversões; por omissão 1) ---- */
@@ -412,7 +472,8 @@ export function startConvertJob({ src, dest, mode = 'copy', label, onDone, media
     }
     stoppers.delete(job.id);
     // legenda de texto embutida (mkv) → WebVTT (lida antes de substituir o original)
-    const subtitleVtt = S.ffmpeg?.extractSubs !== false ? await extractEmbeddedSubtitle(input, info) : null;
+    const subtitleVtt = S.ffmpeg?.extractSubs !== false ? await extractEmbeddedSubtitle(input, info, { setStop: (fn) => stoppers.set(job.id, fn) }) : null;
+    stoppers.delete(job.id);
     if (workDir) {
       // MP4 local → biblioteca: para um .part ao lado, confirma o tamanho e só depois troca
       job.phase = 'a copiar o MP4 para a biblioteca';
