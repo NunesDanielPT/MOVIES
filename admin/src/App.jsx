@@ -5,6 +5,7 @@ import { Navigate, NavLink, Route, Routes } from 'react-router-dom';
 import {
   LayoutDashboard, Download, Clapperboard, Inbox, Users as UsersIcon, Settings as SettingsIcon,
   LogOut, Play, Menu, X, ArrowDown, ArrowUp, ExternalLink, Search, HardDrive, DatabaseZap, ScrollText, ShieldCheck, Network, ShieldAlert, Activity,
+  ListChecks,
 } from 'lucide-react';
 import { api, auth, setUnauthorizedHandler, formatSpeed, SITE_URL } from './api.js';
 import Login from './pages/Login.jsx';
@@ -14,6 +15,7 @@ import Library from './pages/Library.jsx';
 import Requests from './pages/Requests.jsx';
 import Users from './pages/Users.jsx';
 import Settings from './pages/Settings.jsx';
+import Tasks from './pages/Tasks.jsx';
 import Discover from './pages/Discover.jsx';
 import Disks from './pages/Disks.jsx';
 import Migration from './pages/Migration.jsx';
@@ -89,6 +91,7 @@ export default function App() {
             <Route path="/seguranca" element={<Security />} />
             <Route path="/trafego" element={<Traffic />} />
             <Route path="/definicoes" element={<Settings />} />
+            <Route path="/tarefas" element={<Tasks />} />
             <Route path="*" element={<Navigate to="/" replace />} />
           </Routes>
         </main>
@@ -102,6 +105,7 @@ function Sidebar({ me, onLogout }) {
   const [summary, setSummary] = useState(null);
   const [pending, setPending] = useState(0);
   const [sec, setSec] = useState(null);
+  const [tasks, setTasks] = useState(0); // tarefas a correr ou na fila
 
   // velocidades do uTorrent a cada 10 s; pedidos pendentes só a cada 2 min e por uma contagem leve
   // (nunca vai às APIs de torrents)
@@ -113,16 +117,20 @@ function Sidebar({ me, onLogout }) {
       && api('/admin/requests/count').then((d) => alive && setPending(d.pending)).catch(() => {});
     const security = () => document.visibilityState === 'visible'
       && api('/admin/security/summary').then((d) => alive && setSec(d)).catch(() => {});
+    const jobs = () => document.visibilityState === 'visible'
+      && api('/admin/jobs').then((d) => alive && setTasks((d || []).filter((j) => j.state === 'running' || j.state === 'queued').length)).catch(() => {});
     torrents();
     requests();
     security();
+    jobs();
+    const j = setInterval(jobs, 5000);
     const c = setInterval(security, 30000);
     window.addEventListener('movies:security-changed', security);
     const a = setInterval(torrents, 10000);
     const b = setInterval(requests, 120000);
     window.addEventListener('movies:requests-changed', requests);
     return () => {
-      alive = false; clearInterval(a); clearInterval(b); clearInterval(c);
+      alive = false; clearInterval(a); clearInterval(b); clearInterval(c); clearInterval(j);
       window.removeEventListener('movies:requests-changed', requests);
       window.removeEventListener('movies:security-changed', security);
     };
@@ -144,6 +152,7 @@ function Sidebar({ me, onLogout }) {
         <NavLink to="/procurar"><Search size={18} />Procurar</NavLink>
         <NavLink to="/biblioteca"><Clapperboard size={18} />Biblioteca</NavLink>
         <NavLink to="/discos"><HardDrive size={18} />Discos</NavLink>
+        <NavLink to="/tarefas"><ListChecks size={18} />Tarefas{tasks > 0 && <span className="nav-badge info">{tasks}</span>}</NavLink>
         <NavLink to="/pedidos"><Inbox size={18} />Pedidos{pending > 0 && <span className="nav-badge">{pending}</span>}</NavLink>
         <NavLink to="/utilizadores"><UsersIcon size={18} />Utilizadores</NavLink>
         <NavLink to="/seguranca">

@@ -13,14 +13,6 @@ export default function Settings() {
   const [saving, setSaving] = useState(false);
   const [testing, setTesting] = useState(false);
   const [test, setTest] = useState(null);
-  const [jobs, setJobs] = useState([]);
-  async function cancelTask(j) {
-    try {
-      await api(`/admin/jobs/${j.id}/cancel`, { method: 'POST' });
-      toast(j.state === 'queued' ? 'Tirada da fila' : 'Tarefa parada');
-      api('/admin/jobs').then(setJobs).catch(() => {});
-    } catch (e) { toast(e.message, 'error'); }
-  }
   const [dirty, setDirty] = useState(false);
   const [autoSubs, setAutoSubs] = useState(false);
   const [autoResult, setAutoResult] = useState('');
@@ -42,10 +34,6 @@ export default function Settings() {
 
   useEffect(() => {
     load().catch((e) => toast(e.message, 'error'));
-    const tick = () => api('/admin/jobs').then(setJobs).catch(() => {});
-    tick();
-    const id = setInterval(tick, 3000);
-    return () => clearInterval(id);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -237,49 +225,8 @@ export default function Settings() {
         </section>
 
         <section className="card pad span-2">
-          <h3 className="section-title"><ListChecks size={17} />Tarefas de ficheiros e conversões</h3>
-          <p className="small muted">As cópias/movimentos para a biblioteca (importações dos torrents, mudanças de disco), a extração das legendas embutidas (.mkv, uma de cada vez) e as conversões para MP4 correm em filas separadas. Podes parar a que está a correr ou tirar uma da fila — o ficheiro original fica intacto.</p>
-          <div className="form-grid">
-            <Field label="Cópias em simultâneo" hint="Ligações (hardlink) são instantâneas; isto conta para cópias e movimentos entre discos. Com discos de rede/SSH, 1 é o mais seguro.">
-              <select className="input" value={String(s.copy_concurrency || '1')} onChange={(e) => set('copy_concurrency', e.target.value)}>
-                {['1', '2', '3', '4'].map((n) => <option key={n} value={n}>{n === '1' ? '1 de cada vez' : `${n} ao mesmo tempo`}</option>)}
-              </select>
-            </Field>
-            <Field label="Conversões em simultâneo" hint="Também em Conversão (ffmpeg).">
-              <select className="input" value={String(s.ffmpeg_concurrency || '1')} onChange={(e) => set('ffmpeg_concurrency', e.target.value)}>
-                {['1', '2', '3', '4', '6', '8'].map((n) => <option key={n} value={n}>{n === '1' ? '1 de cada vez' : `${n} ao mesmo tempo`}</option>)}
-              </select>
-            </Field>
-          </div>
-          {jobs.length === 0 ? <p className="small muted">Sem tarefas recentes. Cópias/ligações das importações e conversões aparecem aqui.</p> : (
-            <ul className="jobs">
-              {jobs.map((j) => (
-                <li key={j.id} className={j.state}>
-                  {j.state === 'done' ? <CheckCircle2 size={15} className="ok" />
-                    : j.state === 'error' ? <AlertTriangle size={15} className="err" />
-                      : j.state === 'cancelled' ? <Ban size={15} className="muted" />
-                        : j.state === 'queued' ? <Clock size={15} className="muted" /> : <Spinner size={15} />}
-                  <span className="grow ellipsis small" title={j.label}>{j.label}</span>
-                  {j.state === 'running' && j.kind !== 'subs' && <div className="job-progress"><Progress value={j.progress} state="info" /></div>}
-                  {j.state === 'running' && j.kind === 'subs' && <span className="small muted">a ler o ficheiro…</span>}
-                  {j.state === 'running' && j.kind !== 'subs' && <span className="small mono">{(j.progress || 0).toFixed(j.kind === 'file' ? 0 : 1)}%</span>}
-                  {j.state === 'running' && j.speed ? <span className="small mono muted">{j.speed}x</span> : null}
-                  {j.state === 'queued' && <span className="small muted">{j.kind === 'file' ? 'na fila de cópia' : j.kind === 'subs' ? 'na fila de legendas' : 'na fila de conversão'}</span>}
-                  {j.state === 'cancelled' && <span className="small muted">parada</span>}
-                  {j.state === 'error' && <span className="err small ellipsis" title={j.error}>{j.error}</span>}
-                  {j.warning && <span className="small warn ellipsis" title={j.warning}><AlertTriangle size={13} />{j.warning}</span>}
-                  {j.state === 'running' && j.phase && <span className="tag">{j.phase}</span>}
-                  {j.method && <span className="tag">{j.method}</span>}
-                  <span className="small muted">{timeAgo(j.createdAt)}</span>
-                  {j.cancellable && (
-                    <button className="btn btn-sm btn-danger-ghost" onClick={() => cancelTask(j)} title={j.state === 'queued' ? 'Tirar da fila' : 'Parar'}>
-                      <Square size={12} />{j.state === 'queued' ? 'Tirar da fila' : 'Parar'}
-                    </button>
-                  )}
-                </li>
-              ))}
-            </ul>
-          )}
+          <h3 className="section-title"><ListChecks size={17} />Tarefas</h3>
+          <p className="small muted">As cópias, conversões e extração de legendas (e quantas correm ao mesmo tempo) estão agora em <Link to="/tarefas">Tarefas</Link>, no menu da esquerda.</p>
         </section>
       </div>
     </div>

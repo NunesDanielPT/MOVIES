@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Save, Trash2, Upload, RefreshCw, Captions, X, FileVideo, CheckCircle2, AlertTriangle, Play, Link2, Search, CloudUpload, Ban, Film, Tv, Wand2, Clock } from 'lucide-react';
+import { Save, Trash2, Upload, RefreshCw, Captions, X, FileVideo, CheckCircle2, AlertTriangle, Play, Link2, Search, CloudUpload, Ban, Film, Tv, Wand2, Clock, HardDrive } from 'lucide-react';
 import { api, imageUrl, streamUrl, subtitleUrl, API_IS_CROSS_ORIGIN, uploadVideo, formatBytes, parseEpisodeName, epCode } from '../api.js';
 import { Modal, Field, Spinner, useToast, Poster, Progress, Segmented } from '../components/ui.jsx';
 import DeleteModal from '../components/DeleteModal.jsx';
@@ -316,6 +316,7 @@ export default function MediaEditor({ id, defaultType = 'movies', onClose, onSav
                   {m.file_exists ? <CheckCircle2 size={15} /> : <AlertTriangle size={15} />}
                   <span className="mono small break">{m.resolved_file || 'disco não configurado'}</span>
                 </div>
+                {m.file_size != null && <div className="file-size"><HardDrive size={13} /><b>{formatBytes(m.file_size)}</b><span className="muted small">({m.file_size.toLocaleString('pt-PT')} bytes)</span></div>}
                 {m.file_exists && <button className="btn btn-sm btn-ghost" onClick={() => setPreview((v) => !v)}><Play size={14} />Pré-visualizar</button>}
                 <ConvertBlock media={m} onDone={() => load()} />
               </div>

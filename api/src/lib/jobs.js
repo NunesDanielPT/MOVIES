@@ -96,6 +96,8 @@ export function cancelJob(id) {
 
 function update(job, patch) {
   Object.assign(job, patch, { updatedAt: new Date().toISOString() });
+  // o ficheiro mudou: o tamanho guardado em memória deixa de valer
+  if (patch.state === 'done') { forgetSize(job.dest); forgetSize(job.src); }
 }
 
 /**
@@ -206,6 +208,7 @@ import { spawn } from 'node:child_process';
 import { S } from '../settings.js';
 import { buildArgs, pickBackend } from './ffmpeg.js';
 import { writeLog } from './httplog.js';
+import { forgetSize } from './sizes.js';
 import os from 'node:os';
 
 /** pasta temporária local (dentro do contentor) para as conversões */

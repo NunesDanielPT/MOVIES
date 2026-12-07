@@ -26,6 +26,7 @@ import { queryLogs, getLog, logStats, clearLogs } from '../lib/httplog.js';
 import { auditMiddleware, queryAudit, auditFacets } from '../lib/audit.js';
 import { diagnoseHost, fallbackServers } from '../lib/netfix.js';
 import axios from 'axios';
+import { sizesFor, fileSize, forgetSize } from '../lib/sizes.js';
 import { listJobs, startFileJob, startConvertJob, probe, cancelJob, activeJobFor, startSubtitleJob, pump as pumpConvert, pumpFiles } from '../lib/jobs.js';
 import { analyzeMedia, resetCompat, compatSummary, rescanAll, isFixable } from '../lib/compat.js';
 import { createUpload, writeChunk, finishUpload, cancelUpload, getUpload, CHUNK as UPLOAD_CHUNK } from '../lib/uploads.js';
@@ -113,7 +114,11 @@ r.post('/admin/media/refresh-imdb-all/cancel', (req, res) => res.json(cancelImdb
 
 r.get('/admin/media', asyncHandler(async (req, res) => {
   const { q, type, disk, sort, page, limit, compat } = req.query;
-  res.json(await listMedia({ q, type, disk, sort, page, limit, compat, lite: true, admin: true }));
+  const out = await listMedia({ q, type, disk, sort, page, limit, compat, lite: true, admin: true });
+  // tamanho de cada ficheiro (Biblioteca → Tabela)
+  const sizes = await sizesFor(out.items).catch(() => ({}));
+  out.items = out.items.map((x) => ({ ...x, size: sizes[x.id] ?? null }));
+  res.json(out);
 }));
 
 r.get('/admin/media/:id', asyncHandler(async (req, res) => {
@@ -121,8 +126,9 @@ r.get('/admin/media/:id', asyncHandler(async (req, res) => {
   if (!m) throw new HttpError(404, 'Não encontrado');
   let fileExists = false;
   const file = resolveMediaFile(m);
-  if (file) fileExists = await fsp.access(file).then(() => true, () => false);
-  res.json({ ...toPublic(m), plot: m.plot, genre: m.genre, file_path: m.file_path, torrent_hash: m.torrent_hash, resolved_file: file, file_exists: fileExists, convert_job: activeJobFor(m.id), compat: m.compat ?? null });
+  const size = file ? await fileSize(file) : null;
+  if (file) fileExists = size != null || await fsp.access(file).then(() => true, () => false);
+  res.json({ ...toPublic(m), plot: m.plot, genre: m.genre, file_path: m.file_path, torrent_hash: m.torrent_hash, resolved_file: file, file_exists: fileExists, file_size: size, convert_job: activeJobFor(m.id), compat: m.compat ?? null });
 }));
 
 r.post('/admin/media', asyncHandler(async (req, res) => {
@@ -194,6 +200,7 @@ r.post('/admin/uploads/:id/complete', asyncHandler(async (req, res) => {
   const old = resolveMediaFile(m);
   if (await exists(dest)) await fsp.unlink(dest);
   await fsp.rename(up.tmp, dest);
+  forgetSize(dest); forgetSize(old);
   if (old && path.resolve(old) !== path.resolve(dest) && (await exists(old))) await fsp.unlink(old).catch(() => {});
   const patch = { ext: up.ext };
   if (m.file_path) patch.file_path = null;
@@ -428,11 +435,33 @@ async function removeMediaFile(m) {
 
 const exists = (p) => fsp.access(p).then(() => true, () => false);
 
-r.get('/admin/series', asyncHandler(async (req, res) => res.json(await listSeries({ q: req.query.q, sort: req.query.sort }))));
+r.get('/admin/series', asyncHandler(async (req, res) => {
+  const list = await listSeries({ q: req.query.q, sort: req.query.sort });
+  // quanto ocupa cada série (soma dos episódios)
+  try {
+    if (list.length) {
+      const [eps] = await pool.query("SELECT id, name, disk, type, imdbid, season, episode, ext, file_path FROM media WHERE type = 'series' AND name IN (?)", [list.map((x) => x.name)]);
+      const sizes = await sizesFor(eps);
+      const tot = {};
+      for (const e of eps) tot[e.name] = (tot[e.name] || 0) + (sizes[e.id] || 0);
+      list.forEach((x) => { x.size = tot[x.name] || null; });
+    }
+  } catch { /* sem tamanhos */ }
+  res.json(list);
+}));
 r.get('/admin/series/:key', asyncHandler(async (req, res) => {
   const s = await getSeries(req.params.key);
   if (!s) throw new HttpError(404, 'Série não encontrada');
-  res.json(s);
+  // tamanho de cada episódio, de cada temporada e da série toda
+  const all = s.seasons.flatMap((x) => x.episodes);
+  const sizes = await sizesFor(all).catch(() => ({}));
+  let total = 0;
+  for (const season of s.seasons) {
+    season.size = 0;
+    for (const e of season.episodes) { e.size = sizes[e.id] ?? null; season.size += e.size || 0; }
+    total += season.size;
+  }
+  res.json({ ...s, size: total });
 }));
 
 // DELETE /admin/media/:id?file=1 → apaga também o ficheiro de vídeo do disco

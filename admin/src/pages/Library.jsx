@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { Film, Tv, Search, Plus, Captions, Star, Eye, Clapperboard, LayoutGrid, Rows3, Trash2, Pencil, X, Network, HardDrive, Layers, RefreshCw, Wand2, ArrowRightLeft, VolumeX, ListFilter } from 'lucide-react';
-import { api, imageUrl, timeAgo } from '../api.js';
+import { api, imageUrl, timeAgo, formatBytes } from '../api.js';
 import { Segmented, Spinner, Empty, Poster, Modal, useToast, useConfirm } from '../components/ui.jsx';
 import { useConvertJobs, isMp4, ConvertState, cancelJob, confirmReconvert, CompatBadge, needsFix, fixCompat } from '../components/Convert.jsx';
 import MediaEditor from './MediaEditor.jsx';
@@ -244,6 +244,7 @@ export default function Library() {
                 <th>Ano</th>
                 <th>IMDb</th>
                 {tab === 'movies' ? <><th>Disco</th><th>Legenda</th></> : <><th>Temporadas</th><th>Episódios</th></>}
+                <th>Tamanho</th>
                 <th>Vistos</th>
                 <th>Adicionado</th>
                 <th className="w-actions-s" />
@@ -263,6 +264,7 @@ export default function Library() {
                       <td>{it.year || '—'}</td>
                       <td className="mono small">{it.imdbid || '—'}</td>
                       {isMovie ? <><td className="muted">—</td><td>{it.has_subtitle ? <Captions size={15} className="ok" /> : <span className="muted">—</span>}</td></> : <><td>{it.seasons}</td><td>{it.episodes}</td></>}
+                      <td className="muted">—</td>
                       <td>{it.hits}</td>
                       <td className="small muted">{timeAgo(it.added)}</td>
                       <td />
@@ -287,6 +289,7 @@ export default function Library() {
                     {isMovie
                       ? <><td>{it.disk}</td><td>{it.has_subtitle ? <Captions size={15} className="ok" /> : <span className="muted">—</span>}</td></>
                       : <><td>{it.seasons}</td><td>{it.episodes}</td></>}
+                    <td className="mono small nowrap" title={it.size ? `${it.size.toLocaleString('pt-PT')} bytes` : 'Ficheiro não encontrado'}>{it.size ? formatBytes(it.size) : <span className="muted">—</span>}</td>
                     <td>{it.hits}</td>
                     <td className="small muted">{timeAgo(isMovie ? it.creation_date : it.last_added)}</td>
                     <td>

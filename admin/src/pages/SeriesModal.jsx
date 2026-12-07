@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
-import { Save, Trash2, Pencil, Captions, Eye, RefreshCw, Wand2, X, VolumeX, Clapperboard } from 'lucide-react';
+import { Save, Trash2, Pencil, Captions, Eye, RefreshCw, Wand2, X, VolumeX, Clapperboard, HardDrive } from 'lucide-react';
 import { useConvertJobs, isMp4, ConvertState, cancelJob, confirmReconvert, CompatBadge, needsFix, fixCompat } from '../components/Convert.jsx';
-import { api, imageUrl, epCode, timeAgo } from '../api.js';
+import { api, imageUrl, epCode, timeAgo, formatBytes } from '../api.js';
 import { Modal, Field, Spinner, useToast, useConfirm, Poster } from '../components/ui.jsx';
 import ImdbPicker from '../components/ImdbPicker.jsx';
 import MediaEditor from './MediaEditor.jsx';
@@ -153,9 +153,13 @@ export default function SeriesModal({ name, onClose, onChanged }) {
               <Field label="Sinopse" span={4}><textarea className="input" rows={2} value={form.plot} onChange={set('plot')} /></Field>
             </div>
 
+            <div className="series-size small">
+              <HardDrive size={14} /> A série toda ocupa <b>{s.size ? formatBytes(s.size) : '—'}</b>
+              <span className="muted"> · {s.episodes} episódio(s){current?.size ? ` · temporada ${season}: ${formatBytes(current.size)}` : ''}</span>
+            </div>
             <div className="season-tabs">
               {s.seasons.map((x) => (
-                <button key={x.season} className={x.season === season ? 'active' : ''} onClick={() => setSeason(x.season)}>
+                <button key={x.season} className={x.season === season ? 'active' : ''} onClick={() => setSeason(x.season)} title={x.size ? formatBytes(x.size) : undefined}>
                   Temporada {x.season} <span className="seg-count">{x.episodes.length}</span>
                 </button>
               ))}
@@ -205,7 +209,7 @@ export default function SeriesModal({ name, onClose, onChanged }) {
                   <input type="checkbox" className="ep-cb" checked={sel.has(e.id)} onChange={() => toggleSel(e.id)} aria-label={`Selecionar ${epCode(e.season, e.episode)}`} />
                   <span className="mono ep-code">{epCode(e.season, e.episode)}</span>
                   <span className="grow small muted">
-                    {isMp4(e.ext) ? '.mp4' : <span className="tag tag-warn">.{e.ext}</span>} · {e.disk} · {timeAgo(e.creation_date)}
+                    {isMp4(e.ext) ? '.mp4' : <span className="tag tag-warn">.{e.ext}</span>} · <b className="ep-size">{e.size ? formatBytes(e.size) : 'sem ficheiro'}</b> · {e.disk} · {timeAgo(e.creation_date)}
                     {' '}<CompatBadge compat={e.compat} variant="tag" />
                     <ConvertState job={byMedia[e.id]} onCancel={() => cancelJob(byMedia[e.id].id, toast).then(refreshJobs)} />
                   </span>

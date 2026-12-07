@@ -1165,3 +1165,10 @@ input[type='checkbox'], input[type='radio'] { accent-color: var(--accent); width
 .mk-copy { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; color: var(--muted); }
 .mk-save { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; border-top: 1px solid var(--border); padding-top: 12px; }
 .icon-btn.mk-has { color: #a78bfa; }
+
+/* ---------- tamanhos ---------- */
+.file-size { display: flex; align-items: center; gap: 6px; font-size: 13px; margin: -2px 0 8px; }
+.series-size { display: flex; align-items: center; gap: 6px; margin: 4px 0 10px; }
+.ep-size { color: var(--text, #e5e5e5); font-weight: 600; }
+.nowrap { white-space: nowrap; }
+.job-kind { display: inline-flex; align-items: center; gap: 4px; flex: none; }
