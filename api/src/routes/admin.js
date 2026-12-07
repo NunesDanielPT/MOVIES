@@ -728,7 +728,17 @@ r.get('/admin/torrents/:hash', asyncHandler(async (req, res) => {
   const looksLikeSeries = videos.filter((f) => f.episode != null).length >= 1 && (videos.length > 1 || /S\d{1,2}E\d{1,3}|season|temporada|complete/i.test(t.name));
   const [metaRows] = await pool.query('SELECT * FROM torrent_meta WHERE hash = ?', [t.hash]).catch(() => [[]]);
   const meta = metaRows[0] || null;
-  res.json({ ...t, props, meta, parsed: parseReleaseName(t.name), suggestedType: meta?.type || (looksLikeSeries ? 'series' : 'movies') });
+  const parsed = parseReleaseName(t.name);
+  const suggestedType = meta?.type || (looksLikeSeries ? 'series' : 'movies');
+  // episódios desta série que já estão na biblioteca (para "Só os que me faltam")
+  let library = [];
+  if (suggestedType === 'series') {
+    const [have] = meta?.imdbid
+      ? await pool.query("SELECT season, episode FROM media WHERE type = 'series' AND imdbid = ?", [meta.imdbid]).catch(() => [[]])
+      : parsed.title ? await pool.query("SELECT season, episode FROM media WHERE type = 'series' AND name = ?", [parsed.title]).catch(() => [[]]) : [[]];
+    library = have.filter((x) => x.episode != null).map((x) => `${Number(x.season) || 0}x${Number(x.episode)}`);
+  }
+  res.json({ ...t, props, meta, parsed, suggestedType, library });
 }));
 
 // { url: "magnet:?..." | "https://...torrent", label?, dirId?, subPath? }
@@ -782,9 +792,18 @@ r.post('/admin/torrents/:hash/:action(start|stop|pause|unpause|forcestart|rechec
   res.json({ ok: true });
 }));
 
+// { files: [índices], priority: 0 (não descarregar) | 1 baixa | 2 normal | 3 alta } — ou { set: { índice: prioridade } }
 r.put('/admin/torrents/:hash/files/priority', asyncHandler(async (req, res) => {
-  const { files, priority } = req.body || {};
-  await ut().setFilePriority(req.params.hash, files, priority);
+  const { files, priority, set } = req.body || {};
+  const groups = {};
+  if (set && typeof set === 'object') for (const [i, p] of Object.entries(set)) (groups[Number(p)] ||= []).push(Number(i));
+  else if (Array.isArray(files)) groups[Number(priority)] = files.map(Number);
+  for (const [p, idx] of Object.entries(groups)) {
+    if (![0, 1, 2, 3].includes(Number(p))) throw new HttpError(400, 'Prioridade inválida');
+    if (idx.length) await ut().setFilePriority(req.params.hash, idx, Number(p));
+  }
+  const skipped = (groups[0] || []).length;
+  res.locals.audit = { summary: `${skipped} ficheiro(s) a não descarregar · ${Object.entries(groups).filter(([p]) => p !== '0').reduce((a, [, v]) => a + v.length, 0)} a descarregar` };
   res.json({ ok: true });
 }));
 

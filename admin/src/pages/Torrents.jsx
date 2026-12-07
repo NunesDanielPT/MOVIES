@@ -402,27 +402,72 @@ function TorrentRow({ t, selected, onSelect, expanded, onExpand, busy, onAct, on
   );
 }
 
+/**
+ * Ficheiros do torrent. Cada um pode ser descarregado ou não (prioridade 0 no uTorrent):
+ * ex.: temporada inteira só para ter o episódio que falta → "Só este" ou "Só os que me faltam".
+ */
 function FilesPanel({ hash }) {
+  const toast = useToast();
   const [d, setD] = useState(null);
   const [err, setErr] = useState('');
-  useEffect(() => {
-    api(`/admin/torrents/${hash}`).then(setD).catch((e) => setErr(e.message));
-  }, [hash]);
+  const [busy, setBusy] = useState(false);
+  const load = useCallback(() => api(`/admin/torrents/${hash}`).then(setD).catch((e) => setErr(e.message)), [hash]);
+  useEffect(() => { load(); }, [load]);
   if (err) return <div className="files-panel muted">{err}</div>;
   if (!d) return <div className="files-panel"><Spinner /></div>;
+
+  const have = new Set(d.library || []);
+  const inLib = (f) => f.episode != null && have.has(`${Number(f.season) || 0}x${Number(f.episode)}`);
+  const epKey = (f) => (f.episode != null ? `${Number(f.season) || 0}x${Number(f.episode)}` : null);
+  const wanted = d.files.filter((f) => f.priority !== 0);
+
+  // aplica { índice: prioridade } e recarrega
+  async function apply(map, msg) {
+    const set = Object.fromEntries(Object.entries(map).filter(([i, p]) => (d.files.find((f) => f.index === Number(i))?.priority === 0) !== (p === 0)));
+    if (!Object.keys(set).length) return toast('Já está assim', 'info');
+    setBusy(true);
+    try {
+      await api(`/admin/torrents/${hash}/files/priority`, { method: 'PUT', body: { set } });
+      toast(msg);
+      await load();
+    } catch (e) { toast(e.message, 'error'); } finally { setBusy(false); }
+  }
+  // só estes episódios (+ as legendas desses episódios); o resto fica por descarregar
+  const onlyEpisodes = (keys, msg) => apply(Object.fromEntries(d.files.map((f) => [f.index, (epKey(f) && keys.has(epKey(f))) ? 2 : 0])), msg);
+  const toggle = (f) => apply({ [f.index]: f.priority === 0 ? 2 : 0 }, f.priority === 0 ? `Vai descarregar ${f.name}` : `Não vai descarregar ${f.name}`);
+  const missingKeys = new Set(d.files.filter((f) => f.isVideo && f.episode != null && !inLib(f)).map(epKey));
+  const series = d.files.some((f) => f.isVideo && f.episode != null);
+
   return (
     <div className="files-panel">
       <div className="files-head">
         <span className="muted small mono" title="Pasta">{d.path}</span>
-        <span className="muted small">{d.files.length} ficheiro(s)</span>
+        <span className="muted small">{wanted.length} de {d.files.length} ficheiro(s) a descarregar · {formatBytes(wanted.reduce((a, f) => a + f.size, 0))}</span>
+      </div>
+      <div className="files-actions">
+        {busy && <Spinner size={14} />}
+        <button className="btn btn-sm btn-ghost" disabled={busy} onClick={() => apply(Object.fromEntries(d.files.map((f) => [f.index, 2])), 'Vai descarregar todos os ficheiros')}>Descarregar todos</button>
+        {series && d.library?.length > 0 && missingKeys.size > 0 && missingKeys.size < new Set(d.files.filter((f) => f.isVideo && f.episode != null).map(epKey)).size && (
+          <button className="btn btn-sm btn-primary" disabled={busy} onClick={() => onlyEpisodes(missingKeys, `Só os ${missingKeys.size} episódio(s) que faltam na biblioteca`)}>
+            Só os que me faltam ({missingKeys.size})
+          </button>
+        )}
+        <span className="small muted">Desmarca o que não queres: o uTorrent deixa de o descarregar (o que já veio fica).</span>
       </div>
       <ul className="files">
         {d.files.map((f) => {
           const Icon = f.isVideo ? FileVideo : f.isSubtitle ? FileText : File;
+          const on = f.priority !== 0;
           return (
-            <li key={f.index} className={f.priority === 0 ? 'skipped' : ''}>
+            <li key={f.index} className={on ? '' : 'skipped'}>
+              <input type="checkbox" className="file-cb" checked={on} disabled={busy} onChange={() => toggle(f)} title={on ? 'Não descarregar este ficheiro' : 'Descarregar este ficheiro'} />
               <Icon size={15} className={f.isVideo ? 'accent-text' : 'muted'} />
               <span className="file-name" title={f.name}>{f.name}</span>
+              {inLib(f) && <span className="tag tag-success" title="Este episódio já está na biblioteca">já tens</span>}
+              {!on && <span className="tag">não descarrega</span>}
+              {f.isVideo && f.episode != null && (
+                <button className="btn btn-xs btn-ghost" disabled={busy} onClick={() => onlyEpisodes(new Set([epKey(f)]), `Só S${String(f.season).padStart(2, '0')}E${String(f.episode).padStart(2, '0')}: o resto deixa de descarregar`)} title="Descarregar só este episódio (e a legenda dele)">Só este</button>
+              )}
               {f.episode != null && <span className="tag">S{String(f.season).padStart(2, '0')}E{String(f.episode).padStart(2, '0')}</span>}
               <span className="mono small muted">{formatBytes(f.size)}</span>
               <div className="file-progress"><Progress value={f.progress} state={f.progress >= 100 ? 'success' : 'info'} /></div>
