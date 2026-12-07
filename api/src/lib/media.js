@@ -3,7 +3,7 @@ import { newId } from './util.js';
 import { invalidateCatalog } from './cache.js';
 
 export const PUBLIC_FIELDS = ['id', 'name', 'ext', 'imdbid', 'image', 'type', 'disk', 'hits', 'imdbrating', 'creation_date', 'year', 'subtitle', 'season', 'episode'];
-export const LITE_FIELDS = ['id', 'name', 'ext', 'imdbid', 'type', 'disk', 'hits', 'imdbrating', 'creation_date', 'year', 'season', 'episode', 'plot', 'genre'];
+export const LITE_FIELDS = ['id', 'name', 'ext', 'imdbid', 'type', 'disk', 'hits', 'imdbrating', 'creation_date', 'year', 'season', 'episode', 'plot', 'genre', 'compat'];
 const EDITABLE = ['name', 'ext', 'imdbid', 'image', 'type', 'disk', 'hits', 'imdbrating', 'creation_date', 'year', 'subtitle', 'season', 'episode', 'plot', 'genre', 'file_path', 'torrent_hash'];
 
 /** devolve exatamente o formato pedido (ordem incluída) */
@@ -24,12 +24,14 @@ const SORTS = {
 /**
  * lite=true → sem image/subtitle (usa /api/media/:id/image), com has_image/has_subtitle
  */
-export async function listMedia({ q, type, disk, sort = 'recent', page = 1, limit = 48, lite = false, admin = false } = {}) {
+export async function listMedia({ q, type, disk, sort = 'recent', page = 1, limit = 48, lite = false, admin = false, compat = null } = {}) {
   const where = [];
   const args = [];
   if (q) { where.push('(name LIKE ? OR imdbid = ?)'); args.push(`%${q}%`, q); }
   if (type) { where.push('type = ?'); args.push(type); }
   if (disk) { where.push('disk = ?'); args.push(disk); }
+  // só os que não tocam bem no browser (lib/compat.js)
+  if (compat === 'bad') where.push("compat IS NOT NULL AND compat <> ''");
   const whereSql = where.length ? `WHERE ${where.join(' AND ')}` : '';
 
   const cols = lite
@@ -104,12 +106,14 @@ export async function listSeries({ q, sort = 'recent', limit = 200 } = {}) {
             MAX(plot) AS plot, MAX(genre) AS genre, COUNT(*) AS episodes, COUNT(DISTINCT season) AS seasons, SUM(hits) AS hits,
             MAX(creation_date) AS last_added,
             SUM(LOWER(COALESCE(NULLIF(ext, ''), 'mp4')) <> 'mp4') AS not_mp4,
+            SUM(compat IS NOT NULL AND compat <> '' AND compat NOT LIKE 'erro:%') AS compat_bad,
+            SUM(compat LIKE '%audio:%') AS compat_audio,
             SUBSTRING_INDEX(GROUP_CONCAT(CASE WHEN image IS NOT NULL THEN id END ORDER BY season, episode), ',', 1) AS cover_id,
             SUBSTRING_INDEX(GROUP_CONCAT(id ORDER BY season, episode), ',', 1) AS first_id
        FROM media ${where} GROUP BY name ORDER BY ${order} LIMIT ?`,
     [...args, Math.min(Number(limit) || 200, 1000)]
   );
-  return rows.map((r) => ({ ...r, slug: encodeURIComponent(r.name), hits: Number(r.hits), episodes: Number(r.episodes), seasons: Number(r.seasons), not_mp4: Number(r.not_mp4 || 0) }));
+  return rows.map((r) => ({ ...r, slug: encodeURIComponent(r.name), hits: Number(r.hits), episodes: Number(r.episodes), seasons: Number(r.seasons), not_mp4: Number(r.not_mp4 || 0), compat_bad: Number(r.compat_bad || 0), compat_audio: Number(r.compat_audio || 0) }));
 }
 
 /** episódios de uma série por nome ou imdbid, agrupados por temporada */

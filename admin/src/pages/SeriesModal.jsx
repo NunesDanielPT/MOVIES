@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
-import { Save, Trash2, Pencil, Captions, Eye, RefreshCw, Wand2, X } from 'lucide-react';
-import { useConvertJobs, isMp4, ConvertState, cancelJob, confirmReconvert } from '../components/Convert.jsx';
+import { Save, Trash2, Pencil, Captions, Eye, RefreshCw, Wand2, X, VolumeX } from 'lucide-react';
+import { useConvertJobs, isMp4, ConvertState, cancelJob, confirmReconvert, CompatBadge, needsFix, fixCompat } from '../components/Convert.jsx';
 import { api, imageUrl, epCode, timeAgo } from '../api.js';
 import { Modal, Field, Spinner, useToast, useConfirm, Poster } from '../components/ui.jsx';
 import ImdbPicker from '../components/ImdbPicker.jsx';
@@ -27,7 +27,8 @@ export default function SeriesModal({ name, onClose, onChanged }) {
   const lastDone = useRef(null);
   useEffect(() => {
     // terminou uma conversão → recarrega (o episódio passa a .mp4)
-    if (lastDone.current !== null && doneCount > lastDone.current) load().catch(() => {});
+    // (com um pequeno atraso: logo a seguir a API ainda está a analisar o ficheiro novo — som/vídeo)
+    if (lastDone.current !== null && doneCount > lastDone.current) setTimeout(() => load().catch(() => {}), 1500);
     lastDone.current = doneCount;
     /* eslint-disable-next-line */
   }, [doneCount]);
@@ -81,6 +82,13 @@ export default function SeriesModal({ name, onClose, onChanged }) {
   const allToConvert = (s?.seasons || []).flatMap((x) => x.episodes).filter((e) => !isMp4(e.ext) && !busyJob(e));
 
   const seasonMp4 = (current?.episodes || []).filter((e) => isMp4(e.ext) && !busyJob(e));
+  // MP4 com som/vídeo que o browser não toca (os não-MP4 já são tratados por "Converter")
+  const toFix = (list) => list.filter((e) => isMp4(e.ext) && needsFix(e.compat) && !busyJob(e));
+  const seasonFix = toFix(current?.episodes || []);
+  const allFix = toFix((s?.seasons || []).flatMap((x) => x.episodes));
+  async function fix(list) {
+    if (await fixCompat({ ids: list.map((e) => e.id) }, { confirm: list.length > 1 ? confirm : null, toast, count: list.length, what: 'episódio(s)' })) refreshJobs();
+  }
 
   // seleção (checkboxes): os escolhidos podem estar em várias temporadas
   const allEps = (s?.seasons || []).flatMap((x) => x.episodes);
@@ -98,6 +106,7 @@ export default function SeriesModal({ name, onClose, onChanged }) {
   }, [s]);
   const chosenConvert = chosen.filter((e) => !isMp4(e.ext) && !busyJob(e));
   const chosenReconvert = chosen.filter((e) => isMp4(e.ext) && !busyJob(e));
+  const chosenFix = toFix(chosen);
   async function convert(list, force = false) {
     if (force && !(await confirmReconvert(confirm, list.length))) return;
     try {
@@ -158,6 +167,15 @@ export default function SeriesModal({ name, onClose, onChanged }) {
                 </div>
               </div>
             )}
+            {allFix.length > 0 && (
+              <div className="convert-block convert-bar">
+                <span className="small"><VolumeX size={14} /> <b>{allFix.length}</b> episódio(s) tocam <b>sem som</b> ou com vídeo que o browser não mostra (ex.: áudio AC3/DTS). A correção converte só o que falha, pela fila, um de cada vez.</span>
+                <div className="row-actions">
+                  {seasonFix.length > 0 && <button className="btn btn-sm btn-primary" onClick={() => fix(seasonFix)}><Wand2 size={14} />Corrigir temporada {season} ({seasonFix.length})</button>}
+                  {allFix.length > seasonFix.length && <button className="btn btn-sm btn-ghost" onClick={() => fix(allFix)}><Wand2 size={14} />Corrigir todos ({allFix.length})</button>}
+                </div>
+              </div>
+            )}
             {seasonMp4.length > 1 && (
               <div className="reconvert reconvert-season">
                 <button className="btn btn-sm btn-ghost" onClick={() => convert(seasonMp4, true)} title="Volta a codificar com as definições atuais do ffmpeg"><RefreshCw size={14} />Reconverter temporada {season} ({seasonMp4.length})</button>
@@ -173,6 +191,7 @@ export default function SeriesModal({ name, onClose, onChanged }) {
               {chosen.length > 0 && (<>
                 <span className="small"><b>{chosen.length}</b> escolhido(s)</span>
                 <button className="btn btn-sm btn-primary" disabled={!chosenConvert.length} onClick={() => convert(chosenConvert).then(() => setSel(new Set()))} title={chosenConvert.length ? 'Os que não estão em MP4 entram na fila' : 'Nenhum dos escolhidos precisa de conversão'}><Wand2 size={14} />Converter ({chosenConvert.length})</button>
+                {chosenFix.length > 0 && <button className="btn btn-sm btn-primary" onClick={() => fix(chosenFix).then(() => setSel(new Set()))}><VolumeX size={14} />Corrigir ({chosenFix.length})</button>}
                 {chosenReconvert.length > 0 && <button className="btn btn-sm btn-ghost" onClick={() => convert(chosenReconvert, true).then(() => setSel(new Set()))}><RefreshCw size={14} />Reconverter ({chosenReconvert.length})</button>}
                 <button className="btn btn-sm btn-danger-ghost" onClick={() => setBulkDel(true)}><Trash2 size={14} />Apagar ({chosen.length})</button>
                 <button className="icon-btn" title="Limpar seleção" onClick={() => setSel(new Set())}><X size={14} /></button>
@@ -185,8 +204,10 @@ export default function SeriesModal({ name, onClose, onChanged }) {
                   <span className="mono ep-code">{epCode(e.season, e.episode)}</span>
                   <span className="grow small muted">
                     {isMp4(e.ext) ? '.mp4' : <span className="tag tag-warn">.{e.ext}</span>} · {e.disk} · {timeAgo(e.creation_date)}
+                    {' '}<CompatBadge compat={e.compat} variant="tag" />
                     <ConvertState job={byMedia[e.id]} onCancel={() => cancelJob(byMedia[e.id].id, toast).then(refreshJobs)} />
                   </span>
+                  {!busyJob(e) && isMp4(e.ext) && needsFix(e.compat) && <button className="icon-btn" onClick={() => fix([e])} title="Corrigir o som/vídeo para o browser (só o que falha)"><VolumeX size={15} /></button>}
                   {!busyJob(e) && (isMp4(e.ext)
                     ? <button className="icon-btn" onClick={() => convert([e], true)} title="Reconverter com as definições atuais do ffmpeg"><RefreshCw size={15} /></button>
                     : <button className="icon-btn" onClick={() => convert([e])} title="Converter para MP4"><Wand2 size={15} /></button>)}

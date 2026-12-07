@@ -54,6 +54,8 @@ const DEFS = {
   // quantas cópias/movimentos para a biblioteca correm ao mesmo tempo (as outras esperam na fila)
   copy_concurrency: { def: env.COPY_CONCURRENCY || '1', type: 'string' },
   ffmpeg_concurrency: { def: env.FFMPEG_CONCURRENCY || '1', type: 'string' },
+  // o ffmpeg corre com prioridade baixa (nice) para o servidor não ficar lento durante as conversões
+  ffmpeg_low_priority: { def: env.FFMPEG_LOW_PRIORITY ?? 'true', type: 'bool' },
   ffmpeg_local_work: { def: env.FFMPEG_LOCAL_WORK ?? 'true', type: 'bool' },
   // introdução antes dos filmes
   intro_enabled: { def: env.INTRO_ENABLED ?? 'true', type: 'bool' },
@@ -158,6 +160,7 @@ function rebuild() {
       extractSubs: cast('ffmpeg_extract_subs', raw.ffmpeg_extract_subs), hwFallback: cast('ffmpeg_hw_fallback', raw.ffmpeg_hw_fallback),
       localWork: cast('ffmpeg_local_work', raw.ffmpeg_local_work),
       concurrency: Math.min(8, Math.max(1, Number(raw.ffmpeg_concurrency) || 1)),
+      lowPriority: cast('ffmpeg_low_priority', raw.ffmpeg_low_priority),
       crf: cast('ffmpeg_crf', raw.ffmpeg_crf) || 21,
     },
     intro: { enabled: cast('intro_enabled', raw.intro_enabled), sound: cast('intro_sound', raw.intro_sound), frequency: raw.intro_frequency || 'always' },

@@ -17,6 +17,7 @@ import adminRoutes from './routes/admin.js';
 import securityRoutes from './routes/security.js';
 import { startSecurity } from './lib/security.js';
 import { startTraffic } from './lib/traffic.js';
+import { startCompatScanner } from './lib/compat.js';
 
 const app = express();
 app.disable('x-powered-by');
@@ -87,6 +88,7 @@ for (let attempt = 1; ; attempt++) {
     await ensureAdmin();
     startSecurity();
     startTraffic();
+    startCompatScanner(); // vê, devagar, que ficheiros não tocam no browser (ex.: áudio AC3 → sem som)
     boot.ready = true;
     setLogsReady(true);
     boot.error = null;

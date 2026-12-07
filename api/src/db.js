@@ -300,6 +300,8 @@ const COLUMNS = [
   ['media', 'genre', 'VARCHAR(255) NULL'],
   ['media', 'file_path', 'VARCHAR(1024) NULL'],
   ['media', 'torrent_hash', 'CHAR(40) NULL'],
+  // compatibilidade com o browser (lib/compat.js): NULL = por analisar, '' = ok, 'audio:ac3,…' = problemas
+  ['media', 'compat', 'VARCHAR(120) NULL'],
 ];
 
 const q = (name) => `\`${String(name).replace(/`/g, '')}\``;

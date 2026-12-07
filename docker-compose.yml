@@ -131,8 +131,8 @@ services:
       YTS_API_URL: ${YTS_API_URL:-https://movies-api.accel.li/api/v2/list_movies.json}
 
       # Discos e pastas (dentro do contentor)
-      DISKS: '{"library":"/media/library"}'
-      DEFAULT_DISK: library
+      DISKS: '{"venus":"/media/venus","library":"/media/library"}'
+      DEFAULT_DISK: venus
       # o uTorrent vê os downloads em /data; a API vê-os em /media/downloads
       TORRENT_DIR: /media/downloads
       TORRENT_DIR_CLIENT: /data
@@ -151,6 +151,15 @@ services:
     volumes:
       # uma só montagem com a biblioteca E os downloads → os hardlinks funcionam
       - ${DATA_PATH:-/srv/moviesflix}/media:/media
+      # disco externo "venus" (USB), montado no servidor em /mnt/venus (VENUS_PATH para mudar).
+      # rslave: se o disco for montado depois de o contentor arrancar (ex.: USB lento no arranque),
+      # a API passa a vê-lo sem ser preciso reiniciar o stack.
+      - type: bind
+        source: ${VENUS_PATH:-/mnt/venus}
+        target: /media/venus
+        bind:
+          propagation: rslave
+          create_host_path: true
       # configuração do Jackett, só de leitura (para ler a chave da API)
       - ${DATA_PATH:-/srv/moviesflix}/jackett:/jackett-config:ro
     dns:

@@ -1126,3 +1126,9 @@ input[type='checkbox'], input[type='radio'] { accent-color: var(--accent); width
 .ep-check { display: inline-flex; align-items: center; gap: 7px; cursor: pointer; }
 .ep-check input, .ep-cb { width: 16px; height: 16px; accent-color: var(--accent); cursor: pointer; flex: none; }
 .ep-item.selected { background: rgba(229, 9, 20, 0.07); }
+
+/* compatibilidade com o browser (sem som / vídeo que não toca) */
+.alert-info { background: var(--info-soft); color: var(--info); border: 1px solid rgba(78, 161, 255, 0.25); }
+.compat-alert { flex-wrap: wrap; }
+.compat-alert .grow { flex: 1; min-width: 220px; }
+

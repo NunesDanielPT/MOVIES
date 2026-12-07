@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { Film, Tv, Search, Plus, Captions, Star, Eye, Clapperboard, LayoutGrid, Rows3, Trash2, Pencil, X, Network, HardDrive, Layers, RefreshCw, Wand2, ArrowRightLeft } from 'lucide-react';
+import { Film, Tv, Search, Plus, Captions, Star, Eye, Clapperboard, LayoutGrid, Rows3, Trash2, Pencil, X, Network, HardDrive, Layers, RefreshCw, Wand2, ArrowRightLeft, VolumeX, ListFilter } from 'lucide-react';
 import { api, imageUrl, timeAgo } from '../api.js';
 import { Segmented, Spinner, Empty, Poster, Modal, useToast, useConfirm } from '../components/ui.jsx';
-import { useConvertJobs, isMp4, ConvertState, cancelJob, confirmReconvert } from '../components/Convert.jsx';
+import { useConvertJobs, isMp4, ConvertState, cancelJob, confirmReconvert, CompatBadge, needsFix, fixCompat } from '../components/Convert.jsx';
 import MediaEditor from './MediaEditor.jsx';
 import SeriesModal from './SeriesModal.jsx';
 import BulkDeleteModal from '../components/BulkDeleteModal.jsx';
@@ -24,6 +24,10 @@ export default function Library() {
   const [source, setSource] = useState(() => { try { return localStorage.getItem('movies.admin.libsource') || 'local'; } catch { return 'local'; } });
   const [remoteInfo, setRemoteInfo] = useState(null);
   const [bulkImdb, setBulkImdb] = useState(false);
+  // compatibilidade com o browser (sem som, vídeo que não toca…) — ver api/src/lib/compat.js
+  const [compat, setCompat] = useState(null);
+  const [onlyBad, setOnlyBad] = useState(false);
+  const loadCompat = useCallback(() => api('/admin/compat').then(setCompat).catch(() => {}), []);
   const toast = useToast();
   const { byMedia, refresh: refreshJobs, jobs } = useConvertJobs();
   // quando uma conversão termina, a lista volta a carregar (a extensão passa a .mp4)
@@ -47,9 +51,11 @@ export default function Library() {
         const lq = new URLSearchParams(qs);
         lq.set('type', 'movies');
         lq.set('limit', '500');
+        if (onlyBad) lq.set('compat', 'bad');
         return (await api(`/admin/media?${lq}`)).items;
       }
-      return api(`/admin/series?${qs}`);
+      const list = await api(`/admin/series?${qs}`);
+      return onlyBad ? list.filter((s) => s.compat_bad > 0) : list;
     };
     const getNetwork = () => api(`/admin/mesh/library?${new URLSearchParams({ ...Object.fromEntries(qs), type: tab })}`).catch(() => []);
     if (source === 'network') return setItems(await getNetwork());
@@ -58,7 +64,7 @@ export default function Library() {
       return setItems([...l, ...n]);
     }
     setItems(await getLocal());
-  }, [tab, q, sort, source]);
+  }, [tab, q, sort, source, onlyBad]);
 
   useEffect(() => {
     const id = setTimeout(load, q ? 250 : 0);
@@ -67,15 +73,31 @@ export default function Library() {
 
   const lastDone = useRef(null);
   useEffect(() => {
-    if (lastDone.current !== null && doneCount > lastDone.current) load();
+    if (lastDone.current !== null && doneCount > lastDone.current) setTimeout(() => { load(); loadCompat(); }, 1500);
     lastDone.current = doneCount;
     /* eslint-disable-next-line */
   }, [doneCount]);
+  useEffect(() => { loadCompat(); }, [loadCompat]);
+  useEffect(() => { // enquanto a análise corre, atualiza as contagens de 10 em 10 s
+    if (!compat?.pending) return undefined;
+    const t = setInterval(() => document.visibilityState === 'visible' && loadCompat(), 10000);
+    return () => clearInterval(t);
+  }, [compat?.pending, loadCompat]);
 
   const confirm = useConfirm();
   const selFree = tab === 'movies' ? localItems.filter((it) => selected.has(keyOf(it)) && !['queued', 'running'].includes(byMedia[it.id]?.state)) : [];
   const selectedToConvert = selFree.filter((it) => !isMp4(it.ext));
   const selectedMp4 = selFree.filter((it) => isMp4(it.ext));
+  const selectedFix = selFree.filter((it) => needsFix(it.compat));
+  const selectedSeriesFix = tab === 'series' ? localItems.filter((it) => selected.has(keyOf(it)) && it.compat_bad > 0) : [];
+  async function fixSelected() {
+    const body = tab === 'movies' ? { ids: selectedFix.map((it) => it.id) } : { series: selectedSeriesFix.map((it) => it.name) };
+    const count = tab === 'movies' ? selectedFix.length : selectedSeriesFix.reduce((n, s) => n + s.compat_bad, 0);
+    if (await fixCompat(body, { confirm, toast, count, what: tab === 'movies' ? 'filme(s)' : 'episódio(s)' })) refreshJobs();
+  }
+  async function fixAll() {
+    if (await fixCompat({ all: true }, { confirm, toast, count: compat?.fixable, what: 'ficheiro(s) da biblioteca' })) refreshJobs();
+  }
   // mover filmes selecionados para outro disco
   const [disks, setDisks] = useState({});
   useEffect(() => { api('/admin/settings').then((x) => setDisks(x.disks || {})).catch(() => {}); }, []);
@@ -122,6 +144,29 @@ export default function Library() {
         </div>
       </div>
 
+      {compat && (compat.fixable > 0 || compat.pending > 0) && (
+        <div className={`alert ${compat.fixable > 0 ? 'alert-warn' : 'alert-info'} compat-alert`}>
+          {compat.fixable > 0 ? <VolumeX size={18} /> : <Spinner size={14} />}
+          <div className="grow small">
+            {compat.fixable > 0 && (<>
+              <b>{compat.fixable} ficheiro(s) não tocam bem no browser</b>
+              {' — '}
+              {[
+                compat.audio > 0 && `${compat.audio} sem som (áudio AC3/DTS)`,
+                compat.video > 0 && `${compat.video} com vídeo incompatível`,
+                compat.container > 0 && `${compat.container} não são MP4`,
+              ].filter(Boolean).join(' · ')}
+              .{' '}
+            </>)}
+            {compat.pending > 0 && <span className="muted">A analisar a biblioteca… faltam {compat.pending}.</span>}
+          </div>
+          {compat.fixable > 0 && (<>
+            <button className={`btn btn-sm ${onlyBad ? 'btn-primary' : 'btn-ghost'}`} onClick={() => { setOnlyBad((v) => !v); setSelected(new Set()); }}><ListFilter size={14} />{onlyBad ? 'Mostrar tudo' : 'Ver só estes'}</button>
+            <button className="btn btn-sm btn-primary" onClick={fixAll}><Wand2 size={14} />Corrigir todos ({compat.fixable})</button>
+          </>)}
+        </div>
+      )}
+
       <div className="toolbar">
         <Segmented
           value={tab}
@@ -163,6 +208,7 @@ export default function Library() {
               </select>
             </label>
           )}
+          {(tab === 'movies' ? selectedFix.length : selectedSeriesFix.length) > 0 && <button className="btn btn-sm btn-primary" onClick={fixSelected} title="Converte só o que o browser não toca (ex.: o som), pela fila"><VolumeX size={14} />Corrigir ({tab === 'movies' ? selectedFix.length : selectedSeriesFix.reduce((n, s) => n + s.compat_bad, 0)})</button>}
           {selectedToConvert.length > 0 && <button className="btn btn-sm btn-ghost" onClick={() => convertSelected(false)}><Wand2 size={14} />Converter para MP4 ({selectedToConvert.length})</button>}
           {selectedMp4.length > 0 && <button className="btn btn-sm btn-ghost" onClick={() => convertSelected(true)} title="Volta a codificar com as definições atuais do ffmpeg"><RefreshCw size={14} />Reconverter ({selectedMp4.length})</button>}
           <button className="btn btn-sm btn-danger-ghost" onClick={askDelete}><Trash2 size={14} />Apagar selecionados</button>
@@ -221,6 +267,8 @@ export default function Library() {
                       <b>{it.name}</b>{it.imdbrating && <span className="imdb-r small"> <Star size={11} fill="currentColor" />{it.imdbrating.split('/')[0]}</span>}
                       {isMovie && !isMp4(it.ext) && <span className="tag tag-warn ext-tag" title="Não é MP4 — abre para converter">.{it.ext}</span>}
                       {!isMovie && it.not_mp4 > 0 && <span className="tag tag-warn ext-tag" title="Episódios que não são MP4">{it.not_mp4} por converter</span>}
+                      {isMovie && <CompatBadge compat={it.compat} variant="tag" />}
+                      {!isMovie && it.compat_audio > 0 && <span className="tag tag-warn ext-tag" title="Episódios com áudio que o browser não toca (AC3/DTS) — abre a série para corrigir"><VolumeX size={12} />{it.compat_audio} sem som</span>}
                       {isMovie && <ConvertState job={byMedia[it.id]} onCancel={() => cancelJob(byMedia[it.id].id, toast).then(refreshJobs)} />}
                     </td>
                     {source !== 'local' && <td><span className="tag"><HardDrive size={11} />Local</span></td>}
@@ -251,6 +299,7 @@ export default function Library() {
                 <Poster src={m.has_image ? imageUrl(m.id, bust) : null} alt={m.name} />
                 <div className="poster-badges">
                   {!isMp4(m.ext) && <span className="badge badge-warn" title="Não é MP4 — abre para converter">{String(m.ext).toUpperCase()}</span>}
+                  <CompatBadge compat={m.compat} />
                   {['queued', 'running'].includes(byMedia[m.id]?.state) && <span className="badge badge-info" title="Conversão">{byMedia[m.id].state === 'queued' ? 'na fila' : `${Math.round(byMedia[m.id].progress || 0)}%`}</span>}
                   {m.has_subtitle && <span className="badge" title="Tem legenda"><Captions size={12} /></span>}
                   {m.hits > 0 && <span className="badge" title="Visualizações"><Eye size={12} />{m.hits}</span>}
@@ -270,6 +319,7 @@ export default function Library() {
                 <Poster src={s.cover_id ? imageUrl(s.cover_id, bust) : null} alt={s.name} />
                 <div className="poster-badges">
                   {s.not_mp4 > 0 && <span className="badge badge-warn" title="Episódios que não são MP4">{s.not_mp4} por converter</span>}
+                  {s.compat_audio > 0 && <span className="badge badge-warn" title="Episódios com áudio que o browser não toca (AC3/DTS) — abre a série para corrigir"><VolumeX size={12} />{s.compat_audio} sem som</span>}
                   <span className="badge">{s.seasons} T</span>
                   <span className="badge">{s.episodes} ep</span>
                 </div>
@@ -303,7 +353,7 @@ export default function Library() {
         <SeriesModal
           name={series}
           onClose={() => setSeries(null)}
-          onChanged={(newName) => { if (newName === null) setSeries(null); else if (newName) setSeries(newName); refresh(); }}
+          onChanged={(newName) => { if (newName === null) setSeries(null); else if (newName) setSeries(newName); refresh(); loadCompat(); }}
         />
       )}
     </div>
