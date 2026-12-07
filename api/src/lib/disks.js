@@ -5,6 +5,7 @@
  */
 import fs from 'node:fs';
 import fsp from 'node:fs/promises';
+import path from 'node:path';
 import { S } from '../settings.js';
 
 const SECTOR = 512;
@@ -39,10 +40,73 @@ function readDiskstats() {
   }
 }
 
+/* ---- leitura/escrita medida pela própria app ----
+ * Discos de rede (SSHFS, NFS, SMB…) não têm linha em /proc/diskstats (dispositivo "0:xx").
+ * Para esses, conta-se o que a MOVIESFLIX lê e escreve lá (vídeos a tocar, cópias, conversões). */
+const appIo = new Map(); // pasta raiz → { read, write, last, history }
+
+function rootOf(file) {
+  if (!file) return null;
+  const f = path.resolve(String(file));
+  let best = null;
+  for (const r of [...Object.values(S.disks || {}), S.torrentDir].filter(Boolean)) {
+    const root = path.resolve(r);
+    if ((f === root || f.startsWith(root + path.sep)) && (!best || root.length > best.length)) best = root;
+  }
+  return best;
+}
+
+export function countIo(file, kind, bytes) {
+  const root = rootOf(file);
+  if (!root || !bytes) return;
+  let e = appIo.get(root);
+  if (!e) { e = { read: 0, write: 0, last: null, history: [] }; appIo.set(root, e); }
+  e[kind] += bytes;
+}
+
+/** conta os bytes que passam por um stream de leitura/escrita */
+export function countStream(stream, file, kind) {
+  stream.on('data', (c) => countIo(file, kind, c.length));
+  return stream;
+}
+
+function sampleApp(now) {
+  for (const e of appIo.values()) {
+    if (e.last) {
+      const dt = (now - e.last.t) / 1000;
+      if (dt > 0) {
+        e.history.push({ t: now, read: (e.read - e.last.read) / dt, write: (e.write - e.last.write) / dt });
+        if (e.history.length > HISTORY) e.history.shift();
+      }
+    }
+    e.last = { t: now, read: e.read, write: e.write };
+  }
+}
+
+/* tipo de sistema de ficheiros de cada pasta (sshfs, nfs, ext4…) — lido do mountinfo de vez em quando */
+let mounts = { at: 0, list: [] };
+async function fsTypeOf(root) {
+  if (Date.now() - mounts.at > 60000) {
+    try {
+      const raw = await fsp.readFile('/proc/self/mountinfo', 'utf8');
+      mounts = { at: Date.now(), list: raw.split('\n').map((line) => {
+        const [left, right] = line.split(' - ');
+        if (!left || !right) return null;
+        return { mp: left.split(' ')[4].replace(/\\040/g, ' '), fstype: right.split(' ')[0], source: right.split(' ')[1] };
+      }).filter(Boolean) };
+    } catch { mounts = { at: Date.now(), list: [] }; }
+  }
+  const f = path.resolve(root);
+  let best = null;
+  for (const m of mounts.list) if ((f === m.mp || f.startsWith(m.mp.endsWith('/') ? m.mp : m.mp + '/')) && (!best || m.mp.length >= best.mp.length)) best = m;
+  return best;
+}
+
 function sample() {
+  const now = Date.now();
+  sampleApp(now);
   const stats = readDiskstats();
   if (!stats) return;
-  const now = Date.now();
   for (const [key, s] of Object.entries(stats)) {
     let entry = samples.get(key);
     if (!entry) { entry = { last: null, history: [] }; samples.set(key, entry); }
@@ -111,16 +175,34 @@ export async function inspectPath(name, root) {
     d.free = sf.bavail * sf.bsize;
     d.used = d.total - sf.bfree * sf.bsize;
     d.device = devOf(st);
+    const mnt = await fsTypeOf(root);
+    d.fstype = mnt?.fstype || null;
+    d.source = mnt?.source || null;
     const entry = samples.get(d.device);
     const stats = entry?.last;
-    d.deviceName = stats?.name || null;
-    d.history = entry?.history || [];
-    const lastH = d.history.at(-1);
-    d.readSpeed = lastH?.read ?? null;
-    d.writeSpeed = lastH?.write ?? null;
-    d.busy = lastH?.busy ?? null;
-    d.totalRead = stats ? stats.readSectors * SECTOR : null;
-    d.totalWritten = stats ? stats.writeSectors * SECTOR : null;
+    if (stats) {
+      d.ioSource = 'disk';
+      d.deviceName = stats.name || null;
+      d.history = entry.history || [];
+      const lastH = d.history.at(-1);
+      d.readSpeed = lastH?.read ?? null;
+      d.writeSpeed = lastH?.write ?? null;
+      d.busy = lastH?.busy ?? null;
+      d.totalRead = stats.readSectors * SECTOR;
+      d.totalWritten = stats.writeSectors * SECTOR;
+    } else {
+      // disco de rede/FUSE: o que a app leu e escreveu lá
+      const a = appIo.get(path.resolve(root));
+      d.ioSource = 'app';
+      d.deviceName = d.fstype || null;
+      d.history = a?.history || [];
+      const lastH = d.history.at(-1);
+      d.readSpeed = lastH?.read ?? 0;
+      d.writeSpeed = lastH?.write ?? 0;
+      d.busy = null;
+      d.totalRead = a?.read ?? 0;
+      d.totalWritten = a?.write ?? 0;
+    }
     d.writable = await fsp.access(root, 2).then(() => true, () => false);
   } catch (e) {
     d.error = e.code === 'ENOENT' ? 'A pasta não existe dentro do contentor (falta o volume?)' : e.message;

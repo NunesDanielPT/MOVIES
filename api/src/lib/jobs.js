@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import path from 'node:path';
 import crypto from 'node:crypto';
+import { countIo } from './disks.js';
 
 const jobs = new Map();
 // o que é preciso para parar cada tarefa (fora do objeto job, que é enviado em JSON)
@@ -40,7 +41,7 @@ export async function resilientCopy(src, dest, { onProgress, setStop, tries = 6 
         const rs = fs.createReadStream(src, { start: done, highWaterMark: 4 << 20 });
         const ws = fs.createWriteStream(dest, { flags: done ? 'r+' : 'w', start: done });
         setStop?.(() => { rs.destroy(); ws.destroy(); reject(new Cancelled()); });
-        rs.on('data', (c) => { done += c.length; onProgress?.(done, size); });
+        rs.on('data', (c) => { done += c.length; onProgress?.(done, size); countIo(src, 'read', c.length); countIo(dest, 'write', c.length); });
         rs.on('error', reject);
         ws.on('error', reject);
         ws.on('finish', resolve);
@@ -61,10 +62,29 @@ export async function resilientCopy(src, dest, { onProgress, setStop, tries = 6 
 }
 
 export function listJobs() {
-  return [...jobs.values()]
-    .map((j) => ({ ...j, cancellable: j.state === 'queued' || (j.state === 'running' && stoppers.has(j.id)) }))
-    .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
-    .slice(0, 50);
+  // as que estão a correr e em fila aparecem sempre (antes, com mais de 50 em fila, a que corria — a mais antiga — ficava de fora)
+  const all = [...jobs.values()].map((j) => ({ ...j, cancellable: j.state === 'queued' || (j.state === 'running' && stoppers.has(j.id)) }));
+  const running = all.filter((j) => j.state === 'running').sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+  const queued = all.filter((j) => j.state === 'queued').sort((a, b) => a.createdAt.localeCompare(b.createdAt)).slice(0, 1000);
+  const finished = all.filter((j) => j.state !== 'running' && j.state !== 'queued')
+    .sort((a, b) => (b.updatedAt || b.createdAt).localeCompare(a.updatedAt || a.createdAt)).slice(0, 50);
+  return [...running, ...queued, ...finished];
+}
+
+/** progresso de uma cópia: % + velocidade (média dos últimos segundos) + bytes */
+function copyProgress(job) {
+  let mark = { t: Date.now(), d: 0 };
+  return (d, total) => {
+    job.progress = total ? Math.round((d / total) * 1000) / 10 : 100;
+    job.bytes = d; job.total = total;
+    const now = Date.now();
+    if (now - mark.t >= 2000) {
+      const rate = ((d - mark.d) * 1000) / (now - mark.t);
+      job.rate = job.rate ? Math.round(job.rate * 0.5 + rate * 0.5) : Math.round(rate);
+      mark = { t: now, d };
+      job.updatedAt = new Date().toISOString();
+    }
+  };
 }
 
 /** conversão ativa ou em fila para este título (para não converter duas vezes) */
@@ -166,7 +186,7 @@ export function startFileJob({ src, dest, mode = 'hardlink', label, mediaId = nu
     try { await fsp.access(dest); throw new Error('O ficheiro de destino já existe'); } catch (e) { if (e.code !== 'ENOENT') throw e; }
     const part = `${dest}.part`;
     await resilientCopy(src, part, {
-      onProgress: (d, total) => { job.progress = total ? Math.round((d / total) * 1000) / 10 : 100; },
+      onProgress: copyProgress(job),
       setStop: (fn) => stoppers.set(job.id, fn),
     });
     stoppers.delete(job.id);

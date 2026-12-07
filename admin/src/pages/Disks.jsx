@@ -232,7 +232,7 @@ function DiskCard({ d, isDefault }) {
           <h3>{d.name} {isDefault && <span className="tag tag-accent"><Star size={10} fill="currentColor" />por defeito</span>}</h3>
           <div className="mono small muted">{d.root}</div>
         </div>
-        <div className="disk-device mono small" title="Dispositivo">{d.deviceName || d.device}</div>
+        <div className="disk-device mono small" title={d.source ? `${d.fstype} · ${d.source}` : 'Dispositivo'}>{d.ioSource === 'app' ? (d.fstype || 'rede') : (d.deviceName || d.device)}</div>
       </div>
 
       <div className="disk-space">
@@ -257,11 +257,16 @@ function DiskCard({ d, isDefault }) {
         <div className="io-box">
           <div className="io-label"><Activity size={13} />Ocupação</div>
           <div className="io-value mono">{d.busy != null ? `${d.busy.toFixed(0)}%` : 'n/d'}</div>
-          <div className="io-total small muted">tempo do disco ocupado</div>
+          <div className="io-total small muted">{d.ioSource === 'app' ? 'não disponível em discos de rede' : 'tempo do disco ocupado'}</div>
         </div>
       </div>
 
-      <Sparkline history={d.history} />
+      {d.ioSource === 'app' && (
+        <div className="small muted disk-app-io">
+          Disco de rede{d.fstype ? ` (${d.fstype})` : ''}: o sistema não dá a leitura/escrita deste disco, por isso aqui aparece o que a MOVIESFLIX lê e escreve nele (vídeos a tocar, cópias e conversões).
+        </div>
+      )}
+      <Sparkline history={d.history} app={d.ioSource === 'app'} />
 
       <div className="disk-foot small muted">
         <span><Film size={13} /> {d.library.movies} filmes</span>
@@ -273,9 +278,9 @@ function DiskCard({ d, isDefault }) {
 }
 
 /** gráfico de leitura (azul) e escrita (vermelho) dos últimos 2 minutos */
-function Sparkline({ history }) {
+function Sparkline({ history, app }) {
   const W = 600, H = 70;
-  if (!history?.length) return <div className="spark-empty small muted">Sem estatísticas de leitura/escrita para este dispositivo (ex.: NFS/SMB/ZFS).</div>;
+  if (!history?.length) return <div className="spark-empty small muted">{app ? 'Ainda sem atividade da MOVIESFLIX neste disco.' : 'Sem estatísticas de leitura/escrita para este dispositivo.'}</div>;
   const max = Math.max(1024 * 1024, ...history.map((h) => Math.max(h.read, h.write)));
   const pts = (key) => history.map((h, i) => `${(i / Math.max(1, history.length - 1)) * W},${H - (h[key] / max) * (H - 4) - 2}`).join(' ');
   const area = (key) => `0,${H} ${pts(key)} ${W},${H}`;

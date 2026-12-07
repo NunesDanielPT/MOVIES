@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { ListChecks, CheckCircle2, AlertTriangle, Clock, Square, Ban, Copy, Wand2, Captions } from 'lucide-react';
-import { api, timeAgo } from '../api.js';
+import { api, timeAgo, formatBytes } from '../api.js';
 import { Field, Spinner, useToast, Progress, Segmented } from '../components/ui.jsx';
 
 const KIND = { file: { label: 'Cópia', icon: Copy }, subs: { label: 'Legenda', icon: Captions }, convert: { label: 'Conversão', icon: Wand2 } };
@@ -49,6 +49,12 @@ export default function Tasks() {
     return c;
   }, [jobs]);
 
+  // posição na fila de cópias (pela ordem de chegada)
+  const pos = useMemo(() => {
+    const o = {};
+    (jobs || []).filter((j) => j.kind === 'file' && j.state === 'queued').sort((a, b) => a.createdAt.localeCompare(b.createdAt)).forEach((j, i) => { o[j.id] = i + 1; });
+    return o;
+  }, [jobs]);
   const list = (jobs || []).filter((j) => filter === 'all'
     || (filter === 'active' && (j.state === 'running' || j.state === 'queued'))
     || (filter === 'done' && j.state === 'done')
@@ -109,7 +115,12 @@ export default function Tasks() {
                   {j.state === 'running' && j.kind === 'subs' && <span className="small muted">a ler o ficheiro…</span>}
                   {j.state === 'running' && j.kind !== 'subs' && <span className="small mono">{(j.progress || 0).toFixed(j.kind === 'file' ? 0 : 1)}%</span>}
                   {j.state === 'running' && j.speed ? <span className="small mono muted">{j.speed}x</span> : null}
-                  {j.state === 'queued' && <span className="small muted">{j.kind === 'file' ? 'na fila de cópia' : j.kind === 'subs' ? 'na fila de legendas' : 'na fila de conversão'}</span>}
+                  {j.state === 'running' && j.kind === 'file' && j.total ? (
+                    <span className="small mono muted nowrap" title={`${formatBytes(j.bytes || 0)} de ${formatBytes(j.total)}`}>
+                      {formatBytes(j.bytes || 0)} / {formatBytes(j.total)}{j.rate ? ` · ${formatBytes(j.rate)}/s · faltam ${eta((j.total - (j.bytes || 0)) / j.rate)}` : ''}
+                    </span>
+                  ) : null}
+                  {j.state === 'queued' && <span className="small muted">{j.kind === 'file' ? `na fila de cópia${pos[j.id] ? ` · ${pos[j.id]}.º` : ''}` : j.kind === 'subs' ? 'na fila de legendas' : 'na fila de conversão'}</span>}
                   {j.state === 'cancelled' && <span className="small muted">parada</span>}
                   {j.state === 'error' && <span className="err small ellipsis" title={j.error}>{j.error}</span>}
                   {j.warning && <span className="small warn ellipsis" title={j.warning}><AlertTriangle size={13} />{j.warning}</span>}
@@ -129,4 +140,11 @@ export default function Tasks() {
       </section>
     </div>
   );
+}
+
+function eta(sec) {
+  if (!isFinite(sec) || sec <= 0) return '—';
+  if (sec < 60) return `${Math.round(sec)} s`;
+  if (sec < 3600) return `${Math.round(sec / 60)} min`;
+  return `${Math.floor(sec / 3600)} h ${Math.round((sec % 3600) / 60)} min`;
 }

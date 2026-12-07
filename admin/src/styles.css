@@ -1180,3 +1180,4 @@ input[type='checkbox'], input[type='radio'] { accent-color: var(--accent); width
 .btn-xs { padding: 2px 8px; font-size: 11.5px; height: auto; min-height: 22px; }
 .mesh-perms { display: flex; gap: 4px; flex-wrap: wrap; }
 .mesh-edit-note { display: flex; gap: 8px; align-items: flex-start; margin-bottom: 12px; }
+.disk-app-io { margin: 4px 0 8px; line-height: 1.45; }
