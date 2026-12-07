@@ -28,6 +28,8 @@ const DEFS = {
   imdb_suggest_url: { def: env.IMDB_SUGGEST_URL || 'https://v3.sg.media-imdb.com/suggestion/x/{search}.json?includeVideos=0', type: 'string' },
   yts_api_url: { def: env.YTS_API_URL || '', type: 'string' },
   torznab_url: { def: env.TORZNAB_URL || '', type: 'string' },
+  // segundos à espera do Jackett/Prowlarr (só responde quando todos os indexadores responderem)
+  torznab_timeout: { def: env.TORZNAB_TIMEOUT || '90', type: 'string' },
   torznab_api_key: { def: env.TORZNAB_API_KEY || '', type: 'secret' },
   movie_path_pattern: { def: env.MOVIE_PATH_PATTERN || 'movies/{imdbid}.mp4', type: 'string' },
   episode_path_pattern: { def: env.EPISODE_PATH_PATTERN || 'series/{imdbid}_s{season}_e{episode}.mp4', type: 'string' },
@@ -151,6 +153,7 @@ function rebuild() {
     imdbSuggestUrl: raw.imdb_suggest_url,
     ytsApiUrl: raw.yts_api_url,
     torznabUrl: raw.torznab_url,
+    torznabTimeout: Math.min(300, Math.max(10, Number(raw.torznab_timeout) || 90)),
     torznabApiKey: raw.torznab_api_key,
     moviePattern: raw.movie_path_pattern || 'movies/{imdbid}.mp4',
     episodePattern: raw.episode_path_pattern || 'series/{imdbid}_s{season}_e{episode}.mp4',

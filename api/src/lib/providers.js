@@ -19,6 +19,9 @@ export function netError(label, e, url) {
   if (e.code === 'EAI_AGAIN' || e.code === 'ENOTFOUND') {
     return new HttpError(502, `${label}: o contentor não consegue resolver o endereço "${host}" (DNS, ${e.code}). Confirma o URL e o DNS do contentor movies-api (no stack: dns: [1.1.1.1, 8.8.8.8]).`);
   }
+  if (e.code === 'ECONNABORTED' && /torznab/i.test(label)) {
+    return new HttpError(504, `${label} demorou mais de ${S.torznabTimeout || 90} s a responder (${host}). Normalmente é um indexador lento ou em baixo: no Jackett usa "Test All" e desativa o que falhar, ou aumenta o tempo em Definições → Torznab.`);
+  }
   if (e.code === 'ECONNREFUSED' || e.code === 'EHOSTUNREACH' || e.code === 'ETIMEDOUT' || e.code === 'ECONNABORTED') {
     return new HttpError(502, `${label}: sem ligação a "${host}" (${e.code})`);
   }
@@ -181,6 +184,18 @@ export function parseTorznab(xml) {
 /**
  * @param {{q:string, type?:'series'|'movies'|'all', season?:number, episode?:number, imdbid?:string}} o
  */
+/* fila para o Jackett/Prowlarr: 2 pedidos de cada vez */
+let torznabBusy = 0;
+const torznabWait = [];
+async function torznabSlot(fn) {
+  if (torznabBusy >= 2) await new Promise((r) => torznabWait.push(r));
+  torznabBusy++;
+  try { return await fn(); } finally {
+    torznabBusy--;
+    torznabWait.shift()?.();
+  }
+}
+
 export async function torznabSearch(o) {
   const url = torznabEndpoint();
   const isTv = o.type !== 'movies' && o.type !== 'all';
@@ -209,7 +224,8 @@ export async function torznabSearch(o) {
   let lastError = null;
   for (const at of attempts) {
     try {
-      const { data } = await axios.get(url, { params: { apikey: torznabKey() || undefined, cat, limit: 100, ...at }, timeout: 30000, headers: UA, responseType: 'text' });
+      // no máximo 2 pedidos ao Jackett ao mesmo tempo (procurar vários episódios não o entope)
+      const { data } = await torznabSlot(() => axios.get(url, { params: { apikey: torznabKey() || undefined, cat, limit: 100, ...at }, timeout: (S.torznabTimeout || 90) * 1000, headers: UA, responseType: 'text' }));
       const items = parseTorznab(data);
       if (items.length) return items.sort((x, y) => y.seeders - x.seeders);
       lastError = null;

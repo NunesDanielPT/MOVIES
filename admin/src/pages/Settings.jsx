@@ -175,6 +175,9 @@ export default function Settings() {
             <Field label="Chave da API Torznab" hint={s._jackett_auto_key ? 'Vazio = lida automaticamente do Jackett do stack ✓' : null}>
               <input className="input" type="password" {...bind('torznab_api_key')} autoComplete="off" placeholder={s._jackett_auto_key ? 'automática (Jackett)' : ''} />
             </Field>
+            <Field label="Tempo máximo à espera do indexador (s)" hint="O Jackett só responde quando todos os indexadores responderem. Se aparecer “demorou mais de … s”, desativa o indexador lento no Jackett ou aumenta isto.">
+              <input className="input" type="number" min="10" max="300" {...bind('torznab_timeout')} placeholder="90" />
+            </Field>
             <Field label="Trackers adicionados aos magnets" span={2} hint="Um por linha. Usados nos magnets gerados a partir de hashes.">
               <textarea className="input mono" rows={4} {...bind('magnet_trackers')} />
             </Field>
