@@ -290,6 +290,30 @@ const TABLES = [
     season     SMALLINT     NULL,
     created_at DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP
   ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
+  // testes de rede feitos pelos utilizadores (sem IP)
+  `CREATE TABLE IF NOT EXISTS net_tests (
+    id              BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+    user_id         CHAR(24)     NULL,
+    username        VARCHAR(100) NULL,
+    device_name     VARCHAR(120) NULL,
+    kind            VARCHAR(16)  NOT NULL DEFAULT 'web',
+    client          VARCHAR(80)  NULL,
+    conn            VARCHAR(40)  NULL,
+    ping_ms         FLOAT NULL,
+    jitter_ms       FLOAT NULL,
+    loss_pct        FLOAT NULL,
+    down_mbps       FLOAT NULL,
+    up_mbps         FLOAT NULL,
+    inet_ping_ms    FLOAT NULL,
+    inet_down_mbps  FLOAT NULL,
+    server_load     FLOAT NULL,
+    server_out_mbps FLOAT NULL,
+    server_streams  INT NULL,
+    verdict         VARCHAR(32)  NULL,
+    created_at      DATETIME     NOT NULL,
+    KEY idx_created (created_at),
+    KEY idx_user (user_id)
+  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
 ];
 
 // colunas acrescentadas depois da 1.ª versão (para bases de dados já existentes)

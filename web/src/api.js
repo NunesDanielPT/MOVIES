@@ -9,6 +9,7 @@ function apiBase() {
   return /\/api$/.test(url) ? url : `${url}/api`;
 }
 const BASE = apiBase();
+export const API_BASE = BASE;
 /** a API está noutro domínio/subdomínio? (o <video> precisa de crossOrigin para as legendas) */
 export const API_IS_CROSS_ORIGIN = /^https?:\/\//.test(BASE) && new URL(BASE).origin !== window.location.origin;
 export const SITE_URL = RUNTIME.siteUrl || '/';

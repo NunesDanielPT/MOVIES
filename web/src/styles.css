@@ -461,3 +461,36 @@ button, input, select { font: inherit; color: inherit; }
   .account { margin: 0; min-height: 100%; border-radius: 0; padding: 26px 18px; }
   .device-list li { flex-wrap: wrap; }
 }
+
+/* ---------- teste de rede ---------- */
+.net-page { max-width: 980px; }
+.net-start { display: flex; align-items: center; gap: 18px; flex-wrap: wrap; margin: 22px 0; }
+.net-start .btn { display: inline-flex; align-items: center; gap: 10px; min-width: 230px; justify-content: center; }
+.net-opt { display: inline-flex; align-items: center; gap: 8px; cursor: pointer; }
+.net-opt input { accent-color: var(--red); width: 16px; height: 16px; }
+.net-spin { width: 16px; height: 16px; border: 2px solid rgba(255,255,255,0.35); border-top-color: #fff; border-radius: 50%; animation: netspin 0.8s linear infinite; }
+@keyframes netspin { to { transform: rotate(360deg); } }
+.net-live { display: flex; align-items: center; gap: 16px; padding: 18px 20px; border-radius: 8px; background: #141414; border: 1px solid #262626; margin-bottom: 20px; }
+.net-live-num { font-size: 34px; font-weight: 800; font-variant-numeric: tabular-nums; min-height: 40px; }
+.net-verdict { display: flex; gap: 16px; align-items: flex-start; padding: 20px 22px; border-radius: 8px; margin-bottom: 18px; border: 1px solid; }
+.net-verdict h2 { margin: 0 0 6px; font-size: 21px; }
+.net-verdict p { margin: 0; color: #ddd; line-height: 1.5; }
+.net-verdict.ok { background: rgba(70, 211, 105, 0.08); border-color: rgba(70, 211, 105, 0.45); }
+.net-verdict.ok > svg { color: #46d369; }
+.net-verdict.warn { background: rgba(245, 166, 35, 0.08); border-color: rgba(245, 166, 35, 0.45); }
+.net-verdict.warn > svg { color: #f5a623; }
+.net-verdict.bad { background: rgba(229, 9, 20, 0.08); border-color: rgba(229, 9, 20, 0.5); }
+.net-verdict.bad > svg { color: #ff4d55; }
+.net-verdict > svg { flex: none; margin-top: 2px; }
+.net-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 12px; }
+.net-card { padding: 14px 16px; border-radius: 8px; background: #141414; border: 1px solid #262626; display: grid; gap: 6px; align-content: start; }
+.net-card-top { display: flex; align-items: center; gap: 8px; font-size: 13.5px; color: #ccc; }
+.net-card-top span { flex: 1; }
+.net-card-val { font-size: 24px; font-weight: 800; font-variant-numeric: tabular-nums; }
+.net-card.ok .net-lvl { color: #46d369; }
+.net-card.warn .net-lvl { color: #f5a623; }
+.net-card.bad .net-lvl { color: #ff4d55; }
+.net-card.bad { border-color: rgba(229, 9, 20, 0.4); }
+.net-foot { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-top: 16px; }
+.watch-error-actions { display: flex; gap: 10px; flex-wrap: wrap; justify-content: center; }
+.watch-error-actions .btn { display: inline-flex; align-items: center; gap: 8px; }

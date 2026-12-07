@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom';
-import { Search, X, ChevronDown, LogOut, Shield, Inbox, LogIn, UserCog } from 'lucide-react';
+import { Search, X, ChevronDown, LogOut, Shield, Inbox, LogIn, UserCog, Activity } from 'lucide-react';
 import AccountModal from './AccountModal.jsx';
 import { useStore } from '../store.jsx';
 import { ADMIN_URL } from '../api.js';
@@ -77,6 +77,7 @@ export default function Navbar() {
                 </div>
                 <button onClick={() => { setMenu(false); setAccount(true); }}><UserCog size={16} />A minha conta</button>
                 <Link to="/pedidos" onClick={() => setMenu(false)}><Inbox size={16} />Pedir um título</Link>
+                <Link to="/rede" onClick={() => setMenu(false)}><Activity size={16} />Teste de rede</Link>
                 {user.role === 'admin' && <a href={ADMIN_URL}><Shield size={16} />Administração</a>}
                 <button onClick={onLogout}><LogOut size={16} />Terminar sessão</button>
               </div>

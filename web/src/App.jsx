@@ -12,6 +12,7 @@ import Browse from './pages/Browse.jsx';
 import Search from './pages/Search.jsx';
 import MyList from './pages/MyList.jsx';
 import Requests from './pages/Requests.jsx';
+import Network from './pages/Network.jsx';
 import Watch from './pages/Watch.jsx';
 import Intro from './components/Intro.jsx';
 
@@ -96,6 +97,7 @@ function Shell({ onLogin }) {
         <Route path="/pesquisa" element={<Search />} />
         <Route path="/lista" element={user ? <MyList /> : <Navigate to="/entrar" />} />
         <Route path="/pedidos" element={user ? <Requests /> : <Navigate to="/entrar" />} />
+        <Route path="/rede" element={user ? <Network /> : <Navigate to="/entrar" />} />
         <Route path="/ver/:id" element={<Watch />} />
         <Route path="/entrar" element={user ? <Navigate to="/" /> : <Login site={site} onLogin={onLogin} embedded />} />
         <Route path="*" element={<Navigate to="/" replace />} />

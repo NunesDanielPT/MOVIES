@@ -15,6 +15,7 @@ import meshRoutes from './routes/mesh.js';
 import meRoutes from './routes/me.js';
 import adminRoutes from './routes/admin.js';
 import securityRoutes from './routes/security.js';
+import netRoutes from './routes/net.js';
 import { startSecurity } from './lib/security.js';
 import { startTraffic } from './lib/traffic.js';
 import { startCompatScanner } from './lib/compat.js';
@@ -62,6 +63,7 @@ app.use('/api', authRoutes);
 app.use('/api', publicRoutes);
 app.use('/api', meRoutes);
 app.use('/api', securityRoutes);
+app.use('/api', netRoutes);
 app.use('/api', adminRoutes);
 app.use('/api', (req, res) => res.status(404).json({ error: 'Rota não encontrada' }));
 

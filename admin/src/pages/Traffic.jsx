@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Activity, CalendarDays, CalendarRange, Radio, Download, Gauge, Users as UsersIcon, Film, Clock, MonitorSmartphone, KeyRound, Table2, BarChart3 } from 'lucide-react';
+import { Activity, CalendarDays, CalendarRange, Radio, Download, Gauge, Users as UsersIcon, Film, Clock, MonitorSmartphone, KeyRound, Table2, BarChart3, Wifi } from 'lucide-react';
 import { api, API_BASE, auth, formatBytes, formatSpeed, timeAgo } from '../api.js';
 import { Spinner, useToast, Segmented, Empty } from '../components/ui.jsx';
 import { KIND, KindTag } from './Security.jsx';
@@ -173,9 +173,55 @@ export default function Traffic() {
               )}
             </section>
           </div>
+          <NetTests />
         </>
       )}
     </div>
+  );
+}
+
+const VERDICT = {
+  ok: ['Tudo bem', 'ok'],
+  slow: ['Lento até ao servidor', 'warn'],
+  unstable: ['Ligação instável', 'warn'],
+  path: ['Internet do utilizador boa · servidor/caminho lento', 'bad'],
+  server: ['Servidor ocupado', 'bad'],
+  user: ['Rede do utilizador', 'bad'],
+};
+const f1 = (n) => (n == null ? '—' : Number(n).toFixed(1).replace('.', ','));
+
+/** testes de rede feitos pelos utilizadores no site (sem IP) */
+function NetTests() {
+  const [items, setItems] = useState(null);
+  useEffect(() => { api('/admin/net-tests?limit=100').then((r) => setItems(r.items)).catch(() => setItems([])); }, []);
+  return (
+    <section className="card table-card mt">
+      <h3 className="section-title"><Wifi size={17} />Testes de rede dos utilizadores</h3>
+      <p className="small muted" style={{ margin: '0 16px 10px' }}>Feitos em “Teste de rede” no site (menu do perfil ou no leitor). Mostra a ligação de cada um até ao servidor, a internet dele em geral (Cloudflare) e como estava o servidor nesse momento.</p>
+      {!items ? <div className="loading-block"><Spinner /></div> : !items.length ? <Empty title="Ainda ninguém fez o teste" /> : (
+        <div className="table-scroll">
+          <table className="table compact">
+            <thead><tr><th>Quando</th><th>Quem</th><th>Resultado</th><th>Ping</th><th>Download</th><th>Internet geral</th><th>Servidor</th></tr></thead>
+            <tbody>
+              {items.map((x) => {
+                const [label, cls] = VERDICT[x.verdict] || [x.verdict || '—', ''];
+                return (
+                  <tr key={x.id}>
+                    <td className="small muted" title={new Date(x.created_at).toLocaleString('pt-PT')}>{timeAgo(x.created_at)}</td>
+                    <td className="small"><div>@{x.username || '—'}</div><div className="muted">{[...new Set([x.device_name, x.client].filter(Boolean)), x.conn].filter(Boolean).join(' · ')}</div></td>
+                    <td><span className={`tag ${cls === 'ok' ? 'tag-success' : cls === 'warn' ? 'tag-warn' : cls === 'bad' ? 'tag-accent' : ''}`}>{label}</span></td>
+                    <td className="small mono">{x.ping_ms == null ? '—' : `${Math.round(x.ping_ms)} ms`}<div className="muted">±{x.jitter_ms == null ? '—' : Math.round(x.jitter_ms)} · {x.loss_pct ? `${Math.round(x.loss_pct)}% perd.` : '0% perd.'}</div></td>
+                    <td className="small mono"><b>{f1(x.down_mbps)}</b> Mbps<div className="muted">envio {f1(x.up_mbps)}</div></td>
+                    <td className="small mono">{x.inet_down_mbps == null ? '—' : `${f1(x.inet_down_mbps)} Mbps`}<div className="muted">{x.inet_ping_ms == null ? '' : `${Math.round(x.inet_ping_ms)} ms`}</div></td>
+                    <td className="small mono">{x.server_load == null ? '—' : `carga ${Math.round(x.server_load)}%`}<div className="muted">{x.server_streams ?? 0} a ver · {f1(x.server_out_mbps)} Mbps</div></td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </section>
   );
 }
 

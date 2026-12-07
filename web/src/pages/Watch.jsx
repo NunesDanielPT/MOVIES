@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { useLocation, useNavigate, useParams } from 'react-router-dom';
-import { ArrowLeft, SkipForward, AlertTriangle, Captions, Check } from 'lucide-react';
+import { ArrowLeft, SkipForward, AlertTriangle, Captions, Check, Activity } from 'lucide-react';
 import { api, streamUrl, subtitleUrl, onlineSubtitleUrl, API_IS_CROSS_ORIGIN } from '../api.js';
 import { useStore } from '../store.jsx';
 import Intro, { shouldShowIntro, markIntroSeen } from '../components/Intro.jsx';
@@ -174,6 +174,7 @@ export default function Watch() {
       <div className="watch-top">
         <button className="watch-back" onClick={back}><ArrowLeft size={28} /></button>
         <div className="watch-title">{title}</div>
+        <button className="watch-cc" onClick={() => { save(true); navigate('/rede'); }} title="O vídeo pára ou demora? Testa a rede"><Activity size={24} /></button>
         <div className="sub-picker">
           <button className={`watch-cc ${sub !== 'off' ? 'on' : ''}`} onClick={() => setSubMenu((v) => !v)} title="Legendas"><Captions size={26} /></button>
           {subMenu && (
@@ -199,7 +200,7 @@ export default function Watch() {
         </div>
       </div>
       {error ? (
-        <div className="watch-error"><AlertTriangle size={36} /><p>{error}</p><button className="btn btn-white" onClick={back}>Voltar</button></div>
+        <div className="watch-error"><AlertTriangle size={36} /><p>{error}</p><div className="watch-error-actions"><button className="btn btn-white" onClick={back}>Voltar</button><button className="btn btn-grey" onClick={() => navigate('/rede')}><Activity size={16} />Testar a rede</button></div></div>
       ) : (
         <video
           key={id}
@@ -208,8 +209,11 @@ export default function Watch() {
           src={playQ === undefined ? undefined : streamUrl(id, playQ)}
           onError={onVideoError}
           controls
-          // sem botão "Transferir" no menu do leitor nem "Guardar vídeo como…" no clique direito
-          controlsList="nodownload"
+          // sem o menu dos 3 pontos (transferir, velocidade, transmitir) nem imagem-na-imagem,
+          // e sem "Guardar vídeo como…" no clique direito
+          controlsList="nodownload noplaybackrate noremoteplayback"
+          disablePictureInPicture
+          disableRemotePlayback
           onContextMenu={(e) => e.preventDefault()}
           autoPlay={intro === false}
           crossOrigin={API_IS_CROSS_ORIGIN ? 'anonymous' : undefined}

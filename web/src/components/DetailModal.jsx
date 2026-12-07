@@ -231,7 +231,7 @@ export default function DetailModal() {
         <div className="trailer-overlay" onMouseDown={(e) => e.target === e.currentTarget && setTrailerOpen(false)}>
           <button className="detail-close" onClick={() => setTrailerOpen(false)} aria-label="Fechar"><X size={22} /></button>
           {imdbTrailer
-            ? <video className="trailer-video" src={imdbTrailer.url} controls controlsList="nodownload" onContextMenu={(e) => e.preventDefault()} autoPlay playsInline />
+            ? <video className="trailer-video" src={imdbTrailer.url} controls controlsList="nodownload noplaybackrate noremoteplayback" disablePictureInPicture disableRemotePlayback onContextMenu={(e) => e.preventDefault()} autoPlay playsInline />
             : <iframe className="trailer-video" src={`https://www.youtube-nocookie.com/embed/${ytTrailer.key}?autoplay=1&rel=0`} title="Trailer" allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowFullScreen />}
         </div>
       )}
