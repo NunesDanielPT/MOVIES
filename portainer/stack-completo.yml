@@ -164,8 +164,9 @@ services:
     # ⚡ CONVERSÃO PARA MP4 COM A GRÁFICA (opcional)
     #    Depois: Admin → Definições → Conversão (ffmpeg) → "Detetar de novo"
     # Intel / AMD (VAAPI · Quick Sync):
-    # devices:
-    #   - /dev/dri:/dev/dri
+    # ligado: a gráfica do servidor (/dev/dri). Num servidor SEM gráfica põe GPU_DEVICE=/dev/null nas variáveis.
+    devices:
+      - ${GPU_DEVICE:-/dev/dri}:/dev/dri
     # NVIDIA (precisa do NVIDIA Container Toolkit + as variáveis NVIDIA_* em cima):
     # deploy:
     #   resources:

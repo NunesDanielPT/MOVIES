@@ -125,8 +125,9 @@ services:
     #    Depois escolhe em Admin → Definições → Conversão (ffmpeg) → "Detetar de novo"
     #
     # Intel / AMD (VAAPI · Quick Sync) — ex.: servidor com gráfica Intel integrada:
-    # devices:
-    #   - /dev/dri:/dev/dri
+    # ligado: a gráfica do servidor (/dev/dri). Num servidor SEM gráfica põe GPU_DEVICE=/dev/null nas variáveis.
+    devices:
+      - ${GPU_DEVICE:-/dev/dri}:/dev/dri
     #
     # NVIDIA (NVENC) — precisa do NVIDIA Container Toolkit instalado no servidor
     # (https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/install-guide.html)
