@@ -205,27 +205,31 @@ export async function extractEmbeddedSubtitle(src, info = null) {
   } catch { return null; }
 }
 
-/* ---- fila: as conversões correm uma de cada vez (o ffmpeg usa o CPU/GPU todo) ---- */
+/* ---- fila: as conversões correm N de cada vez (Definições → Conversões; por omissão 1) ---- */
 const queue = []; // { job, work }
-let converting = false;
+let running = 0;
 
-function pump() {
-  if (converting) return;
-  const next = queue.shift();
-  if (!next) return;
-  converting = true;
-  update(next.job, { state: 'running', startedAt: new Date().toISOString() });
-  next.work()
-    .catch(async (err) => {
-      stoppers.delete(next.job.id);
-      if (err?.cancelled || next.job.cancelRequested) return update(next.job, { state: 'cancelled', error: null });
-      update(next.job, { state: 'error', error: err.message });
-    })
-    .finally(() => { converting = false; pump(); });
+export function convertConcurrency() {
+  return Math.min(8, Math.max(1, Number(S.ffmpeg?.concurrency) || 1));
+}
+
+export function pump() {
+  while (running < convertConcurrency() && queue.length) {
+    const next = queue.shift();
+    running++;
+    update(next.job, { state: 'running', startedAt: new Date().toISOString() });
+    next.work()
+      .catch(async (err) => {
+        stoppers.delete(next.job.id);
+        if (err?.cancelled || next.job.cancelRequested) return update(next.job, { state: 'cancelled', error: null });
+        update(next.job, { state: 'error', error: err.message });
+      })
+      .finally(() => { running--; pump(); });
+  }
 }
 
 /**
- * Converte/remuxa qualquer vídeo para MP4 (H.264/HEVC + AAC, faststart). Entra na fila.
+ * Converte/remuxa qualquer vídeo para MP4 (H.264/HEVC + AAC, faststart). Entra sempre na fila.
  * O vídeo só é recodificado se o codec não tocar no browser (ex.: XviD/MPEG-4 em .avi).
  * onDone({ subtitleVtt }) recebe a 1.ª legenda de texto embutida, se existir.
  * mediaId (opcional) liga a tarefa a um título da biblioteca.

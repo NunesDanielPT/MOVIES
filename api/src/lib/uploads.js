@@ -2,7 +2,7 @@
  * Envio de vídeos por partes (chunks) a partir do painel.
  *  1. POST   /admin/uploads                 { mediaId, filename, size } → { id, chunkSize }
  *  2. PUT    /admin/uploads/:id?offset=N    corpo binário (até CHUNK bytes) → { received }
- *  3. POST   /admin/uploads/:id/complete    → move para {imdbid}.mp4 ou converte para MP4
+ *  3. POST   /admin/uploads/:id/complete    → move para {imdbid}.<ext>; se pedido, entra na fila de conversão
  *  DELETE   /admin/uploads/:id             → cancela e apaga o temporário
  *
  * O temporário fica numa pasta ".uploads" no próprio disco de destino, para que no fim
@@ -18,7 +18,7 @@ export const CHUNK = 32 * 1024 * 1024;
 const uploads = new Map();
 const STALE_MS = 24 * 3600 * 1000;
 
-export async function createUpload({ mediaId, filename, size, destFile }) {
+export async function createUpload({ mediaId, filename, size, destFile, convert = false }) {
   if (!destFile) throw new HttpError(400, 'Não sei onde guardar: confirma o disco e o IMDb ID do título');
   const total = Number(size);
   if (!Number.isFinite(total) || total <= 0) throw new HttpError(400, 'Tamanho do ficheiro inválido');
@@ -29,12 +29,12 @@ export async function createUpload({ mediaId, filename, size, destFile }) {
   try {
     const st = await fsp.statfs(dir);
     const free = st.bavail * st.bsize;
-    if (free < total * (ext === 'mp4' ? 1.02 : 2.1)) throw new HttpError(507, `Sem espaço no disco: livres ${(free / 1e9).toFixed(1)} GB, o ficheiro tem ${(total / 1e9).toFixed(1)} GB${ext === 'mp4' ? '' : ' (e a conversão precisa de outro tanto)'}`);
+    if (free < total * (convert ? 2.1 : 1.02)) throw new HttpError(507, `Sem espaço no disco: livres ${(free / 1e9).toFixed(1)} GB, o ficheiro tem ${(total / 1e9).toFixed(1)} GB${convert ? ' (e a conversão precisa de outro tanto)' : ''}`);
   } catch (e) { if (e instanceof HttpError) throw e; }
   const id = crypto.randomBytes(12).toString('hex');
   const tmp = path.join(dir, `${id}.${ext}.part`);
   await fsp.writeFile(tmp, '');
-  const up = { id, mediaId, filename: String(filename || ''), ext, size: total, received: 0, tmp, destFile, createdAt: Date.now(), updatedAt: Date.now() };
+  const up = { id, mediaId, filename: String(filename || ''), ext, convert: !!convert, size: total, received: 0, tmp, destFile, createdAt: Date.now(), updatedAt: Date.now() };
   uploads.set(id, up);
   cleanupStale();
   return { id, chunkSize: CHUNK, received: 0 };

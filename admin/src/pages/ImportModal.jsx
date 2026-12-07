@@ -21,6 +21,7 @@ export default function ImportModal({ torrent, onClose, onDone }) {
   const [meta, setMeta] = useState({ name: '', year: '', imdbid: '', imdbrating: '', plot: '', genre: '', poster: '' });
   const [disk, setDisk] = useState('');
   const [mode, setMode] = useState('hardlink');
+  const [convert, setConvert] = useState(false); // pôr na fila de conversão depois de copiar
   const [fileIndex, setFileIndex] = useState('');
   const [subIndex, setSubIndex] = useState('');
   const [episodes, setEpisodes] = useState([]);
@@ -84,7 +85,7 @@ export default function ImportModal({ torrent, onClose, onDone }) {
     setSaving(true);
     try {
       const body = {
-        type, disk, mode,
+        type, disk, mode, convert,
         name: meta.name, year: meta.year || null, imdbid: meta.imdbid || null, imdbrating: meta.imdbrating || null,
         plot: meta.plot || null, genre: meta.genre || null, imageUrl: meta.poster || null,
       };
@@ -95,7 +96,7 @@ export default function ImportModal({ torrent, onClose, onDone }) {
         body.episodes = selectedEps.map((e) => ({ fileIndex: e.fileIndex, season: Number(e.season), episode: Number(e.episode) }));
       }
       const r = await api(`/admin/torrents/${torrent.hash}/import`, { method: 'POST', body });
-      toast(type === 'series' ? `${r.created} episódio(s) adicionados à biblioteca` : 'Filme adicionado à biblioteca');
+      toast(`${type === 'series' ? `${r.created} episódio(s) adicionados à biblioteca` : 'Filme adicionado à biblioteca'}${convert ? ' · os que não estão em MP4 entram na fila de conversão quando acabar a cópia' : ''}`);
       if (r.errors?.length) toast(r.errors.map((e) => `${e.item}: ${e.error}`).join(' · '), 'error');
       onDone();
     } catch (e) {
@@ -172,6 +173,14 @@ export default function ImportModal({ torrent, onClose, onDone }) {
               </Field>
             </div>
 
+            <label className="toggle-row convert-switch mt">
+              <span className="switch"><input type="checkbox" checked={convert} onChange={(e) => setConvert(e.target.checked)} /><span /></span>
+              <span>
+                <span className="toggle-title">Pôr na fila de conversão para MP4</span>
+                <span className="small muted block">{convert ? 'Depois de copiado para a biblioteca, cada ficheiro que não esteja em MP4 entra na fila (o do torrent nunca é alterado).' : 'Desligado: fica com a extensão original (ex.: .mkv); podes converter mais tarde na Biblioteca.'}</span>
+              </span>
+            </label>
+
             {type === 'movies' ? (
               <div className="form-grid mt">
                 <Field label="Vídeo" span={2}>
@@ -181,7 +190,7 @@ export default function ImportModal({ torrent, onClose, onDone }) {
                 </Field>
                 <div className="dest-preview span-2">
                   <span className="muted small">Fica como</span> <span className="mono">{destName(null, null, selVideo)}</span>
-                  {needsConvert(selVideo) && <span className="tag tag-warn" title="O ficheiro do torrent não é alterado. Na Biblioteca tens o botão Converter para MP4.">fica .{extOf(selVideo)} — converte depois na Biblioteca</span>}
+                  {needsConvert(selVideo) && <span className="tag tag-warn" title="O ficheiro do torrent não é alterado.">{convert ? `.${extOf(selVideo)} → fila de conversão` : `fica .${extOf(selVideo)} — converte depois na Biblioteca`}</span>}
                 </div>
                 <Field label="Legenda" span={2} hint="Convertida para WebVTT e guardada em base64. Sem legenda, procura no OpenSubtitles (se ligado).">
                   <select className="input" value={subIndex} onChange={(e) => setSubIndex(e.target.value)}>
@@ -211,7 +220,7 @@ export default function ImportModal({ torrent, onClose, onDone }) {
                 {selectedEps.length > 0 && (
                   <p className="small muted mt-s">
                     Ficam como <span className="mono">{destName(selectedEps[0].season, selectedEps[0].episode, selectedEps[0])}</span>
-                    {selectedEps.some((e) => needsConvert(e)) && <> · <span className="tag tag-warn" title="Os ficheiros do torrent não são alterados.">ficam com a extensão original — converte depois na Biblioteca</span></>}. Legendas com o mesmo SxxEyy no torrent são associadas sozinhas.
+                    {selectedEps.some((e) => needsConvert(e)) && <> · <span className="tag tag-warn" title="Os ficheiros do torrent não são alterados.">{convert ? 'os que não são MP4 vão para a fila de conversão' : 'ficam com a extensão original — converte depois na Biblioteca'}</span></>}. Legendas com o mesmo SxxEyy no torrent são associadas sozinhas.
                   </p>
                 )}
               </div>

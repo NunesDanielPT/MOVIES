@@ -221,7 +221,7 @@ export default function Settings() {
 
         <section className="card pad span-2">
           <h3 className="section-title"><ListChecks size={17} />Tarefas de ficheiros e conversões</h3>
-          <p className="small muted">As conversões para MP4 correm uma de cada vez; as outras ficam na fila. Podes parar a que está a correr ou tirar uma da fila — o ficheiro original fica intacto.</p>
+          <p className="small muted">As conversões para MP4 correm pela fila ({s.ffmpeg_concurrency || 1} de cada vez — muda em “Conversões em simultâneo”). Podes parar a que está a correr ou tirar uma da fila — o ficheiro original fica intacto.</p>
           {jobs.length === 0 ? <p className="small muted">Sem tarefas recentes. Cópias/ligações das importações e conversões aparecem aqui.</p> : (
             <ul className="jobs">
               {jobs.map((j) => (

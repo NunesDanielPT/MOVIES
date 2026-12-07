@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
-import { Save, Trash2, Pencil, Captions, Eye, RefreshCw, Wand2 } from 'lucide-react';
+import { Save, Trash2, Pencil, Captions, Eye, RefreshCw, Wand2, X } from 'lucide-react';
 import { useConvertJobs, isMp4, ConvertState, cancelJob, confirmReconvert } from '../components/Convert.jsx';
 import { api, imageUrl, epCode, timeAgo } from '../api.js';
 import { Modal, Field, Spinner, useToast, useConfirm, Poster } from '../components/ui.jsx';
 import ImdbPicker from '../components/ImdbPicker.jsx';
 import MediaEditor from './MediaEditor.jsx';
 import DeleteModal from '../components/DeleteModal.jsx';
+import BulkDeleteModal from '../components/BulkDeleteModal.jsx';
 
 export default function SeriesModal({ name, onClose, onChanged }) {
   const toast = useToast();
@@ -19,6 +20,8 @@ export default function SeriesModal({ name, onClose, onChanged }) {
   const [editingEp, setEditingEp] = useState(null);
   const [deleting, setDeleting] = useState(false);
   const [bust, setBust] = useState(Date.now());
+  const [sel, setSel] = useState(() => new Set()); // episódios escolhidos (ids)
+  const [bulkDel, setBulkDel] = useState(false);
   const { byMedia, refresh: refreshJobs, jobs } = useConvertJobs();
   const doneCount = jobs.filter((j) => j.mediaId && j.state === 'done').length;
   const lastDone = useRef(null);
@@ -78,6 +81,23 @@ export default function SeriesModal({ name, onClose, onChanged }) {
   const allToConvert = (s?.seasons || []).flatMap((x) => x.episodes).filter((e) => !isMp4(e.ext) && !busyJob(e));
 
   const seasonMp4 = (current?.episodes || []).filter((e) => isMp4(e.ext) && !busyJob(e));
+
+  // seleção (checkboxes): os escolhidos podem estar em várias temporadas
+  const allEps = (s?.seasons || []).flatMap((x) => x.episodes);
+  const chosen = allEps.filter((e) => sel.has(e.id));
+  const seasonIds = (current?.episodes || []).map((e) => e.id);
+  const seasonAll = seasonIds.length > 0 && seasonIds.every((x) => sel.has(x));
+  const toggleSel = (eid) => setSel((cur) => { const n = new Set(cur); if (n.has(eid)) n.delete(eid); else n.add(eid); return n; });
+  const toggleSeason = () => setSel((cur) => { const n = new Set(cur); seasonIds.forEach((x) => (seasonAll ? n.delete(x) : n.add(x))); return n; });
+  const selAllSeries = () => setSel(new Set(allEps.map((e) => e.id)));
+  useEffect(() => { // episódios que deixaram de existir saem da seleção
+    if (!s) return;
+    const ids = new Set(allEps.map((e) => e.id));
+    setSel((cur) => (([...cur].every((x) => ids.has(x))) ? cur : new Set([...cur].filter((x) => ids.has(x)))));
+    // eslint-disable-next-line
+  }, [s]);
+  const chosenConvert = chosen.filter((e) => !isMp4(e.ext) && !busyJob(e));
+  const chosenReconvert = chosen.filter((e) => isMp4(e.ext) && !busyJob(e));
   async function convert(list, force = false) {
     if (force && !(await confirmReconvert(confirm, list.length))) return;
     try {
@@ -131,7 +151,7 @@ export default function SeriesModal({ name, onClose, onChanged }) {
             </div>
             {(toConvert.length > 0 || allToConvert.length > 0) && (
               <div className="convert-block convert-bar">
-                <span className="small"><b>{allToConvert.length}</b> episódio(s) não estão em MP4 (o browser e as apps podem não os tocar). A conversão é feita na biblioteca, um de cada vez.</span>
+                <span className="small"><b>{allToConvert.length}</b> episódio(s) não estão em MP4 (o browser e as apps podem não os tocar). A conversão é feita na biblioteca, pela fila.</span>
                 <div className="row-actions">
                   {toConvert.length > 0 && <button className="btn btn-sm btn-primary" onClick={() => convert(toConvert)}><Wand2 size={14} />Converter temporada {season} ({toConvert.length})</button>}
                   {allToConvert.length > toConvert.length && <button className="btn btn-sm btn-ghost" onClick={() => convert(allToConvert)}><Wand2 size={14} />Converter todos ({allToConvert.length})</button>}
@@ -143,9 +163,25 @@ export default function SeriesModal({ name, onClose, onChanged }) {
                 <button className="btn btn-sm btn-ghost" onClick={() => convert(seasonMp4, true)} title="Volta a codificar com as definições atuais do ffmpeg"><RefreshCw size={14} />Reconverter temporada {season} ({seasonMp4.length})</button>
               </div>
             )}
+            <div className={`ep-selbar ${chosen.length ? 'on' : ''}`}>
+              <label className="ep-check" title={seasonAll ? 'Tirar a temporada da seleção' : 'Selecionar todos os episódios desta temporada'}>
+                <input type="checkbox" checked={seasonAll} ref={(el) => { if (el) el.indeterminate = !seasonAll && seasonIds.some((x) => sel.has(x)); }} onChange={toggleSeason} />
+                <span className="small">Selecionar todos (T{season})</span>
+              </label>
+              {s.seasons.length > 1 && chosen.length < allEps.length && <button className="btn btn-sm btn-ghost" onClick={selAllSeries}>Toda a série ({allEps.length})</button>}
+              <span className="grow" />
+              {chosen.length > 0 && (<>
+                <span className="small"><b>{chosen.length}</b> escolhido(s)</span>
+                <button className="btn btn-sm btn-primary" disabled={!chosenConvert.length} onClick={() => convert(chosenConvert).then(() => setSel(new Set()))} title={chosenConvert.length ? 'Os que não estão em MP4 entram na fila' : 'Nenhum dos escolhidos precisa de conversão'}><Wand2 size={14} />Converter ({chosenConvert.length})</button>
+                {chosenReconvert.length > 0 && <button className="btn btn-sm btn-ghost" onClick={() => convert(chosenReconvert, true).then(() => setSel(new Set()))}><RefreshCw size={14} />Reconverter ({chosenReconvert.length})</button>}
+                <button className="btn btn-sm btn-danger-ghost" onClick={() => setBulkDel(true)}><Trash2 size={14} />Apagar ({chosen.length})</button>
+                <button className="icon-btn" title="Limpar seleção" onClick={() => setSel(new Set())}><X size={14} /></button>
+              </>)}
+            </div>
             <div className="ep-list">
               {current?.episodes.map((e) => (
-                <div key={e.id} className="ep-item">
+                <div key={e.id} className={`ep-item ${sel.has(e.id) ? 'selected' : ''}`}>
+                  <input type="checkbox" className="ep-cb" checked={sel.has(e.id)} onChange={() => toggleSel(e.id)} aria-label={`Selecionar ${epCode(e.season, e.episode)}`} />
                   <span className="mono ep-code">{epCode(e.season, e.episode)}</span>
                   <span className="grow small muted">
                     {isMp4(e.ext) ? '.mp4' : <span className="tag tag-warn">.{e.ext}</span>} · {e.disk} · {timeAgo(e.creation_date)}
@@ -165,6 +201,18 @@ export default function SeriesModal({ name, onClose, onChanged }) {
       )}
       {editingEp && (
         <MediaEditor id={editingEp} onClose={() => setEditingEp(null)} onSaved={() => { setEditingEp(null); load(); onChanged(); }} />
+      )}
+      {bulkDel && (
+        <BulkDeleteModal
+          selection={{ ids: chosen.map((e) => e.id), series: [] }}
+          onClose={() => setBulkDel(false)}
+          onDone={() => {
+            setBulkDel(false);
+            setSel(new Set());
+            if (chosen.length >= allEps.length) onChanged(null);
+            else { load(); onChanged(); }
+          }}
+        />
       )}
       <DeleteModal open={deleting} title="Apagar série" name={`${name} (todos os episódios)`} onClose={() => setDeleting(false)} onConfirm={removeSeries} />
     </Modal>

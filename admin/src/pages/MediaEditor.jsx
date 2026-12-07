@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
-import { Save, Trash2, Upload, RefreshCw, Captions, X, FileVideo, CheckCircle2, AlertTriangle, Play, Link2, Search, CloudUpload, Ban } from 'lucide-react';
-import { api, imageUrl, streamUrl, subtitleUrl, API_IS_CROSS_ORIGIN, uploadVideo, formatBytes } from '../api.js';
-import { Modal, Field, Spinner, useToast, Poster, Progress } from '../components/ui.jsx';
+import { Save, Trash2, Upload, RefreshCw, Captions, X, FileVideo, CheckCircle2, AlertTriangle, Play, Link2, Search, CloudUpload, Ban, Film, Tv, Wand2, Clock } from 'lucide-react';
+import { api, imageUrl, streamUrl, subtitleUrl, API_IS_CROSS_ORIGIN, uploadVideo, formatBytes, parseEpisodeName, epCode } from '../api.js';
+import { Modal, Field, Spinner, useToast, Poster, Progress, Segmented } from '../components/ui.jsx';
 import DeleteModal from '../components/DeleteModal.jsx';
 import ImdbPicker from '../components/ImdbPicker.jsx';
 import { ConvertBlock } from '../components/Convert.jsx';
@@ -30,7 +30,11 @@ export default function MediaEditor({ id, defaultType = 'movies', onClose, onSav
   const [video, setVideo] = useState(null); // ficheiro escolhido para enviar
   const [up, setUp] = useState(null); // { phase: 'upload'|'convert'|'done'|'error', sent, total, speed, progress, method, error }
   const [dragOver, setDragOver] = useState(false);
-  const busy = up && (up.phase === 'upload' || up.phase === 'convert');
+  const [convert, setConvert] = useState(false); // pôr na fila de conversão depois de enviar
+  const [eps, setEps] = useState([]); // série nova: [{ key, file, season, episode, status, sent, error }]
+  const [epsBusy, setEpsBusy] = useState(false);
+  const isNewSeries = !id && form?.type === 'series';
+  const busy = epsBusy || (up && (up.phase === 'upload' || up.phase === 'convert'));
 
   const load = async () => {
     const s = await api('/admin/settings');
@@ -60,7 +64,11 @@ export default function MediaEditor({ id, defaultType = 'movies', onClose, onSav
       if (body.type !== 'series') { body.season = null; body.episode = null; }
       if (posterUrl) body.imageUrl = posterUrl;
       if (!body.creation_date) delete body.creation_date;
-      if (video) { body.ext = 'mp4'; body.file_path = ''; }
+      if (isNewSeries && eps.length) { await saveEpisodes(body); return; }
+      if (video) {
+        // a extensão passa a ser a do ficheiro enviado; num título existente quem a muda é o fim do envio
+        if (id) { delete body.ext; delete body.file_path; } else { body.ext = fileExt(video); body.file_path = ''; }
+      }
       if (id) {
         const r = await api(`/admin/media/${id}`, { method: 'PUT', body });
         if (r.renamed) toast('Ficheiro renomeado no disco', 'info');
@@ -88,36 +96,85 @@ export default function MediaEditor({ id, defaultType = 'movies', onClose, onSav
     try {
       const r = await uploadVideo(mediaId, video, {
         replace: true,
+        convert,
         signal: ctrl.signal,
         onProgress: (p) => setUp((u) => ({ ...u, ...p })),
       });
-      if (!r.converted) {
-        setUp({ phase: 'done', total: video.size, sent: video.size, path: r.path });
-        toast(`Vídeo guardado como ${r.path.split('/').pop()}`);
-        setTimeout(() => onSaved(), 700);
-        return;
-      }
-      // conversão em segundo plano → acompanha a tarefa
-      setUp((u) => ({ ...u, phase: 'convert', progress: 0, method: r.job.method, path: r.path }));
-      for (;;) {
-        await new Promise((res) => setTimeout(res, 1500));
-        if (ctrl.signal.aborted) return;
-        const j = (await api('/admin/jobs').catch(() => [])).find((x) => x.id === r.job.id);
-        if (!j) continue;
-        setUp((u) => ({ ...u, progress: j.progress, method: j.method, speed: j.speed, warning: j.warning }));
-        if (j.state === 'done') {
-          setUp((u) => ({ ...u, phase: 'done', progress: 100 }));
-          toast(`Convertido e guardado como ${r.path.split('/').pop()}`);
-          setTimeout(() => onSaved(), 700);
-          return;
-        }
-        if (j.state === 'error') throw new Error(`A conversão falhou: ${j.error}`);
-      }
+      setUp({ phase: 'done', total: video.size, sent: video.size, path: r.path, queued: r.queued });
+      toast(r.queued ? `Vídeo guardado como ${r.path.split('/').pop()} · na fila de conversão` : `Vídeo guardado como ${r.path.split('/').pop()}`);
+      setTimeout(() => onSaved(), 700);
     } catch (e) {
       if (e.name === 'AbortError') { setUp(null); toast('Envio cancelado', 'info'); return; }
       setUp((u) => ({ ...u, phase: 'error', error: e.message }));
       throw e;
     }
+  }
+
+  /* ---- série nova com vários ficheiros: um episódio por ficheiro, enviados um a um ---- */
+  function addEpisodeFiles(files) {
+    const vids = [...files].filter((f) => /\.(mp4|mkv|avi|mov|m4v|ts|m2ts|wmv|webm|flv|mpg|mpeg)$/i.test(f.name));
+    if (!vids.length) return toast('Nenhum ficheiro de vídeo', 'error');
+    const lastSeason = Number(form.season) || 1;
+    setEps((cur) => {
+      const have = new Set(cur.map((x) => `${x.file.name}:${x.file.size}`));
+      const add = vids.filter((f) => !have.has(`${f.name}:${f.size}`)).map((f) => {
+        const p = parseEpisodeName(f.name);
+        return { key: `${f.name}:${f.size}:${Math.random()}`, file: f, season: p.season ?? (p.episode != null ? lastSeason : ''), episode: p.episode ?? '', status: 'pending' };
+      });
+      return [...cur, ...add].sort((a, b) => (Number(a.season) || 0) - (Number(b.season) || 0) || (Number(a.episode) || 0) - (Number(b.episode) || 0));
+    });
+  }
+  const setEp = (key, patch) => setEps((cur) => cur.map((x) => (x.key === key ? { ...x, ...patch } : x)));
+  const epProblems = (() => {
+    const seen = new Map();
+    const bad = {};
+    eps.forEach((x) => {
+      if (x.season === '' || x.episode === '' || !Number.isFinite(Number(x.season)) || !Number.isFinite(Number(x.episode))) bad[x.key] = 'temporada/episódio em falta';
+      const k = `${Number(x.season)}:${Number(x.episode)}`;
+      if (seen.has(k) && !bad[x.key]) { bad[x.key] = 'repetido'; bad[seen.get(k)] = bad[seen.get(k)] || 'repetido'; }
+      seen.set(k, x.key);
+    });
+    return bad;
+  })();
+
+  async function saveEpisodes(body) {
+    if (Object.keys(epProblems).length) throw new Error('Corrige a temporada/episódio dos ficheiros assinalados');
+    const ctrl = new AbortController();
+    abortRef.current = ctrl;
+    setEpsBusy(true);
+    let ok = 0, queued = 0, failed = 0, firstId = null;
+    try {
+      for (const ep of eps) {
+        if (ep.status === 'done') { ok++; continue; }
+        if (ctrl.signal.aborted) break;
+        setEp(ep.key, { status: 'upload', sent: 0, error: null });
+        try {
+          let mediaId = ep.mediaId;
+          if (!mediaId) {
+            const created = await api('/admin/media', {
+              method: 'POST',
+              body: { ...body, season: Number(ep.season), episode: Number(ep.episode), ext: fileExt(ep.file), file_path: '', imageUrl: firstId ? undefined : body.imageUrl },
+            });
+            mediaId = created.id;
+            setEp(ep.key, { mediaId });
+          }
+          firstId = firstId || mediaId;
+          const r = await uploadVideo(mediaId, ep.file, { replace: true, convert, signal: ctrl.signal, onProgress: (p) => setEp(ep.key, { sent: p.sent, speed: p.speed }) });
+          setEp(ep.key, { status: 'done', queued: r.queued });
+          ok++; if (r.queued) queued++;
+        } catch (e) {
+          if (e.name === 'AbortError') { setEp(ep.key, { status: 'pending' }); break; }
+          setEp(ep.key, { status: 'error', error: e.message });
+          failed++;
+        }
+      }
+    } finally {
+      setEpsBusy(false);
+    }
+    if (ctrl.signal.aborted) { toast(`Envio cancelado · ${ok} episódio(s) já guardados`, 'info'); return; }
+    if (failed) { toast(`${ok} episódio(s) guardados · ${failed} falharam (podes tentar de novo)`, 'error'); return; }
+    toast(`${ok} episódio(s) guardados${queued ? ` · ${queued} na fila de conversão` : ''}`);
+    setTimeout(() => onSaved(), 600);
   }
 
   async function remove(withFile) {
@@ -205,10 +262,10 @@ export default function MediaEditor({ id, defaultType = 'movies', onClose, onSav
       footer={form && <>
         {id && <button className="btn btn-danger-ghost mr-auto" onClick={() => setDeleting(true)}><Trash2 size={15} />Apagar</button>}
         {busy
-          ? <button className="btn btn-danger-ghost" onClick={() => abortRef.current?.abort()}><Ban size={15} />Cancelar envio</button>
+          ? <button className="btn btn-danger-ghost" onClick={() => abortRef.current?.abort()}><Ban size={15} />{epsBusy ? 'Parar envio' : 'Cancelar envio'}</button>
           : <button className="btn btn-ghost" onClick={onClose}>Cancelar</button>}
-        <button className="btn btn-primary" disabled={saving || busy || !form.name || !form.disk || !form.ext || (video && !/^tt\d{5,}$/.test(form.imdbid))} onClick={save} title={video && !/^tt\d{5,}$/.test(form.imdbid) ? 'Para enviar o vídeo é preciso o IMDb ID (dá o nome ao ficheiro)' : ''}>
-          {saving ? <Spinner /> : video ? <CloudUpload size={16} /> : <Save size={16} />} {video ? 'Guardar e enviar vídeo' : 'Guardar'}
+        <button className="btn btn-primary" disabled={saving || busy || !form.name || !form.disk || !form.ext || ((video || (isNewSeries && eps.length)) && !/^tt\d{5,}$/.test(form.imdbid)) || (isNewSeries && eps.length > 0 && Object.keys(epProblems).length > 0)} onClick={save} title={(video || eps.length) && !/^tt\d{5,}$/.test(form.imdbid) ? 'Para enviar vídeos é preciso o IMDb ID (dá o nome aos ficheiros)' : ''}>
+          {saving ? <Spinner /> : (video || (isNewSeries && eps.length)) ? <CloudUpload size={16} /> : <Save size={16} />} {isNewSeries && eps.length ? `Guardar e enviar ${eps.length} episódio(s)` : video ? 'Guardar e enviar vídeo' : 'Guardar'}
         </button>
       </>}
     >
@@ -266,10 +323,33 @@ export default function MediaEditor({ id, defaultType = 'movies', onClose, onSav
           </aside>
 
           <div className="editor-main">
-            <VideoDrop
-              video={video} setVideo={setVideo} up={up} dragOver={dragOver} setDragOver={setDragOver} vidRef={vidRef}
-              hasFile={!!m?.file_exists} dest={destName(form)} disk={form.disk}
-            />
+            {!id && (
+              <div className="add-kind">
+                <Segmented
+                  value={form.type}
+                  onChange={(v) => { if (!busy) setForm((f) => ({ ...f, type: v })); }}
+                  options={[{ value: 'movies', label: 'Filme', icon: Film }, { value: 'series', label: 'Série', icon: Tv }]}
+                />
+                <span className="small muted">{form.type === 'series' ? 'Podes enviar vários episódios de uma vez: a temporada e o episódio são lidos do nome de cada ficheiro.' : 'Um ficheiro de vídeo para o filme.'}</span>
+              </div>
+            )}
+            {isNewSeries ? (
+              <EpisodesDrop eps={eps} setEp={setEp} setEps={setEps} addFiles={addEpisodeFiles} problems={epProblems} busy={epsBusy} imdbid={form.imdbid} disk={form.disk} />
+            ) : (
+              <VideoDrop
+                video={video} setVideo={setVideo} up={up} dragOver={dragOver} setDragOver={setDragOver} vidRef={vidRef}
+                hasFile={!!m?.file_exists} dest={destName(form, video)} disk={form.disk}
+              />
+            )}
+            {(video || (isNewSeries && eps.length > 0)) && (
+              <label className="toggle-row convert-switch">
+                <span className="switch"><input type="checkbox" checked={convert} disabled={busy} onChange={(e) => setConvert(e.target.checked)} /><span /></span>
+                <span>
+                  <span className="toggle-title"><Wand2 size={13} /> Pôr na fila de conversão para MP4 depois de enviar</span>
+                  <span className="small muted block">{convert ? 'Os ficheiros que não estejam num MP4 compatível entram na fila (Definições → Conversões define quantas correm ao mesmo tempo).' : 'Desligado: os ficheiros ficam como estão (ex.: .mkv); podes converter mais tarde na Biblioteca.'}</span>
+                </span>
+              </label>
+            )}
             {showImdb && (
               <div className="card pad mb">
                 <ImdbPicker initialQuery={form.name} initialYear={form.year} type={form.type} selectedId={form.imdbid} onPick={pick} />
@@ -312,17 +392,19 @@ export default function MediaEditor({ id, defaultType = 'movies', onClose, onSav
               <Field label="Nome" span={4} hint={form.type === 'series' ? 'Nome da série (igual em todos os episódios)' : null}>
                 <input className="input" value={form.name} onChange={set('name')} />
               </Field>
-              <Field label="Tipo">
-                <select className="input" value={form.type} onChange={set('type')}>
-                  <option value="movies">Filme</option>
-                  <option value="series">Série</option>
-                </select>
-              </Field>
-              {form.type === 'series' ? (<>
+              {id && (
+                <Field label="Tipo">
+                  <select className="input" value={form.type} onChange={set('type')}>
+                    <option value="movies">Filme</option>
+                    <option value="series">Série</option>
+                  </select>
+                </Field>
+              )}
+              {isNewSeries && eps.length > 0 ? null : form.type === 'series' ? (<>
                 <Field label="Temporada"><input className="input" value={form.season} onChange={set('season')} /></Field>
                 <Field label="Episódio"><input className="input" value={form.episode} onChange={set('episode')} /></Field>
               </>) : <Field label="Ano"><input className="input" value={form.year} onChange={set('year')} /></Field>}
-              <Field label="Extensão"><input className="input" value={form.ext} onChange={set('ext')} /></Field>
+              {!(video || (isNewSeries && eps.length)) && <Field label="Extensão"><input className="input" value={form.ext} onChange={set('ext')} /></Field>}
               {form.type === 'series' && <Field label="Ano"><input className="input" value={form.year} onChange={set('year')} /></Field>}
               <Field label="IMDb ID"><input className="input" value={form.imdbid} onChange={set('imdbid')} placeholder="tt…" /></Field>
               <Field label="Rating IMDb"><input className="input" value={form.imdbrating} onChange={set('imdbrating')} placeholder="7.5/10" /></Field>
@@ -336,12 +418,12 @@ export default function MediaEditor({ id, defaultType = 'movies', onClose, onSav
               <Field label="Géneros" span={2}><input className="input" value={form.genre} onChange={set('genre')} placeholder="Drama, Thriller" /></Field>
               <Field label="Data de criação" span={2}><input className="input" type="datetime-local" value={form.creation_date} onChange={set('creation_date')} /></Field>
               <Field label="Sinopse" span={4}><textarea className="input" rows={3} value={form.plot} onChange={set('plot')} /></Field>
-              <Field label="Caminho do ficheiro (opcional)" span={4} hint={`Relativo ao disco. Vazio = automático: ${form.type === 'series' ? `${form.imdbid || '<imdbid>'}_s${String(form.season || 0).padStart(2, '0')}_e${String(form.episode || 0).padStart(2, '0')}.${form.ext || 'mp4'}` : `${form.imdbid || '<imdbid>'}.${form.ext || 'mp4'}`} (padrões em Definições → Ficheiros). Mudar o IMDb ID, a temporada ou o episódio renomeia o ficheiro.`}>
+              {!(video || (isNewSeries && eps.length)) && <Field label="Caminho do ficheiro (opcional)" span={4} hint={`Relativo ao disco. Vazio = automático: ${form.type === 'series' ? `${form.imdbid || '<imdbid>'}_s${String(form.season || 0).padStart(2, '0')}_e${String(form.episode || 0).padStart(2, '0')}.${form.ext || 'mp4'}` : `${form.imdbid || '<imdbid>'}.${form.ext || 'mp4'}`} (padrões em Definições → Ficheiros). Mudar o IMDb ID, a temporada ou o episódio renomeia o ficheiro.`}>
                 <div className="inline-input">
                   <FileVideo size={14} className="muted" />
                   <input value={form.file_path} onChange={set('file_path')} placeholder="automático" />
                 </div>
-              </Field>
+              </Field>}
             </div>
           </div>
         </div>
@@ -359,9 +441,68 @@ export default function MediaEditor({ id, defaultType = 'movies', onClose, onSav
 
 const VIDEO_ACCEPT = 'video/*,.mkv,.avi,.mov,.m4v,.ts,.m2ts,.wmv,.webm,.mp4,.flv,.mpg,.mpeg';
 
-function destName(f) {
-  if (!f?.imdbid) return '<imdbid>.mp4';
-  return f.type === 'series' ? `${f.imdbid}_s${String(f.season || 0).padStart(2, '0')}_e${String(f.episode || 0).padStart(2, '0')}.mp4` : `${f.imdbid}.mp4`;
+const fileExt = (f) => ((f?.name || '').split('.').pop() || 'mp4').toLowerCase();
+
+function destName(f, video) {
+  const ext = video ? fileExt(video) : 'mp4';
+  if (!f?.imdbid) return `<imdbid>.${ext}`;
+  return f.type === 'series' ? `${f.imdbid}_s${String(f.season || 0).padStart(2, '0')}_e${String(f.episode || 0).padStart(2, '0')}.${ext}` : `${f.imdbid}.${ext}`;
+}
+
+function EpisodesDrop({ eps, setEp, setEps, addFiles, problems, busy, imdbid, disk }) {
+  const ref = useRef();
+  const [over, setOver] = useState(false);
+  const total = eps.reduce((a, x) => a + x.file.size, 0);
+  return (
+    <div className="eps-upload">
+      <div
+        className={`video-drop ${over ? 'over' : ''}`}
+        onClick={() => !busy && ref.current.click()}
+        onDragOver={(e) => { e.preventDefault(); setOver(true); }}
+        onDragLeave={() => setOver(false)}
+        onDrop={(e) => { e.preventDefault(); setOver(false); if (!busy && e.dataTransfer.files?.length) addFiles(e.dataTransfer.files); }}
+      >
+        <input ref={ref} type="file" multiple accept={VIDEO_ACCEPT} hidden onChange={(e) => { if (e.target.files.length) addFiles(e.target.files); e.target.value = ''; }} />
+        <div className="vd-empty">
+          <CloudUpload size={22} />
+          <div>
+            <b>{eps.length ? 'Juntar mais episódios' : 'Enviar episódios'}</b> — arrasta vários ficheiros para aqui ou clica para escolher
+            <div className="small muted">A temporada e o episódio são lidos do nome (S01E02, 1x02, …). Ficam <span className="mono">{imdbid || '<imdbid>'}_s01_e02.&lt;ext&gt;</span> no disco <b>{disk || '—'}</b>. Sem ficheiros, registas um episódio que já está no disco.</div>
+          </div>
+        </div>
+      </div>
+      {eps.length > 0 && (
+        <div className="eps-table">
+          <div className="eps-head small muted">
+            <span>{eps.length} ficheiro(s) · {formatBytes(total)}</span>
+            {!busy && <button className="btn btn-sm btn-ghost" onClick={() => setEps((c) => c.filter((x) => x.status === 'done'))}>Limpar</button>}
+          </div>
+          {eps.map((x) => (
+            <div key={x.key} className={`eps-row ${problems[x.key] ? 'bad' : ''} ${x.status}`}>
+              <span className="eps-st">
+                {x.status === 'done' ? <CheckCircle2 size={15} className="ok" /> : x.status === 'error' ? <AlertTriangle size={15} className="err" /> : x.status === 'upload' ? <Spinner size={14} /> : <FileVideo size={15} className="muted" />}
+              </span>
+              <span className="grow eps-name">
+                <span className="ellipsis small" title={x.file.name}>{x.file.name}</span>
+                <span className="small muted">
+                  {formatBytes(x.file.size)}
+                  {x.status === 'upload' && ` · ${Math.round(((x.sent || 0) / x.file.size) * 100)}%${x.speed ? ` · ${formatBytes(x.speed)}/s` : ''}`}
+                  {x.status === 'done' && (x.queued ? <> · <Clock size={11} /> na fila de conversão</> : ' · guardado')}
+                  {x.status === 'error' && <span className="err"> · {x.error}</span>}
+                  {problems[x.key] && x.status !== 'done' && <span className="warn"> · {problems[x.key]}</span>}
+                </span>
+                {x.status === 'upload' && <Progress value={((x.sent || 0) / x.file.size) * 100} state="info" />}
+              </span>
+              <label className="eps-num">T<input className="input input-sm mono" value={x.season} disabled={busy || x.status === 'done' || !!x.mediaId} onChange={(e) => setEp(x.key, { season: e.target.value.replace(/\D/g, '') })} /></label>
+              <label className="eps-num">E<input className="input input-sm mono" value={x.episode} disabled={busy || x.status === 'done' || !!x.mediaId} onChange={(e) => setEp(x.key, { episode: e.target.value.replace(/\D/g, '') })} /></label>
+              <span className="mono small eps-code">{x.season !== '' && x.episode !== '' ? epCode(Number(x.season), Number(x.episode)) : '—'}</span>
+              {!busy && x.status !== 'done' && <button className="icon-btn" title="Tirar" onClick={() => setEps((c) => c.filter((y) => y.key !== x.key))}><X size={14} /></button>}
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
 }
 
 function VideoDrop({ video, setVideo, up, dragOver, setDragOver, vidRef, hasFile, dest, disk }) {
@@ -372,7 +513,7 @@ function VideoDrop({ video, setVideo, up, dragOver, setDragOver, vidRef, hasFile
       <div className={`video-drop busy ${up.phase}`}>
         <div className="vd-head">
           {up.phase === 'done' ? <CheckCircle2 size={18} className="ok" /> : up.phase === 'error' ? <AlertTriangle size={18} className="err" /> : <Spinner size={16} />}
-          <b>{{ upload: 'A enviar o vídeo…', convert: 'A converter para MP4…', done: 'Vídeo guardado', error: 'Falhou' }[up.phase]}</b>
+          <b>{{ upload: 'A enviar o vídeo…', convert: 'A converter para MP4…', done: up.queued ? 'Vídeo guardado · na fila de conversão' : 'Vídeo guardado', error: 'Falhou' }[up.phase]}</b>
           <span className="grow" />
           <span className="mono small">{up.phase === 'upload' ? `${formatBytes(up.sent)} / ${formatBytes(up.total)}${up.speed ? ` · ${formatBytes(up.speed)}/s` : ''}` : up.phase === 'convert' ? `${(up.progress || 0).toFixed(1)}%${up.speed ? ` · ${up.speed}x` : ''}` : ''}</span>
         </div>
@@ -401,7 +542,7 @@ function VideoDrop({ video, setVideo, up, dragOver, setDragOver, vidRef, hasFile
           <FileVideo size={18} />
           <div className="grow vd-name">
             <b className="ellipsis">{video.name}</b>
-            <div className="small muted">{formatBytes(video.size)} · fica <span className="mono">{dest}</span> no disco <b>{disk || '—'}</b>{ext !== 'mp4' && <> · <span className="warn">.{ext} é convertido para MP4</span></>}{hasFile && <> · <span className="warn">substitui o vídeo atual</span></>}</div>
+            <div className="small muted">{formatBytes(video.size)} · fica <span className="mono">{dest}</span> no disco <b>{disk || '—'}</b>{ext !== 'mp4' && <> · <span className="warn">fica .{ext} (converte com o switch abaixo ou mais tarde)</span></>}{hasFile && <> · <span className="warn">substitui o vídeo atual</span></>}</div>
           </div>
           <button className="icon-btn" title="Tirar" onClick={() => setVideo(null)}><X size={15} /></button>
         </div>
@@ -410,7 +551,7 @@ function VideoDrop({ video, setVideo, up, dragOver, setDragOver, vidRef, hasFile
           <CloudUpload size={22} />
           <div>
             <b>{hasFile ? 'Substituir o vídeo' : 'Enviar o vídeo'}</b> — arrasta para aqui ou clica para escolher
-            <div className="small muted">MP4, MKV, AVI, MOV… Fica com o nome <span className="mono">{dest}</span>; outros formatos são convertidos para MP4 (Definições → Conversão).</div>
+            <div className="small muted">MP4, MKV, AVI, MOV… Fica com o nome <span className="mono">{dest}</span> e a extensão original; a conversão para MP4 é opcional e vai sempre para a fila.</div>
           </div>
         </div>
       )}

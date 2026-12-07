@@ -117,8 +117,8 @@ export function timeAgo(iso) {
  * Envia um vídeo para um título, por partes (passa por proxies com limite de tamanho e
  * repete só a parte que falhar). onProgress({ sent, total, speed }).
  */
-export async function uploadVideo(mediaId, file, { replace = false, onProgress, signal } = {}) {
-  const start = await api('/admin/uploads', { method: 'POST', body: { mediaId, filename: file.name, size: file.size, replace }, signal });
+export async function uploadVideo(mediaId, file, { replace = false, convert = false, onProgress, signal } = {}) {
+  const start = await api('/admin/uploads', { method: 'POST', body: { mediaId, filename: file.name, size: file.size, replace, convert }, signal });
   const { id, chunkSize } = start;
   let offset = 0;
   const t0 = Date.now();
@@ -150,4 +150,18 @@ export async function uploadVideo(mediaId, file, { replace = false, onProgress, 
     api(`/admin/uploads/${id}`, { method: 'DELETE' }).catch(() => {});
     throw e;
   }
+}
+
+/** temporada/episódio a partir do nome do ficheiro (S01E02, 1x02, _s01_e02, Season 1 Episode 2…) */
+export function parseEpisodeName(raw) {
+  const s = String(raw || '').replace(/\.[^.]+$/, '');
+  let m = s.match(/S(\d{1,2})[ ._-]*E(\d{1,3})/i);
+  if (m) return { season: Number(m[1]), episode: Number(m[2]) };
+  m = s.match(/(?:^|[^a-z0-9])(\d{1,2})x(\d{1,3})(?:[^0-9]|$)/i);
+  if (m) return { season: Number(m[1]), episode: Number(m[2]) };
+  const sm = s.match(/(?:season|temporada|temp|s)[ ._-]*(\d{1,2})(?![0-9])/i);
+  const em = s.match(/(?:episode|epis[oó]dio|ep|e)[ ._-]*(\d{1,3})(?![0-9])/i);
+  if (sm && em) return { season: Number(sm[1]), episode: Number(em[1]) };
+  if (em) return { season: null, episode: Number(em[1]) };
+  return { season: null, episode: null };
 }

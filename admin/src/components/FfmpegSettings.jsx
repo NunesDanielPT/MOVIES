@@ -32,7 +32,7 @@ export default function FfmpegSettings({ s, set, Toggle }) {
         <h3><MonitorPlay size={17} />Conversão para MP4 (ffmpeg)</h3>
         <button className="btn btn-sm btn-ghost" onClick={() => load(true)} disabled={loading}>{loading ? <Spinner size={14} /> : <RefreshCw size={14} />}Detetar de novo</button>
       </div>
-      <p className="small muted">Usado ao importar torrents e ao enviar vídeos na Biblioteca. Ficheiros que o browser já toca (H.264/HEVC/VP9/AV1 8-bit) só mudam de contentor para MP4, sem perder qualidade — a menos que escolhas recodificar sempre.</p>
+      <p className="small muted">As conversões nunca começam sozinhas: entram na fila quando as pedes (Biblioteca, ou o switch ao importar/enviar). Ficheiros que o browser já toca (H.264/HEVC/VP9/AV1 8-bit) só mudam de contentor para MP4, sem perder qualidade — a menos que escolhas recodificar sempre.</p>
 
       <div className="hw-cards">
         <HwCard icon={Zap} title="NVIDIA (NVENC)" st={hw?.nvidia} extra={hw?.nvidia?.gpus?.map((g) => `${g.name} · ${g.memory} · driver ${g.driver}`).join(' · ')} loading={!info} />
@@ -45,6 +45,7 @@ export default function FfmpegSettings({ s, set, Toggle }) {
       </div>
 
       <div className="form-grid cols-4 mt">
+        {sel('ffmpeg_concurrency', 'Conversões em simultâneo', 'As outras esperam na fila. Mais de 1 só compensa com GPU ou muitos núcleos.', [['1', '1 de cada vez'], ['2', '2 ao mesmo tempo'], ['3', '3 ao mesmo tempo'], ['4', '4 ao mesmo tempo'], ['6', '6 ao mesmo tempo'], ['8', '8 ao mesmo tempo']])}
         {sel('ffmpeg_hw', 'Aceleração por hardware', 'Automático testa a NVIDIA, depois a Intel/AMD, senão usa o CPU.')}
         {s.ffmpeg_hw === 'nvidia' || (s.ffmpeg_hw === 'auto' && hw?.nvidia?.available) ? sel('ffmpeg_gpu', 'GPU NVIDIA', 'Qual placa usar', nvidiaOpts) : null}
         {s.ffmpeg_hw === 'intel' || (s.ffmpeg_hw === 'auto' && !hw?.nvidia?.available && hw?.intel?.available) ? sel('ffmpeg_vaapi_device', 'Dispositivo VAAPI', 'Normalmente /dev/dri/renderD128', vaapiOpts) : null}

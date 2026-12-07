@@ -26,7 +26,7 @@ import { queryLogs, getLog, logStats, clearLogs } from '../lib/httplog.js';
 import { auditMiddleware, queryAudit, auditFacets } from '../lib/audit.js';
 import { diagnoseHost, fallbackServers } from '../lib/netfix.js';
 import axios from 'axios';
-import { listJobs, startFileJob, startConvertJob, probe, cancelJob, activeJobFor, extractEmbeddedSubtitle } from '../lib/jobs.js';
+import { listJobs, startFileJob, startConvertJob, probe, cancelJob, activeJobFor, extractEmbeddedSubtitle, pump as pumpConvert } from '../lib/jobs.js';
 import { createUpload, writeChunk, finishUpload, cancelUpload, getUpload, CHUNK as UPLOAD_CHUNK } from '../lib/uploads.js';
 import express from 'express';
 import { ut, testUTorrent } from '../lib/client.js';
@@ -137,9 +137,11 @@ r.post('/admin/media', asyncHandler(async (req, res) => {
 
 /* ---------------- envio de vídeo (por partes) ---------------- */
 
-/** destino do vídeo de um título: sempre MP4, pelo padrão das Definições ({imdbid}.mp4 …) */
-function uploadDest(m) {
-  return resolveMediaFile({ ...m, file_path: null, ext: 'mp4' });
+/** destino do vídeo de um título, com a extensão do ficheiro enviado ({imdbid}.mkv …); a conversão para MP4 é feita depois, na fila */
+function uploadDest(m, filename) {
+  const ext = path.extname(String(filename || '')).replace('.', '').toLowerCase() || 'mp4';
+  if (!/^[a-z0-9]{2,5}$/.test(ext)) throw new HttpError(400, `Extensão inválida: .${ext}`);
+  return resolveMediaFile({ ...m, file_path: null, ext });
 }
 
 r.post('/admin/uploads', asyncHandler(async (req, res) => {
@@ -147,11 +149,11 @@ r.post('/admin/uploads', asyncHandler(async (req, res) => {
   const m = await getMedia(String(b.mediaId || ''));
   if (!m) throw new HttpError(404, 'Título não encontrado');
   if (!m.imdbid) throw new HttpError(400, 'O título precisa de IMDb ID — o ficheiro fica com o nome {imdbid}.mp4');
-  const dest = uploadDest(m);
+  const dest = uploadDest(m, b.filename);
   if (!dest) throw new HttpError(400, `O disco "${m.disk}" não existe em Discos`);
   if (!b.replace && (await exists(dest))) throw new HttpError(409, `Já existe ${path.basename(dest)} — escolhe substituir`);
-  const out = await createUpload({ mediaId: m.id, filename: b.filename, size: b.size, destFile: dest });
-  res.locals.audit = { entityId: m.id, entityName: m.name, summary: `Começou a enviar ${b.filename} (${(Number(b.size) / 1e9).toFixed(2)} GB) → ${path.basename(dest)}` };
+  const out = await createUpload({ mediaId: m.id, filename: b.filename, size: b.size, destFile: dest, convert: !!b.convert });
+  res.locals.audit = { entityId: m.id, entityName: m.name, summary: `Começou a enviar ${b.filename} (${(Number(b.size) / 1e9).toFixed(2)} GB) → ${path.basename(dest)}${b.convert ? ' (fila de conversão)' : ''}` };
   res.status(201).json({ ...out, dest });
 }));
 
@@ -169,35 +171,35 @@ r.post('/admin/uploads/:id/complete', asyncHandler(async (req, res) => {
   if (!m) { await cancelUpload(req.params.id); throw new HttpError(404, 'O título foi apagado entretanto'); }
   const up = await finishUpload(req.params.id);
   const dest = up.destFile;
-  if (await exists(dest)) await fsp.unlink(dest); // substituir (já confirmado ao começar)
 
   let info = null;
   try { info = await probe(up.tmp); } catch { /* não é vídeo? */ }
   if (!info?.video) { await fsp.unlink(up.tmp).catch(() => {}); throw new HttpError(400, 'O ficheiro enviado não tem vídeo (ou o ffprobe não o conseguiu ler)'); }
 
-  // MP4 que o browser já toca → só renomear (instantâneo)
-  const vOk = ['h264', 'hevc', 'vp9', 'av1'].includes(info.video.codec_name) && !/10|12/.test(info.video.pix_fmt || '');
-  const aOk = !info.audio[0] || info.audio[0].codec_name === 'aac' || info.audio[0].codec_name === 'mp3';
-  const label = `${m.name}${m.season != null ? ` T${m.season}E${m.episode}` : ''} → ${path.basename(dest)}`;
-  const patch = { ext: 'mp4' };
+  // o ficheiro antigo do título (outra extensão) é substituído pelo novo
+  const old = resolveMediaFile(m);
+  if (await exists(dest)) await fsp.unlink(dest);
+  await fsp.rename(up.tmp, dest);
+  if (old && path.resolve(old) !== path.resolve(dest) && (await exists(old))) await fsp.unlink(old).catch(() => {});
+  const patch = { ext: up.ext };
   if (m.file_path) patch.file_path = null;
-
-  if (up.ext === 'mp4' && vOk && aOk && S.ffmpeg?.videoMode !== 'always') {
-    await fsp.rename(up.tmp, dest);
-    await updateMedia(m.id, patch);
-    res.locals.audit = { entityId: m.id, entityName: m.name, summary: `Vídeo enviado (${up.filename}) → ${dest}` };
-    return res.json({ done: true, path: dest, converted: false });
+  // legenda embutida (.mkv) → aproveitada já, sem esperar pela conversão
+  if (!m.subtitle && up.ext !== 'mp4' && S.ffmpeg?.extractSubs !== false) {
+    const vtt = await extractEmbeddedSubtitle(dest, info).catch(() => null);
+    if (vtt) patch.subtitle = toVttDataUri(Buffer.from(vtt, 'utf8'), 'x.vtt');
   }
-  const job = startConvertJob({
-    src: up.tmp, dest, mode: 'move', label,
-    onDone: async ({ subtitleVtt }) => {
-      const p2 = { ...patch };
-      if (subtitleVtt && !m.subtitle) p2.subtitle = toVttDataUri(Buffer.from(subtitleVtt, 'utf8'), 'x.vtt');
-      await updateMedia(m.id, p2);
-    },
-  });
-  res.locals.audit = { entityId: m.id, entityName: m.name, summary: `Vídeo enviado (${up.filename}) → a converter para ${dest}` };
-  res.json({ done: false, job, path: dest, converted: true });
+  const fresh = await updateMedia(m.id, patch);
+
+  // conversão só se foi pedida (switch) — e sempre pela fila
+  let job = null;
+  if (up.convert) {
+    const vOk = ['h264', 'hevc'].includes(info.video.codec_name) && !/10|12/.test(info.video.pix_fmt || '');
+    const aOk = !info.audio[0] || info.audio[0].codec_name === 'aac' || info.audio[0].codec_name === 'mp3';
+    const needs = up.ext !== 'mp4' || !vOk || !aOk || S.ffmpeg?.videoMode === 'always';
+    if (needs) job = await startLibraryConvert(fresh || { ...m, ...patch }, { force: up.ext === 'mp4' });
+  }
+  res.locals.audit = { entityId: m.id, entityName: m.name, summary: `Vídeo enviado (${up.filename}) → ${dest}${job ? ' · na fila de conversão' : ''}` };
+  res.json({ done: true, path: dest, converted: false, queued: !!job, job });
 }));
 
 /* ---------------- converter vídeos da biblioteca para MP4 ---------------- */
@@ -263,7 +265,7 @@ r.post('/admin/media/move', asyncHandler(async (req, res) => {
   res.json({ started: jobs.length, jobs, skipped });
 }));
 
-// converter vários (ex.: episódios de uma série, filmes selecionados) — entram na fila, um de cada vez
+// converter vários (ex.: episódios de uma série, filmes selecionados) — entram na fila
 r.post('/admin/media/convert', asyncHandler(async (req, res) => {
   const ids = Array.isArray(req.body?.ids) ? req.body.ids.map(String).slice(0, 2000) : [];
   if (!ids.length) throw new HttpError(400, 'Nenhum título escolhido');
@@ -710,7 +712,9 @@ r.post('/admin/torrents/:hash/import', asyncHandler(async (req, res) => {
   const created = [];
   const jobs = [];
   const errors = [];
+  const wantConvert = !!b.convert; // switch "pôr na fila de conversão" (desligado por omissão)
   for (const it of items) {
+    let mediaReady = null;
     const file = t.files[it.fileIndex];
     const label = type === 'series' ? `S${String(it.season).padStart(2, '0')}E${String(it.episode).padStart(2, '0')}` : name;
     try {
@@ -730,8 +734,18 @@ r.post('/admin/torrents/:hash/import', asyncHandler(async (req, res) => {
       if (dup.length) throw new Error('já está na biblioteca');
 
       const filePath = null;
-      // os ficheiros do torrent nunca são alterados: ligação/cópia para a biblioteca, sem conversão
-      jobs.push(startFileJob({ src, dest, mode, label: `${path.basename(dest)} → ${disk}` }));
+      // os ficheiros do torrent nunca são alterados: ligação/cópia para a biblioteca.
+      // Só se for pedido (switch "pôr na fila de conversão") é que, depois da cópia, o ficheiro da biblioteca entra na fila.
+      const mediaP = new Promise((r2) => { mediaReady = r2; });
+      jobs.push(startFileJob({
+        src, dest, mode, label: `${path.basename(dest)} → ${disk}`,
+        onDone: async () => {
+          const mid = await mediaP;
+          if (!mid || !wantConvert || ext === 'mp4') return;
+          const fresh = await getMedia(mid);
+          if (fresh) await startLibraryConvert(fresh).catch(() => {});
+        },
+      }));
 
       let subtitle = null;
       const subIdx = it.subtitleFileIndex ?? (type === 'series' ? matchSubtitle(t.files, season, episode) : null);
@@ -757,6 +771,7 @@ r.post('/admin/torrents/:hash/import', asyncHandler(async (req, res) => {
         file_path: filePath,
         torrent_hash: t.hash,
       });
+      mediaReady(media.id);
       // sem legenda e o ficheiro tem uma embutida (ex.: .mkv) → extrai em segundo plano (só lê o ficheiro)
       if (!subtitle && ext !== 'mp4' && S.ffmpeg?.extractSubs !== false) {
         extractEmbeddedSubtitle(src).then(async (vtt) => {
@@ -767,6 +782,7 @@ r.post('/admin/torrents/:hash/import', asyncHandler(async (req, res) => {
       }
       created.push(toPublic(media));
     } catch (e) {
+      mediaReady?.(null);
       errors.push({ item: label, error: e.message });
     }
   }
@@ -920,6 +936,7 @@ r.put('/admin/settings', asyncHandler(async (req, res) => {
   }
   const before = publicSettings();
   const after = await saveSettings(body);
+  pumpConvert(); // mais conversões em simultâneo → arranca já as que estão na fila
   res.locals.audit = { before, after };
   res.json(after);
 }));
