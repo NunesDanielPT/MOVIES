@@ -1,9 +1,62 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Wand2, Square, Clock, CheckCircle2, AlertTriangle, RefreshCw } from 'lucide-react';
+import { Wand2, Square, Clock, CheckCircle2, AlertTriangle, RefreshCw, VolumeX, MonitorX } from 'lucide-react';
 import { api } from '../api.js';
 import { Progress, Spinner, useToast, useConfirm } from './ui.jsx';
 
 export const isMp4 = (ext) => String(ext || '').replace(/^\./, '').toLowerCase() === 'mp4';
+
+/* ---------------- compatibilidade com o browser (coluna media.compat, ver api/src/lib/compat.js) ---------------- */
+
+const CODEC_NAMES = { ac3: 'AC3 (Dolby Digital)', eac3: 'E-AC3 (Dolby Digital Plus)', dts: 'DTS', truehd: 'Dolby TrueHD', flac: 'FLAC', opus: 'Opus', vorbis: 'Vorbis', pcm_s16le: 'PCM', mpeg4: 'MPEG-4 / XviD', msmpeg4v3: 'DivX', 'h264-10bit': 'H.264 10-bit', vc1: 'VC-1', mpeg2video: 'MPEG-2' };
+const codecName = (c) => CODEC_NAMES[c] || String(c || '').toUpperCase();
+
+/** 'audio:ac3,container:mkv' → [{ type, codec }] */
+export function compatIssues(compat) {
+  if (!compat) return [];
+  return String(compat).split(',').filter(Boolean).map((x) => { const [type, codec = ''] = x.split(':'); return { type, codec }; });
+}
+/** tem algo que a conversão corrige? */
+export const needsFix = (compat) => compatIssues(compat).some((x) => ['audio', 'video', 'container'].includes(x.type));
+/** frase curta a explicar o problema */
+export function compatText(compat) {
+  const parts = compatIssues(compat).map((x) => (
+    x.type === 'audio' ? `áudio ${codecName(x.codec)} — o browser toca o vídeo sem som`
+      : x.type === 'video' ? `vídeo ${codecName(x.codec)} — o browser pode não o mostrar`
+        : x.type === 'container' ? `ficheiro .${x.codec} — não é MP4`
+          : 'não foi possível ler o ficheiro'
+  ));
+  return parts.join(' · ');
+}
+
+/** etiquetas para listas: "Sem som" / "Vídeo" (o .mkv já tem a sua própria etiqueta) */
+export function CompatBadge({ compat, variant = 'badge' }) {
+  const issues = compatIssues(compat);
+  if (!issues.length) return null;
+  const cls = variant === 'tag' ? 'tag tag-warn ext-tag' : 'badge badge-warn';
+  const title = `${compatText(compat)}. Clica em "Corrigir" para converter só o que falha.`;
+  return (<>
+    {issues.some((x) => x.type === 'audio') && <span className={cls} title={title}><VolumeX size={12} />Sem som</span>}
+    {issues.some((x) => x.type === 'video') && <span className={cls} title={title}><MonitorX size={12} />Vídeo</span>}
+    {issues.some((x) => x.type === 'erro') && <span className={cls} title={title}><AlertTriangle size={12} />Ilegível</span>}
+  </>);
+}
+
+/**
+ * Corrigir pela fila: body = { ids } | { series } | { all: true }.
+ * Pergunta antes; devolve true se entrou alguma coisa na fila.
+ */
+export async function fixCompat(body, { confirm, toast, count, what = 'título(s)' }) {
+  if (confirm && !(await confirm({
+    title: `Corrigir ${count ? `${count} ` : ''}${what}?`,
+    message: 'Entram na fila de conversão e são feitos um de cada vez (ou quantos estiverem em Definições → Conversão → "conversões ao mesmo tempo"), com o ffmpeg em prioridade baixa, para o disco e o CPU não irem ao máximo. Só é convertido o que falha: se for só o som (AC3/DTS), o vídeo é copiado tal como está e cada episódio demora um ou dois minutos. O ficheiro original só é substituído no fim, se correr bem.',
+    confirmLabel: 'Corrigir',
+  }))) return false;
+  try {
+    const r = await api('/admin/compat/fix', { method: 'POST', body });
+    toast?.(`${r.queued} na fila para corrigir${r.skipped.length ? ` · ${r.skipped.length} ignorado(s)${r.skipped[0]?.error ? `: ${r.skipped[0].error}` : ''}` : ''}`, r.queued ? 'success' : 'info');
+    return r.queued > 0;
+  } catch (e) { toast?.(e.message, 'error'); return false; }
+}
 
 /**
  * Tarefas de conversão por título (mediaId → tarefa), atualizadas de 2 em 2 s enquanto houver alguma ativa.
@@ -110,6 +163,26 @@ export function ConvertBlock({ media, onDone }) {
 
   const ext = String(media.ext || '').toUpperCase();
   const busy = job && (job.state === 'queued' || job.state === 'running');
+
+  // já em MP4 mas com som/vídeo que o browser não toca → corrigir (só o que falha)
+  if (isMp4(media.ext) && !busy && needsFix(media.compat)) {
+    return (
+      <div className="convert-block">
+        <div className="small"><b>Não toca bem no browser:</b> {compatText(media.compat)}.</div>
+        <div className="small muted">A correção converte só o que falha (ex.: o áudio para AAC) e copia o resto tal como está.</div>
+        {job?.state === 'error' && <div className="small err">Última tentativa falhou: {job.error}</div>}
+        <button className="btn btn-sm btn-primary" disabled={starting || !media.file_exists} onClick={async () => {
+          setStarting(true);
+          try {
+            const r = await api('/admin/compat/fix', { method: 'POST', body: { ids: [media.id] } });
+            if (r.jobs?.[0]) { setJob(r.jobs[0]); toast('Na fila para corrigir'); } else toast(r.skipped?.[0]?.error || 'Nada a corrigir', 'info');
+          } catch (e) { toast(e.message, 'error'); } finally { setStarting(false); }
+        }}>
+          {starting ? <Spinner size={14} /> : <Wand2 size={14} />}Corrigir
+        </button>
+      </div>
+    );
+  }
 
   // já em MP4: só a opção de reconverter (discreta)
   if (isMp4(media.ext) && !busy) {

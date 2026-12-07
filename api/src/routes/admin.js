@@ -27,6 +27,7 @@ import { auditMiddleware, queryAudit, auditFacets } from '../lib/audit.js';
 import { diagnoseHost, fallbackServers } from '../lib/netfix.js';
 import axios from 'axios';
 import { listJobs, startFileJob, startConvertJob, probe, cancelJob, activeJobFor, startSubtitleJob, pump as pumpConvert, pumpFiles } from '../lib/jobs.js';
+import { analyzeMedia, resetCompat, compatSummary, rescanAll, isFixable } from '../lib/compat.js';
 import { createUpload, writeChunk, finishUpload, cancelUpload, getUpload, CHUNK as UPLOAD_CHUNK } from '../lib/uploads.js';
 import express from 'express';
 import { ut, testUTorrent } from '../lib/client.js';
@@ -111,8 +112,8 @@ r.get('/admin/media/refresh-imdb-all', (req, res) => res.json(imdbBulkStatus()))
 r.post('/admin/media/refresh-imdb-all/cancel', (req, res) => res.json(cancelImdbBulk()));
 
 r.get('/admin/media', asyncHandler(async (req, res) => {
-  const { q, type, disk, sort, page, limit } = req.query;
-  res.json(await listMedia({ q, type, disk, sort, page, limit, lite: true, admin: true }));
+  const { q, type, disk, sort, page, limit, compat } = req.query;
+  res.json(await listMedia({ q, type, disk, sort, page, limit, compat, lite: true, admin: true }));
 }));
 
 r.get('/admin/media/:id', asyncHandler(async (req, res) => {
@@ -121,7 +122,7 @@ r.get('/admin/media/:id', asyncHandler(async (req, res) => {
   let fileExists = false;
   const file = resolveMediaFile(m);
   if (file) fileExists = await fsp.access(file).then(() => true, () => false);
-  res.json({ ...toPublic(m), plot: m.plot, genre: m.genre, file_path: m.file_path, torrent_hash: m.torrent_hash, resolved_file: file, file_exists: fileExists, convert_job: activeJobFor(m.id) });
+  res.json({ ...toPublic(m), plot: m.plot, genre: m.genre, file_path: m.file_path, torrent_hash: m.torrent_hash, resolved_file: file, file_exists: fileExists, convert_job: activeJobFor(m.id), compat: m.compat ?? null });
 }));
 
 r.post('/admin/media', asyncHandler(async (req, res) => {
@@ -197,6 +198,7 @@ r.post('/admin/uploads/:id/complete', asyncHandler(async (req, res) => {
   const patch = { ext: up.ext };
   if (m.file_path) patch.file_path = null;
   const fresh = await updateMedia(m.id, patch);
+  resetCompat(m.id).catch(() => {});
 
   // conversão só se foi pedida (switch) — e sempre pela fila
   let job = null;
@@ -216,10 +218,13 @@ r.post('/admin/uploads/:id/complete', asyncHandler(async (req, res) => {
 
 const PLAYABLE_EXT = new Set(['mp4']);
 
-/** põe na fila a conversão de um título da biblioteca (o original só é apagado no fim, se correr bem) */
-async function startLibraryConvert(m, { force = false } = {}) {
+/**
+ * põe na fila a conversão de um título da biblioteca (o original só é apagado no fim, se correr bem)
+ * fix = corrigir só o que o browser não toca (ex.: MP4 com áudio AC3 → áudio para AAC, vídeo copiado tal como está)
+ */
+async function startLibraryConvert(m, { force = false, fix = false } = {}) {
   const mp4 = PLAYABLE_EXT.has(String(m.ext || '').toLowerCase());
-  if (mp4 && !force) throw new HttpError(400, 'Já está em MP4 (usa "Reconverter" para voltar a converter com as definições atuais do ffmpeg)');
+  if (mp4 && !force && !fix) throw new HttpError(400, 'Já está em MP4 (usa "Reconverter" para voltar a converter com as definições atuais do ffmpeg)');
   const busy = activeJobFor(m.id);
   if (busy) throw new HttpError(409, busy.state === 'queued' ? 'Já está na fila de conversão' : 'Já está a ser convertido');
   const src = resolveMediaFile(m);
@@ -230,14 +235,15 @@ async function startLibraryConvert(m, { force = false } = {}) {
   const dest = mp4 ? src : (newFilePath ? resolveMediaFile({ ...m, file_path: newFilePath }) : resolveMediaFile({ ...m, file_path: null, ext: 'mp4' }));
   if (!dest) throw new HttpError(400, 'Caminho de destino inválido');
   if (!mp4 && await exists(dest)) throw new HttpError(409, `Já existe ${path.basename(dest)} — apaga-o ou renomeia-o primeiro`);
-  const label = `${m.name}${m.season != null ? ` T${m.season}E${m.episode}` : ''}: ${mp4 ? `${path.basename(src)} (reconversão)` : `${path.basename(src)} → ${path.basename(dest)}`}`;
+  const label = `${m.name}${m.season != null ? ` T${m.season}E${m.episode}` : ''}: ${mp4 ? `${path.basename(src)} (${fix && !force ? `correção: ${String(m.compat || '').replace(/,/g, ', ')}` : 'reconversão'})` : `${path.basename(src)} → ${path.basename(dest)}`}`;
   return startConvertJob({
-    src, dest, mode: 'move', label, mediaId: m.id, force: mp4 || force,
+    src, dest, mode: 'move', label, mediaId: m.id, force: force || (mp4 && !fix),
     onDone: async ({ subtitleVtt }) => {
       const patch = { ext: 'mp4', file_path: newFilePath };
       const [[row]] = await pool.query('SELECT subtitle IS NULL AS none FROM media WHERE id = ?', [m.id]);
       if (subtitleVtt && row?.none) patch.subtitle = toVttDataUri(Buffer.from(subtitleVtt, 'utf8'), 'x.vtt');
-      await updateMedia(m.id, patch);
+      const after = await updateMedia(m.id, patch);
+      await analyzeMedia(after).catch(() => {});
     },
   });
 }
@@ -292,6 +298,57 @@ r.post('/admin/media/convert', asyncHandler(async (req, res) => {
   res.json({ queued: jobs.length, jobs, skipped });
 }));
 
+/* ---------------- compatibilidade com o browser (lib/compat.js) ---------------- */
+
+// contagens para o aviso na Biblioteca
+r.get('/admin/compat', asyncHandler(async (req, res) => res.json(await compatSummary())));
+
+// volta a analisar tudo (devagar, em segundo plano)
+r.post('/admin/compat/rescan', asyncHandler(async (req, res) => {
+  await rescanAll();
+  res.locals.audit = { summary: 'Nova análise de compatibilidade da biblioteca' };
+  res.json(await compatSummary());
+}));
+
+// analisa já um título (ex.: botão "analisar" no editor)
+r.post('/admin/media/:id/compat', asyncHandler(async (req, res) => {
+  const m = await getMedia(req.params.id);
+  if (!m) throw new HttpError(404, 'Não encontrado');
+  const compat = await analyzeMedia(m);
+  if (compat === null) throw new HttpError(404, `O ficheiro não está acessível no disco "${m.disk}"`);
+  res.json({ id: m.id, compat });
+}));
+
+/**
+ * Corrigir o que não toca no browser — tudo entra na fila de conversão (uma de cada vez por defeito,
+ * Definições → Conversão → "conversões ao mesmo tempo"), por isso o disco e o CPU não vão ao máximo.
+ * Corpo: { ids: [...] } | { series: ['Nome', …] } | { all: true }
+ * Só o que falha é convertido: áudio AC3/DTS → AAC com o vídeo copiado (rápido); vídeo só se for preciso.
+ */
+r.post('/admin/compat/fix', asyncHandler(async (req, res) => {
+  const b = req.body || {};
+  let rows = [];
+  if (b.all) {
+    [rows] = await pool.query("SELECT * FROM media WHERE compat IS NOT NULL AND compat <> '' AND compat NOT LIKE 'erro:%' ORDER BY type, name, season, episode");
+  } else if (Array.isArray(b.series) && b.series.length) {
+    const names = b.series.map(String).slice(0, 500);
+    [rows] = await pool.query(`SELECT * FROM media WHERE type = 'series' AND name IN (${names.map(() => '?').join(',')}) ORDER BY name, season, episode`, names);
+  } else {
+    const ids = Array.isArray(b.ids) ? b.ids.map(String).slice(0, 2000) : [];
+    if (!ids.length) throw new HttpError(400, 'Nenhum título escolhido');
+    [rows] = await pool.query(`SELECT * FROM media WHERE id IN (${ids.map(() => '?').join(',')}) ORDER BY type, name, season, episode`, ids);
+  }
+  const jobs = [];
+  const skipped = [];
+  for (const m of rows) {
+    if (m.compat === null) { skipped.push({ id: m.id, name: m.name, error: 'ainda não foi analisado' }); continue; }
+    if (!isFixable(m.compat)) continue; // já toca bem
+    try { jobs.push(await startLibraryConvert(m, { fix: true })); } catch (e) { skipped.push({ id: m.id, name: m.name, error: e.message }); }
+  }
+  res.locals.audit = { summary: `${jobs.length} na fila para corrigir (som/vídeo)${skipped.length ? ` · ${skipped.length} ignorado(s)` : ''}` };
+  res.json({ queued: jobs.length, jobs, skipped });
+}));
+
 r.post('/admin/media/:id/convert', asyncHandler(async (req, res) => {
   const m = await getMedia(req.params.id);
   if (!m) throw new HttpError(404, 'Não encontrado');
@@ -306,6 +363,8 @@ async function updateWithRename(id, b) {
   const before = await getMedia(id);
   if (!before) throw new HttpError(404, 'Não encontrado');
   const after = await updateMedia(id, b);
+  // outro ficheiro/disco/extensão → volta a ver se toca no browser
+  if (['ext', 'disk', 'file_path'].some((k) => k in b && String(b[k] ?? '') !== String(before[k] ?? ''))) resetCompat(id).catch(() => {});
   let renamed = null;
   if (b.renameFile !== false && !before.file_path) {
     const from = resolveMediaFile(before);
@@ -754,6 +813,8 @@ r.post('/admin/torrents/:hash/import', asyncHandler(async (req, res) => {
         src, dest, mode, label: `${path.basename(dest)} → ${disk}`,
         onDone: async () => {
           const mid = await mediaP;
+          // vê logo se toca no browser (ex.: MP4 com áudio AC3 → aviso "sem som" na Biblioteca)
+          if (mid) await analyzeMedia(await getMedia(mid)).catch(() => {});
           if (!mid || ext === 'mp4') return;
           const fresh = await getMedia(mid);
           if (!fresh) return;

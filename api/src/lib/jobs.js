@@ -398,7 +398,8 @@ export function startConvertJob({ src, dest, mode = 'copy', label, onDone, media
       const attempt = { backend, label: how, copyVideo, command: job.command, startedAt: new Date().toISOString(), stderr: '' };
       attempts.push(attempt);
       return new Promise((resolve, reject) => {
-        const p = spawn('ffmpeg', args);
+        // prioridade baixa: o resto do servidor (site, streams, Docker) passa à frente
+        const p = S.ffmpeg?.lowPriority !== false ? spawn('nice', ['-n', '15', 'ffmpeg', ...args]) : spawn('ffmpeg', args);
         job.pid = p.pid;
         let stopped = false;
         stoppers.set(job.id, () => { stopped = true; try { p.kill('SIGKILL'); } catch { /* já saiu */ } });
