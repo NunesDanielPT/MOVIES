@@ -14,13 +14,40 @@
  * Os títulos antigos são analisados em segundo plano, um de cada vez e devagar (startCompatScanner).
  */
 import fsp from 'node:fs/promises';
+import { spawn } from 'node:child_process';
 import { pool } from '../db.js';
-import { probe } from './jobs.js';
 import { resolveMediaFile } from './util.js';
 import { invalidateCatalog } from './cache.js';
 
 const AUDIO_OK = new Set(['aac', 'mp3']);
 const VIDEO_OK = new Set(['h264', 'vp9', 'av1']);
+
+/**
+ * ffprobe só dos cabeçalhos, com limite de tempo: um ficheiro estragado ou um disco USB
+ * que não responde não pode prender a análise para sempre.
+ */
+function quickProbe(file, timeoutMs = 60 * 1000) {
+  return new Promise((resolve, reject) => {
+    const p = spawn('ffprobe', ['-v', 'error', '-print_format', 'json', '-show_entries', 'stream=index,codec_type,codec_name,pix_fmt,channels:stream_disposition=attached_pic', file]);
+    let out = '';
+    let err = '';
+    const t = setTimeout(() => { try { p.kill('SIGKILL'); } catch { /* já saiu */ } reject(new Error('ffprobe demorou demasiado')); }, timeoutMs);
+    p.stdout.on('data', (d) => { out += d; });
+    p.stderr.on('data', (d) => { err += d; });
+    p.on('error', (e) => { clearTimeout(t); reject(e); });
+    p.on('close', (code) => {
+      clearTimeout(t);
+      if (code !== 0) return reject(new Error(err.trim().split('\n').pop() || `ffprobe saiu com ${code}`));
+      try {
+        const streams = JSON.parse(out).streams || [];
+        resolve({
+          video: streams.find((s) => s.codec_type === 'video' && !s.disposition?.attached_pic),
+          audio: streams.filter((s) => s.codec_type === 'audio'),
+        });
+      } catch (e) { reject(e); }
+    });
+  });
+}
 
 /** problemas a partir do resultado do ffprobe (mesmas regras da conversão em ffmpeg.js) */
 export function compatFromInfo(info, ext) {
@@ -55,7 +82,10 @@ export async function analyzeMedia(m) {
   if (!file) return null;
   try { await fsp.access(file); } catch { return null; } // disco desligado / ficheiro em falta → tenta mais tarde
   let compat;
-  try { compat = compatFromInfo(await probe(file), m.ext); } catch { compat = 'erro:ffprobe'; }
+  try { compat = compatFromInfo(await quickProbe(file), m.ext); } catch (e) {
+    if (/demorou/.test(e.message)) return null; // disco lento/preso → tenta mais tarde, sem marcar como ilegível
+    compat = 'erro:ffprobe';
+  }
   await pool.query('UPDATE media SET compat = ? WHERE id = ?', [compat, m.id]);
   invalidateCatalog?.();
   return compat;
@@ -83,39 +113,55 @@ export async function compatSummary() {
   const n = (x) => Number(x || 0);
   return {
     total: n(r.total), pending: n(r.pending), ok: n(r.ok), audio: n(r.audio), video: n(r.video),
-    container: n(r.container), errors: n(r.errors), fixable: n(r.fixable), scanning: scanner.running,
+    container: n(r.container), errors: n(r.errors), fixable: n(r.fixable), scanning: scanner.running, skipped: scanner.missing.size,
   };
 }
 
 /* ---------------- análise em segundo plano ---------------- */
 
-const scanner = { running: false, timer: null, missing: new Map() }; // missing: id → quando falhou (disco desligado)
-const GAP_MS = 1500; // pausa entre ficheiros (o ffprobe só lê o início, mas não vale a pena pressa)
+const scanner = { running: false, busy: false, timer: null, missing: new Map(), done: 0 }; // missing: id → quando falhou (disco desligado)
+const GAP_MS = 300; // pausa entre ficheiros (o ffprobe só lê os cabeçalhos)
 const RETRY_MISSING_MS = 60 * 60 * 1000;
+
+/** um só temporizador de cada vez (nunca há duas voltas em paralelo) */
+function schedule(ms) {
+  if (scanner.timer) clearTimeout(scanner.timer);
+  scanner.timer = setTimeout(scanNext, ms);
+}
 
 async function scanNext() {
   scanner.timer = null;
+  if (scanner.busy) return; // já há uma volta a correr (ex.: kick() a meio)
+  scanner.busy = true;
   try {
     const skip = [...scanner.missing].filter(([, t]) => Date.now() - t < RETRY_MISSING_MS).map(([id]) => id).slice(0, 1000);
     const [rows] = await pool.query(
       `SELECT * FROM media WHERE compat IS NULL ${skip.length ? `AND id NOT IN (${skip.map(() => '?').join(',')})` : ''} ORDER BY creation_date DESC LIMIT 1`,
       skip
     );
-    if (!rows.length) { scanner.running = false; scanner.timer = setTimeout(scanNext, 5 * 60 * 1000); return; }
+    if (!rows.length) {
+      if (scanner.running) console.log(`[compat] análise da biblioteca terminada (${scanner.done} ficheiro(s))`);
+      scanner.running = false;
+      scanner.busy = false;
+      schedule(60 * 1000); // vê de minuto a minuto se há títulos novos por analisar
+      return;
+    }
+    if (!scanner.running) { scanner.done = 0; console.log('[compat] a analisar a biblioteca (som/vídeo compatíveis com o browser)…'); }
     scanner.running = true;
     const res = await analyzeMedia(rows[0]);
     if (res === null) scanner.missing.set(rows[0].id, Date.now());
-    else scanner.missing.delete(rows[0].id);
+    else { scanner.missing.delete(rows[0].id); scanner.done++; }
+    if (scanner.done && scanner.done % 100 === 0) console.log(`[compat] ${scanner.done} analisado(s)…`);
   } catch (e) {
     console.warn('[compat]', e.message);
   }
-  scanner.timer = setTimeout(scanNext, GAP_MS);
+  scanner.busy = false;
+  schedule(GAP_MS);
 }
 
 /** acorda a análise já (ex.: título novo) */
 export function kick() {
-  if (scanner.timer) clearTimeout(scanner.timer);
-  scanner.timer = setTimeout(scanNext, 200);
+  schedule(scanner.busy ? GAP_MS : 200);
 }
 
 /** volta a analisar tudo (ex.: depois de mudar as regras) */
@@ -127,5 +173,6 @@ export async function rescanAll() {
 
 export function startCompatScanner() {
   if (scanner.timer) return;
-  scanner.timer = setTimeout(scanNext, 20 * 1000); // depois do arranque
+  schedule(5 * 1000); // logo depois do arranque
+  console.log('[compat] análise automática ligada');
 }
