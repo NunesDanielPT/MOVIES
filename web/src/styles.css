@@ -214,6 +214,10 @@ button, input, select { font: inherit; color: inherit; }
 .next-up { position: absolute; right: 40px; bottom: 110px; z-index: 4; padding: 18px 20px; border-radius: 8px; background: rgba(20, 20, 20, 0.92); border: 1px solid var(--border); box-shadow: 0 10px 40px rgba(0, 0, 0, 0.6); animation: rise 0.35s ease; }
 .next-title { font-size: 20px; font-weight: 800; margin: 2px 0 12px; }
 .next-actions { display: flex; gap: 8px; }
+.next-go { position: relative; overflow: hidden; isolation: isolate; }
+.next-go.counting::before { content: ''; position: absolute; inset: 0; width: var(--next-p, 0%); background: rgba(0, 0, 0, 0.18); transition: width 1s linear; z-index: -1; }
+.skip-intro { position: absolute; right: 40px; bottom: 110px; z-index: 4; padding: 12px 22px; font-size: 16px; font-weight: 700; color: #fff; background: rgba(20, 20, 20, 0.6); border: 2px solid rgba(255, 255, 255, 0.85); border-radius: 4px; cursor: pointer; backdrop-filter: blur(4px); animation: rise 0.3s ease; }
+.skip-intro:hover { background: #fff; color: #000; }
 
 /* ---------- pedidos ---------- */
 .req-search { display: flex; gap: 10px; margin-bottom: 26px; flex-wrap: wrap; }
@@ -291,6 +295,7 @@ button, input, select { font: inherit; color: inherit; }
   .hero-actions .btn-lg { height: 44px; padding: 0 18px; font-size: 15px; }
   .ep-num { display: none; }
   .next-up { left: 16px; right: 16px; bottom: 90px; }
+  .skip-intro { right: 16px; bottom: 90px; }
 }
 @media (hover: none) {
   .card:hover .card-inner { transform: none; box-shadow: none; }

@@ -3,7 +3,7 @@ import { newId } from './util.js';
 import { invalidateCatalog } from './cache.js';
 
 export const PUBLIC_FIELDS = ['id', 'name', 'ext', 'imdbid', 'image', 'type', 'disk', 'hits', 'imdbrating', 'creation_date', 'year', 'subtitle', 'season', 'episode'];
-export const LITE_FIELDS = ['id', 'name', 'ext', 'imdbid', 'type', 'disk', 'hits', 'imdbrating', 'creation_date', 'year', 'season', 'episode', 'plot', 'genre', 'compat'];
+export const LITE_FIELDS = ['id', 'name', 'ext', 'imdbid', 'type', 'disk', 'hits', 'imdbrating', 'creation_date', 'year', 'season', 'episode', 'plot', 'genre', 'compat', 'intro_start', 'intro_end', 'credits_len'];
 const EDITABLE = ['name', 'ext', 'imdbid', 'image', 'type', 'disk', 'hits', 'imdbrating', 'creation_date', 'year', 'subtitle', 'season', 'episode', 'plot', 'genre', 'file_path', 'torrent_hash'];
 
 /** devolve exatamente o formato pedido (ordem incluída) */

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Save, Trash2, Pencil, Captions, Eye, RefreshCw, Wand2, X, VolumeX } from 'lucide-react';
+import { Save, Trash2, Pencil, Captions, Eye, RefreshCw, Wand2, X, VolumeX, Clapperboard } from 'lucide-react';
 import { useConvertJobs, isMp4, ConvertState, cancelJob, confirmReconvert, CompatBadge, needsFix, fixCompat } from '../components/Convert.jsx';
 import { api, imageUrl, epCode, timeAgo } from '../api.js';
 import { Modal, Field, Spinner, useToast, useConfirm, Poster } from '../components/ui.jsx';
@@ -7,6 +7,7 @@ import ImdbPicker from '../components/ImdbPicker.jsx';
 import MediaEditor from './MediaEditor.jsx';
 import DeleteModal from '../components/DeleteModal.jsx';
 import BulkDeleteModal from '../components/BulkDeleteModal.jsx';
+import MarkersEditor from '../components/MarkersEditor.jsx';
 
 export default function SeriesModal({ name, onClose, onChanged }) {
   const toast = useToast();
@@ -22,6 +23,7 @@ export default function SeriesModal({ name, onClose, onChanged }) {
   const [bust, setBust] = useState(Date.now());
   const [sel, setSel] = useState(() => new Set()); // episódios escolhidos (ids)
   const [bulkDel, setBulkDel] = useState(false);
+  const [marking, setMarking] = useState(null); // episódio a marcar intro/créditos
   const { byMedia, refresh: refreshJobs, jobs } = useConvertJobs();
   const doneCount = jobs.filter((j) => j.mediaId && j.state === 'done').length;
   const lastDone = useRef(null);
@@ -213,6 +215,7 @@ export default function SeriesModal({ name, onClose, onChanged }) {
                     : <button className="icon-btn" onClick={() => convert([e])} title="Converter para MP4"><Wand2 size={15} /></button>)}
                   {e.has_subtitle ? <span className="badge" title="Legenda"><Captions size={12} /></span> : <span className="badge dim" title="Sem legenda"><Captions size={12} /></span>}
                   <span className="badge" title="Visualizações"><Eye size={12} />{e.hits}</span>
+                  <button className={`icon-btn ${e.intro_start != null || e.credits_len != null ? 'mk-has' : ''}`} onClick={() => setMarking(e)} title={e.intro_start != null || e.credits_len != null ? `Intro e créditos marcados${e.intro_start != null ? ` · intro ${Math.round(e.intro_start)}–${Math.round(e.intro_end)} s` : ''}${e.credits_len != null ? ` · créditos ${Math.round(e.credits_len)} s antes do fim` : ''}` : 'Marcar intro e créditos'}><Clapperboard size={15} /></button>
                   <button className="icon-btn" onClick={() => setEditingEp(e.id)} title="Editar episódio"><Pencil size={15} /></button>
                 </div>
               ))}
@@ -222,6 +225,9 @@ export default function SeriesModal({ name, onClose, onChanged }) {
       )}
       {editingEp && (
         <MediaEditor id={editingEp} onClose={() => setEditingEp(null)} onSaved={() => { setEditingEp(null); load(); onChanged(); }} />
+      )}
+      {marking && (
+        <MarkersEditor media={{ ...marking, name: s?.name || marking.name }} siblings={allEps} onClose={() => setMarking(null)} onSaved={() => load()} />
       )}
       {bulkDel && (
         <BulkDeleteModal

@@ -14,7 +14,7 @@ const r = Router();
 // configuração pública (o front-end precisa antes do login)
 r.get('/config', (req, res) => {
   res.json({
-    siteName: S.siteName, requireLogin: S.requireLogin, allowSignup: S.allowSignup, intro: S.intro,
+    siteName: S.siteName, requireLogin: S.requireLogin, allowSignup: S.allowSignup, intro: S.intro, player: S.player,
     mesh: { enabled: S.mesh.enabled, showRemote: S.mesh.showRemote }, version: (process.env.APP_VERSION || 'dev').slice(0, 7),
     security: { secureLinks: S.security.secureLinks, play: true },
   });

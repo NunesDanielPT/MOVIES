@@ -60,6 +60,10 @@ const DEFS = {
   // introdução antes dos filmes
   intro_enabled: { def: env.INTRO_ENABLED ?? 'true', type: 'bool' },
   intro_sound: { def: env.INTRO_SOUND ?? 'true', type: 'bool' },
+  // séries: segundos da contagem para o próximo episódio (0 = só o botão, sem passar sozinho)
+  player_next_countdown: { def: '10', type: 'string' },
+  // séries: botão "Saltar intro" (auto = salta sozinho)
+  player_skip_intro: { def: 'button', type: 'string' }, // button | auto | off
   intro_frequency: { def: env.INTRO_FREQUENCY || 'always', type: 'string' }, // always | session | first
   // APIMesh
   mesh_enabled: { def: env.MESH_ENABLED ?? 'true', type: 'bool' },
@@ -162,6 +166,10 @@ function rebuild() {
       concurrency: Math.min(8, Math.max(1, Number(raw.ffmpeg_concurrency) || 1)),
       lowPriority: cast('ffmpeg_low_priority', raw.ffmpeg_low_priority),
       crf: cast('ffmpeg_crf', raw.ffmpeg_crf) || 21,
+    },
+    player: {
+      nextCountdown: Math.min(60, Math.max(0, Number(raw.player_next_countdown) || 0)),
+      skipIntro: ['button', 'auto', 'off'].includes(raw.player_skip_intro) ? raw.player_skip_intro : 'button',
     },
     intro: { enabled: cast('intro_enabled', raw.intro_enabled), sound: cast('intro_sound', raw.intro_sound), frequency: raw.intro_frequency || 'always' },
     mesh: { enabled: cast('mesh_enabled', raw.mesh_enabled), name: raw.mesh_name || '', showRemote: cast('mesh_show_remote', raw.mesh_show_remote) },

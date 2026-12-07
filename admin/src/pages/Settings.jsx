@@ -112,6 +112,23 @@ export default function Settings() {
             </div>
             <a className="btn btn-sm btn-ghost" href={`${SITE_URL || '/'}?intro=preview`} target="_blank" rel="noreferrer">Pré-visualizar no site</a>
           </>)}
+          <div className="section-label mt">Séries: intro e créditos de cada episódio</div>
+          <p className="small muted">As marcas fazem-se na Biblioteca → série → episódio → <b>Intro e créditos</b>. Vale para o site e para o APK.</p>
+          <div className="form-grid">
+            <Field label="Saltar intro" span={2}>
+              <select className="input" {...bind('player_skip_intro')}>
+                <option value="button">Mostrar o botão “Saltar intro”</option>
+                <option value="auto">Saltar sozinho (sem perguntar)</option>
+                <option value="off">Não fazer nada</option>
+              </select>
+            </Field>
+            <Field label="Próximo episódio nos créditos" span={2}>
+              <select className="input" {...bind('player_next_countdown')}>
+                <option value="0">Só o botão (não passa sozinho)</option>
+                {['5', '10', '15', '20', '30'].map((n) => <option key={n} value={n}>Contagem de {n} s e passa sozinho</option>)}
+              </select>
+            </Field>
+          </div>
         </section>
 
         <section className="card pad">

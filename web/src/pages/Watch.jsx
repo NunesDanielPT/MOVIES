@@ -16,6 +16,7 @@ export default function Watch() {
   const [media, setMedia] = useState(null);
   const [next, setNext] = useState(null);
   const [showNext, setShowNext] = useState(false);
+  const [showSkip, setShowSkip] = useState(false); // botão "Saltar intro"
   const [countdown, setCountdown] = useState(10);
   const [error, setError] = useState('');
   const [idle, setIdle] = useState(false);
@@ -27,10 +28,12 @@ export default function Watch() {
   const recovering = useRef(false);
   const counted = useRef(false);
   const dismissed = useRef(false);
+  const autoSkipped = useRef(false);
+  const pl = site?.player || { nextCountdown: 10, skipIntro: 'button' };
   const lastSave = useRef(0);
 
   useEffect(() => {
-    setMedia(null); setNext(null); setShowNext(false); setError(''); setIntro('pending'); counted.current = false; dismissed.current = false;
+    setMedia(null); setNext(null); setShowNext(false); setShowSkip(false); setError(''); setIntro('pending'); counted.current = false; dismissed.current = false; autoSkipped.current = false;
     setPlayQ(undefined);
     // reserva o ecrã e obtém o link do vídeo (ecrãs a mais / teto / link protegido)
     api(`/play/${id}`, { method: 'POST' })
@@ -101,19 +104,38 @@ export default function Watch() {
     return () => { clearTimeout(t); window.removeEventListener('mousemove', wake); window.removeEventListener('touchstart', wake); };
   }, []);
 
-  // contagem para o próximo episódio
+  // contagem para o próximo episódio (0 nas definições = só o botão, não passa sozinho)
+  const goNext = () => { save(true); navigate(`/ver/${next.id}`, { replace: true, state: { fromNext: true } }); };
   useEffect(() => {
-    if (!showNext) return;
-    if (countdown <= 0) { navigate(`/ver/${next.id}`, { replace: true, state: { fromNext: true } }); return; }
+    if (!showNext || !pl.nextCountdown) return;
+    if (countdown <= 0) { goNext(); return; }
     const t = setTimeout(() => setCountdown((c) => c - 1), 1000);
     return () => clearTimeout(t);
-  }, [showNext, countdown, next, navigate]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [showNext, countdown, next, pl.nextCountdown]);
+
+  const skipIntro = () => {
+    const v = video.current;
+    if (v && media?.intro_end != null) v.currentTime = media.intro_end;
+    setShowSkip(false);
+  };
 
   const onTime = () => {
     const v = video.current;
     save(false);
-    if (next && !dismissed.current && v.duration && v.duration - v.currentTime < 25 && !showNext) { setShowNext(true); setCountdown(10); }
-    if (showNext && v.duration - v.currentTime > 30) setShowNext(false);
+    if (!v?.duration) return;
+    const t = v.currentTime;
+    // intro marcada no painel: botão "Saltar intro" (ou salta sozinho)
+    const inIntro = media?.intro_start != null && pl.skipIntro !== 'off' && t >= media.intro_start && t < media.intro_end - 0.5;
+    if (inIntro && pl.skipIntro === 'auto' && !autoSkipped.current) { autoSkipped.current = true; skipIntro(); return; }
+    if (inIntro !== showSkip) setShowSkip(inIntro);
+    // créditos: marcados no painel (tempo antes do fim) ou, sem marca, os últimos 25 s
+    const creditsAt = v.duration - (media?.credits_len != null ? media.credits_len : 25);
+    if (next && !dismissed.current && t >= creditsAt && !showNext) { setShowNext(true); setCountdown(pl.nextCountdown || 0); }
+    if (t < creditsAt - 3) {
+      if (showNext) setShowNext(false);
+      dismissed.current = false; // voltou atrás: a contagem pode aparecer outra vez
+    }
   };
 
   // o vídeo falhou a meio: link expirado (renova e continua) ou sessão/ecrã recusado (mostra o motivo)
@@ -236,13 +258,22 @@ export default function Watch() {
           )}
         </video>
       )}
+      {showSkip && !showNext && (
+        <button className="skip-intro" onClick={skipIntro}>Saltar intro</button>
+      )}
       {showNext && next && (
         <div className="next-up">
           <div className="small muted">A seguir</div>
           <div className="next-title">T{next.season}:E{next.episode}</div>
           <div className="next-actions">
-            <button className="btn btn-white" onClick={() => navigate(`/ver/${next.id}`, { replace: true, state: { fromNext: true } })}><SkipForward size={18} />Próximo episódio ({countdown})</button>
-            <button className="btn btn-glass" onClick={() => { dismissed.current = true; setShowNext(false); }}>Ficar</button>
+            <button
+              className={`btn btn-white next-go ${pl.nextCountdown ? 'counting' : ''}`}
+              style={pl.nextCountdown ? { '--next-p': `${Math.max(0, Math.min(1, 1 - countdown / pl.nextCountdown)) * 100}%` } : undefined}
+              onClick={goNext}
+            >
+              <SkipForward size={18} />Próximo episódio{pl.nextCountdown ? ` (${countdown})` : ''}
+            </button>
+            <button className="btn btn-glass" onClick={() => { dismissed.current = true; setShowNext(false); }}>Cancelar</button>
           </div>
         </div>
       )}

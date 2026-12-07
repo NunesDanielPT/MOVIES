@@ -326,6 +326,10 @@ const COLUMNS = [
   ['media', 'torrent_hash', 'CHAR(40) NULL'],
   // compatibilidade com o browser (lib/compat.js): NULL = por analisar, '' = ok, 'audio:ac3,…' = problemas
   ['media', 'compat', 'VARCHAR(120) NULL'],
+  // séries: intro (segundos desde o início) e créditos (duração em segundos, contada a partir do fim)
+  ['media', 'intro_start', 'FLOAT NULL'],
+  ['media', 'intro_end', 'FLOAT NULL'],
+  ['media', 'credits_len', 'FLOAT NULL'],
 ];
 
 const q = (name) => `\`${String(name).replace(/`/g, '')}\``;

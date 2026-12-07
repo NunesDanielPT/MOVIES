@@ -529,6 +529,38 @@ r.get('/admin/media/:id/waveform', asyncHandler(async (req, res) => {
 }));
 
 // corrige a sincronização da legenda guardada (para toda a gente): { seconds } > 0 = mais tarde
+// intro e créditos (séries): neste episódio, na temporada ou na série toda
+// { intro_start, intro_end, credits_len, scope: 'episode' | 'season' | 'series' } — null apaga a marca
+r.put('/admin/media/:id/markers', asyncHandler(async (req, res) => {
+  const m = await getMedia(req.params.id);
+  if (!m) throw new HttpError(404, 'Título não encontrado');
+  const b = req.body || {};
+  const val = (v, max) => {
+    if (v === null || v === '' || v === undefined) return null;
+    const n = Number(v);
+    if (!Number.isFinite(n) || n < 0 || n > max) throw new HttpError(400, 'Tempo inválido');
+    return Math.round(n * 10) / 10;
+  };
+  const intro_start = val(b.intro_start, 4 * 3600);
+  const intro_end = val(b.intro_end, 4 * 3600);
+  const credits_len = val(b.credits_len, 3600);
+  if ((intro_start == null) !== (intro_end == null)) throw new HttpError(400, 'Marca o início e o fim da intro (ou nenhum)');
+  if (intro_start != null && intro_end - intro_start < 2) throw new HttpError(400, 'A intro tem de ter pelo menos 2 segundos');
+  const scope = ['episode', 'season', 'series'].includes(b.scope) ? b.scope : 'episode';
+  const set = { intro_start, intro_end, credits_len };
+  let sql = 'UPDATE media SET ? WHERE id = ?';
+  let args = [set, m.id];
+  if (scope !== 'episode' && m.type === 'series') {
+    const key = m.imdbid ? ['imdbid = ?', m.imdbid] : ['name = ?', m.name];
+    sql = `UPDATE media SET ? WHERE type = 'series' AND ${key[0]}${scope === 'season' ? ' AND season <=> ?' : ''}`;
+    args = scope === 'season' ? [set, key[1], m.season] : [set, key[1]];
+  }
+  const [r2] = await pool.query(sql, args);
+  const where = scope === 'season' ? `temporada ${m.season}` : scope === 'series' ? 'série toda' : 'este episódio';
+  res.locals.audit = { entityId: m.id, entityName: m.name, summary: `Marcas de intro/créditos (${where}, ${r2.affectedRows} episódio(s))`, result: set };
+  res.json({ updated: r2.affectedRows, ...set });
+}));
+
 r.post('/admin/media/:id/subtitle/shift', asyncHandler(async (req, res) => {
   const seconds = Number(req.body?.seconds);
   if (!Number.isFinite(seconds) || !seconds || Math.abs(seconds) > 600) throw new HttpError(400, 'Indica os segundos a ajustar (ex.: 1.5 ou -0.8)');
