@@ -114,20 +114,30 @@ export default function Library() {
   // mover filmes selecionados para outro disco
   const [disks, setDisks] = useState({});
   useEffect(() => { api('/admin/settings').then((x) => setDisks(x.disks || {})).catch(() => {}); }, []);
-  const selectedMovable = selFree;
+  // filmes livres, ou séries escolhidas (movem-se todos os episódios)
+  const selectedMovable = tab === 'movies' ? selFree : localItems.filter((it) => selected.has(keyOf(it)));
   async function moveSelected(disk) {
     if (!disk || !selectedMovable.length) return;
-    const n = selectedMovable.filter((it) => it.disk !== disk).length;
+    const isSeries = tab === 'series';
+    const n = isSeries ? selectedMovable.length : selectedMovable.filter((it) => it.disk !== disk).length;
     if (!n) { toast(`Já estão todos no disco ${disk}`, 'info'); return; }
+    const eps = isSeries ? selectedMovable.reduce((a, it) => a + (it.episodes || 0), 0) : 0;
     if (!(await confirm({
-      title: `Mover ${n} filme(s) para "${disk}"?`,
-      message: `Os ficheiros passam para ${disks[disk]}. No mesmo disco físico é instantâneo; entre discos diferentes é copiado e só depois apagado do disco antigo. A biblioteca só muda quando a cópia acabar.`,
+      title: isSeries ? `Mover ${n} série(s) (${eps} episódio(s)) para "${disk}"?` : `Mover ${n} filme(s) para "${disk}"?`,
+      message: `Os ficheiros passam para ${disks[disk]}. No mesmo disco físico é instantâneo; entre discos diferentes é copiado (pela fila de cópias) e só depois apagado do disco antigo. A biblioteca só muda quando cada cópia acabar.${isSeries ? ' Os episódios que já estão nesse disco ficam como estão.' : ''}`,
       confirmLabel: 'Mover',
     }))) return;
     try {
-      const r = await api('/admin/media/move', { method: 'POST', body: { ids: selectedMovable.map((it) => it.id), disk } });
-      toast(`${r.started} a mover para ${disk}${r.skipped.length ? ` · ${r.skipped.length} ignorado(s): ${r.skipped[0].name ? `${r.skipped[0].name} — ` : ''}${r.skipped[0].error}` : ''}`, r.started ? 'success' : 'error');
+      const body = isSeries ? { series: selectedMovable.map((it) => it.name), disk } : { ids: selectedMovable.map((it) => it.id), disk };
+      const r = await api('/admin/media/move', { method: 'POST', body });
+      const already = r.skipped.filter((x) => /já está neste disco/.test(x.error)).length;
+      const other = r.skipped.filter((x) => !/já está neste disco/.test(x.error));
+      toast(
+        `${r.started} a mover para ${disk}${already ? ` · ${already} já lá estavam` : ''}${other.length ? ` · ${other.length} ignorado(s): ${other[0].name ? `${other[0].name} — ` : ''}${other[0].error}` : ''}`,
+        r.started || already ? 'success' : 'error',
+      );
       refreshJobs();
+      setSelected(new Set());
     } catch (e) { toast(e.message, 'error'); }
   }
 

@@ -261,6 +261,12 @@ async function startLibraryConvert(m, { force = false, fix = false } = {}) {
  */
 r.post('/admin/media/move', asyncHandler(async (req, res) => {
   const ids = Array.isArray(req.body?.ids) ? req.body.ids.map(String).slice(0, 2000) : [];
+  // séries inteiras (pelo nome): todos os episódios
+  const series = Array.isArray(req.body?.series) ? req.body.series.map(String).slice(0, 200) : [];
+  if (series.length) {
+    const [eps] = await pool.query("SELECT id FROM media WHERE type = 'series' AND name IN (?) ORDER BY name, season, episode", [series]);
+    for (const e of eps) if (!ids.includes(e.id)) ids.push(e.id);
+  }
   const disk = String(req.body?.disk || '');
   if (!ids.length) throw new HttpError(400, 'Nenhum título escolhido');
   if (!S.disks[disk]) throw new HttpError(400, `O disco "${disk}" não está configurado`);

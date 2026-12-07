@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Save, Trash2, Pencil, Captions, Eye, RefreshCw, Wand2, X, VolumeX, Clapperboard, HardDrive } from 'lucide-react';
+import { Save, Trash2, Pencil, Captions, Eye, RefreshCw, Wand2, X, VolumeX, Clapperboard, HardDrive, ArrowRightLeft } from 'lucide-react';
 import { useConvertJobs, isMp4, ConvertState, cancelJob, confirmReconvert, CompatBadge, needsFix, fixCompat } from '../components/Convert.jsx';
 import { api, imageUrl, epCode, timeAgo, formatBytes } from '../api.js';
 import { Modal, Field, Spinner, useToast, useConfirm, Poster } from '../components/ui.jsx';
@@ -25,6 +25,8 @@ export default function SeriesModal({ name, onClose, onChanged }) {
   const [sel, setSel] = useState(() => new Set()); // episódios escolhidos (ids)
   const [bulkDel, setBulkDel] = useState(false);
   const [marking, setMarking] = useState(null); // episódio a marcar intro/créditos
+  const [disks, setDisks] = useState({});
+  useEffect(() => { api('/admin/settings').then((x) => setDisks(x.disks || {})).catch(() => {}); }, []);
   const { byMedia, refresh: refreshJobs, jobs } = useConvertJobs();
   const doneCount = jobs.filter((j) => j.mediaId && j.state === 'done').length;
   const lastDone = useRef(null);
@@ -109,6 +111,22 @@ export default function SeriesModal({ name, onClose, onChanged }) {
     setSel((cur) => (([...cur].every((x) => ids.has(x))) ? cur : new Set([...cur].filter((x) => ids.has(x)))));
     // eslint-disable-next-line
   }, [s]);
+  async function moveChosen(disk) {
+    if (!disk || !chosen.length) return;
+    const list = chosen.filter((e) => e.disk !== disk && !busyJob(e));
+    if (!list.length) { toast(`Já estão todos no disco ${disk}`, 'info'); return; }
+    if (!(await confirm({
+      title: `Mover ${list.length} episódio(s) para "${disk}"?`,
+      message: `Os ficheiros passam para ${disks[disk]}. Entre discos diferentes são copiados um a um (fila de cópias) e só depois apagados do disco antigo.`,
+      confirmLabel: 'Mover',
+    }))) return;
+    try {
+      const r = await api('/admin/media/move', { method: 'POST', body: { ids: list.map((e) => e.id), disk } });
+      toast(`${r.started} episódio(s) a mover para ${disk}${r.skipped.length ? ` · ${r.skipped.length} ignorado(s): ${r.skipped[0].error}` : ''}`, r.started ? 'success' : 'error');
+      setSel(new Set());
+      load();
+    } catch (e) { toast(e.message, 'error'); }
+  }
   const chosenConvert = chosen.filter((e) => !isMp4(e.ext) && !busyJob(e));
   const chosenReconvert = chosen.filter((e) => isMp4(e.ext) && !busyJob(e));
   const chosenFix = toFix(chosen);
@@ -199,6 +217,15 @@ export default function SeriesModal({ name, onClose, onChanged }) {
               <span className="grow" />
               {chosen.length > 0 && (<>
                 <span className="small"><b>{chosen.length}</b> escolhido(s)</span>
+                {Object.keys(disks).length > 1 && (
+                  <label className="move-disk" title="Mover os ficheiros para outro disco">
+                    <ArrowRightLeft size={14} />
+                    <select className="input input-sm" value="" onChange={(ev) => moveChosen(ev.target.value)}>
+                      <option value="">Mover para o disco…</option>
+                      {Object.entries(disks).map(([k, v]) => <option key={k} value={k}>{k} — {v}</option>)}
+                    </select>
+                  </label>
+                )}
                 <button className="btn btn-sm btn-primary" disabled={!chosenConvert.length} onClick={() => convert(chosenConvert).then(() => setSel(new Set()))} title={chosenConvert.length ? 'Os que não estão em MP4 entram na fila' : 'Nenhum dos escolhidos precisa de conversão'}><Wand2 size={14} />Converter ({chosenConvert.length})</button>
                 {chosenFix.length > 0 && <button className="btn btn-sm btn-primary" onClick={() => fix(chosenFix).then(() => setSel(new Set()))}><VolumeX size={14} />Corrigir ({chosenFix.length})</button>}
                 {chosenReconvert.length > 0 && <button className="btn btn-sm btn-ghost" onClick={() => convert(chosenReconvert, true).then(() => setSel(new Set()))}><RefreshCw size={14} />Reconverter ({chosenReconvert.length})</button>}
