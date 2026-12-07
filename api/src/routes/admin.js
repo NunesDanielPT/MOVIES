@@ -265,6 +265,7 @@ r.post('/admin/media/move', asyncHandler(async (req, res) => {
   if (!ids.length) throw new HttpError(400, 'Nenhum título escolhido');
   if (!S.disks[disk]) throw new HttpError(400, `O disco "${disk}" não está configurado`);
   if (!(await exists(S.disks[disk]))) throw new HttpError(400, `A pasta do disco "${disk}" (${S.disks[disk]}) não existe no contentor`);
+  await assertWritableDisk(disk);
   const jobs = [];
   const skipped = [];
   for (const id of ids) {
@@ -434,6 +435,29 @@ async function removeMediaFile(m) {
 }
 
 const exists = (p) => fsp.access(p).then(() => true, () => false);
+
+/**
+ * Antes de copiar/mover para um disco: cria as pastas e escreve um ficheiro de teste.
+ * Falhar aqui dá uma explicação útil em vez de N tarefas com "EPERM".
+ */
+async function assertWritableDisk(disk) {
+  const root = S.disks[disk];
+  const probe = path.join(root, `.moviesflix-teste-${process.pid}`);
+  try {
+    for (const sub of ['movies', 'series']) await fsp.mkdir(path.join(root, sub), { recursive: true });
+    await fsp.writeFile(probe, 'ok');
+    await fsp.unlink(probe);
+  } catch (e) {
+    await fsp.unlink(probe).catch(() => {});
+    const why = {
+      EPERM: 'o sistema de ficheiros do disco não deixa escrever (comum em discos NTFS/exFAT montados sem permissões, ou HFS+/APFS do Mac, que o Linux só lê)',
+      EACCES: 'sem permissão na pasta (dono/permissões no servidor, ou disco FUSE montado sem allow_other)',
+      EROFS: 'o disco está montado só de leitura',
+      ENOSPC: 'o disco está cheio',
+    }[e.code] || e.message;
+    throw new HttpError(400, `Não é possível escrever no disco "${disk}" (${root}): ${why}. No servidor vê com: findmnt -T <pasta do disco>  (${e.code || 'erro'})`);
+  }
+}
 
 r.get('/admin/series', asyncHandler(async (req, res) => {
   const list = await listSeries({ q: req.query.q, sort: req.query.sort });
