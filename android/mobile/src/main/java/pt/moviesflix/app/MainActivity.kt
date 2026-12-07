@@ -9,6 +9,7 @@ import android.view.View
 import android.widget.ProgressBar
 import android.widget.TextView
 import androidx.activity.OnBackPressedCallback
+import com.bumptech.glide.Glide
 import androidx.appcompat.app.AppCompatActivity
 import androidx.appcompat.widget.PopupMenu
 import androidx.core.graphics.ColorUtils
@@ -51,6 +52,7 @@ class MainActivity : AppCompatActivity() {
             onHeroList = { c, b -> toggleList(c) { HomeAdapter.updateListButton(b, it) } },
             onContinueMore = { c, v -> continueMenu(c, v) },
             onHeroBitmap = { tintFrom(it) },
+            onRequest = { if (Api.prefs.loggedIn) RequestDialog.open(this) else Nav.login(this) },
         )
     }
     private val newsAdapter by lazy {
@@ -135,9 +137,7 @@ class MainActivity : AppCompatActivity() {
         if (Api.prefs.loggedIn) lifecycleScope.launch {
             // nome e cor do perfil atualizados (podem ter mudado no site)
             try {
-                val me = Api.obj("/auth/me")
-                me.s("display_name")?.let { Api.prefs.userName = it }
-                me.s("color")?.let { Api.prefs.userColor = it }
+                Api.rememberUser(Api.obj("/auth/me"))
                 applyAvatar()
             } catch (_: Exception) { }
         }
@@ -324,6 +324,18 @@ class MainActivity : AppCompatActivity() {
         val hero = heroes.filter { it.imageId != null }.randomOrNull() ?: allCards.firstOrNull { it.imageId != null }
         if (hero != null) out += HomeItem.Hero(hero)
 
+        // "Bem-vindo, Nome" (o servidor só manda isto com sessão iniciada)
+        home.optJSONObject("welcome")?.let { w ->
+            val name = w.s("name") ?: Api.prefs.userName ?: ""
+            val g = (w.optJSONArray("topGenres")?.let { a -> (0 until a.length()).map { a.optString(it) } } ?: emptyList()).filter { it.isNotBlank() }
+            val likes = when (g.size) {
+                0 -> "Vê o que acabou de chegar e as sugestões para ti. Quanto mais vires, melhores ficam."
+                1 -> "Pelo que tens visto, gostas de ${g[0]} — tens sugestões a pensar nisso."
+                else -> "Pelo que tens visto, gostas de ${g.dropLast(1).joinToString(", ")} e ${g.last()} — tens sugestões a pensar nisso."
+            }
+            out += HomeItem.Welcome("Bem-vindo, $name", likes)
+        }
+
         if (Api.prefs.loggedIn) {
             try {
                 val cont = Card.list(Api.arr("/me/continue"))
@@ -434,16 +446,55 @@ class MainActivity : AppCompatActivity() {
         findViewById<TextView>(R.id.navMyLabel)?.text = Api.prefs.userName?.trim()?.takeIf { it.isNotEmpty() }
             ?.let { if (Api.prefs.loggedIn) it else null } ?: "Convidado"
         val color = try { Api.prefs.userColor?.let { Color.parseColor(it) } } catch (_: Exception) { null }
+        val photo = if (Api.prefs.loggedIn) Api.avatarUrl() else null
+        val radius = (6f * resources.displayMetrics.density).toInt()
         listOf(R.id.navAvatar, R.id.avatar).forEach { id ->
             val v = findViewById<TextView>(id) ?: return@forEach
             v.text = initial
-            if (color != null) {
-                v.background = GradientDrawable().apply {
-                    cornerRadius = 6f * resources.displayMetrics.density
-                    setColor(color)
-                }
+            v.background = GradientDrawable().apply {
+                cornerRadius = radius.toFloat()
+                setColor(color ?: Color.parseColor("#E50914"))
+            }
+            // fotografia de perfil por cima da cor (se existir)
+            if (photo != null) {
+                Glide.with(this).load(photo)
+                    .transform(com.bumptech.glide.load.resource.bitmap.CenterCrop(), com.bumptech.glide.load.resource.bitmap.RoundedCorners(radius))
+                    .into(object : com.bumptech.glide.request.target.CustomTarget<android.graphics.drawable.Drawable>() {
+                        override fun onResourceReady(res: android.graphics.drawable.Drawable, t: com.bumptech.glide.request.transition.Transition<in android.graphics.drawable.Drawable>?) {
+                            v.background = res
+                            v.text = ""
+                        }
+                        override fun onLoadCleared(placeholder: android.graphics.drawable.Drawable?) { }
+                    })
             }
         }
+    }
+
+    /* ---------- fotografia de perfil: escolher da galeria, cortar ao centro (256 px) e enviar ---------- */
+
+    private val pickPhoto = registerForActivityResult(androidx.activity.result.contract.ActivityResultContracts.GetContent()) { uri ->
+        if (uri != null) uploadPhoto(uri)
+    }
+
+    fun choosePhoto() = pickPhoto.launch("image/*")
+
+    private fun uploadPhoto(uri: android.net.Uri) = lifecycleScope.launch {
+        try {
+            val dataUri = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { Avatars.squareJpeg(this@MainActivity, uri) }
+            val u = Api.call("/auth/me/avatar", "PUT", org.json.JSONObject().put("image", dataUri)) as? org.json.JSONObject
+            Api.rememberUser(u)
+            applyAvatar()
+            toast("Fotografia atualizada")
+        } catch (e: Exception) { fail(e) }
+    }
+
+    fun removePhoto() = lifecycleScope.launch {
+        try {
+            val u = Api.call("/auth/me/avatar", "DELETE") as? org.json.JSONObject
+            Api.rememberUser(u)
+            applyAvatar()
+            toast("Fotografia removida")
+        } catch (e: Exception) { fail(e) }
     }
 
     private fun loadMy() {

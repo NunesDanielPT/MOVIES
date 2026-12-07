@@ -149,6 +149,7 @@ class LoginActivity : AppCompatActivity() {
                         ?: throw ApiException(0, "Resposta inválida do servidor")
                     Api.prefs.token = r.getString("token")
                     Api.prefs.userName = r.optJSONObject("user")?.let { it.s("display_name") ?: it.s("username") } ?: u
+                    Api.rememberUser(r.optJSONObject("user"))
                     if (r.optBoolean("pending")) {
                         // dispositivo novo: o administrador tem de aprovar
                         Api.prefs.server = raw

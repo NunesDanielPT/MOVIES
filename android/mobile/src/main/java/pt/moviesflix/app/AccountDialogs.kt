@@ -28,14 +28,26 @@ object AccountDialogs {
     fun open(a: AppCompatActivity, onChanged: () -> Unit) {
         AlertDialog.Builder(a)
             .setTitle("A minha conta")
-            .setItems(arrayOf("Nome e cor do perfil", "Mudar palavra-passe", "Os meus aparelhos")) { _, which ->
+            .setItems(arrayOf("Fotografia de perfil", "Nome e cor do perfil", "Mudar palavra-passe", "Os meus aparelhos")) { _, which ->
                 when (which) {
-                    0 -> profile(a, onChanged)
-                    1 -> password(a)
+                    0 -> photo(a)
+                    1 -> profile(a, onChanged)
+                    2 -> password(a)
                     else -> devices(a)
                 }
             }
             .setNegativeButton("Fechar", null)
+            .show()
+    }
+
+    private fun photo(a: AppCompatActivity) {
+        val main = a as? MainActivity ?: return
+        val has = Api.prefs.avatarV != null
+        val opts = if (has) arrayOf("Escolher outra fotografia", "Tirar a fotografia") else arrayOf("Escolher uma fotografia")
+        AlertDialog.Builder(a)
+            .setTitle("Fotografia de perfil")
+            .setItems(opts) { _, i -> if (i == 0) main.choosePhoto() else main.removePhoto() }
+            .setNegativeButton("Cancelar", null)
             .show()
     }
 

@@ -40,6 +40,15 @@ class Prefs(ctx: Context) {
         get() = sp.getString("user_color", null)
         set(v) { sp.edit().apply { if (v == null) remove("user_color") else putString("user_color", v) }.apply() }
 
+    var userId: String?
+        get() = sp.getString("user_id", null)
+        set(v) { sp.edit().apply { if (v == null) remove("user_id") else putString("user_id", v) }.apply() }
+
+    /** versão da fotografia de perfil (null = sem fotografia) */
+    var avatarV: Long?
+        get() = sp.getLong("avatar_v", 0L).takeIf { it > 0 }
+        set(v) { sp.edit().apply { if (v == null) remove("avatar_v") else putLong("avatar_v", v) }.apply() }
+
     val loggedIn: Boolean get() = !token.isNullOrBlank()
 
     /** identificador fixo deste aparelho (aparece em "Dispositivos" no painel) */
@@ -95,6 +104,22 @@ object Api {
 
     fun imageUrl(id: String?): String? = id?.let { "${base()}/media/${enc(it)}/image${tq()}" }
     fun streamUrl(id: String, q: String? = null): String = "${base()}/media/${enc(id)}/stream${mq(q)}"
+    /** fotografia de perfil do utilizador com sessão (null se não tiver) */
+    fun avatarUrl(): String? {
+        val id = prefs.userId ?: return null
+        val v = prefs.avatarV ?: return null
+        return "${base()}/users/${enc(id)}/avatar?v=$v"
+    }
+
+    /** guarda o que interessa de /auth/me ou da resposta ao mudar o perfil */
+    fun rememberUser(u: JSONObject?) {
+        u ?: return
+        u.s("id")?.let { prefs.userId = it }
+        u.s("display_name")?.let { prefs.userName = it }
+        u.s("color")?.let { prefs.userColor = it }
+        prefs.avatarV = if (u.has("avatar_v") && !u.isNull("avatar_v")) u.optLong("avatar_v").takeIf { it > 0 } else null
+    }
+
     fun subtitleUrl(id: String, q: String? = null): String = "${base()}/media/${enc(id)}/subtitle.vtt${mq(q)}"
 
     /** dados do aparelho enviados no login (kind = "android" ou "tv") */
@@ -130,6 +155,8 @@ object Api {
         val t = prefs.token
         prefs.token = null
         prefs.userName = null
+        prefs.userId = null
+        prefs.avatarV = null
         if (!t.isNullOrBlank()) background.launch { try { call("/auth/logout", "POST", tokenOverride = t) } catch (_: Exception) { } }
     }
 

@@ -155,6 +155,8 @@ sealed class HomeItem {
     data class Hero(val card: Card) : HomeItem()
     data class RowItem(val row: Row, val type: Int) : HomeItem()
     data class Feature(val title: String, val items: List<Card>) : HomeItem()
+    /** "Bem-vindo, Nome" + atalho para pedir um título */
+    data class Welcome(val title: String, val text: String) : HomeItem()
 
     companion object {
         const val NORMAL = 0
@@ -169,6 +171,7 @@ class HomeAdapter(
     private val onHeroList: (Card, TextView) -> Unit,
     private val onContinueMore: (Card, View) -> Unit,
     private val onHeroBitmap: (Bitmap) -> Unit,
+    private val onRequest: () -> Unit = {},
 ) : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
 
     var items: List<HomeItem> = emptyList()
@@ -227,6 +230,7 @@ class HomeAdapter(
     override fun getItemViewType(position: Int) = when (val it = items[position]) {
         is HomeItem.Hero -> 100
         is HomeItem.Feature -> 101
+        is HomeItem.Welcome -> 102
         is HomeItem.RowItem -> it.type
     }
 
@@ -234,6 +238,7 @@ class HomeAdapter(
         when (viewType) {
             100 -> HeroVH(inflate(parent, R.layout.item_hero)).also { it.card.clipToOutline = true }
             101 -> FeatureVH(inflate(parent, R.layout.item_feature))
+            102 -> WelcomeVH.create(parent)
             else -> RowVH(inflate(parent, R.layout.item_row), viewType)
         }
 
@@ -243,6 +248,7 @@ class HomeAdapter(
         when (val item = items[position]) {
             is HomeItem.Hero -> bindHero(holder as HeroVH, item.card)
             is HomeItem.Feature -> bindFeature(holder as FeatureVH, item)
+            is HomeItem.Welcome -> (holder as WelcomeVH).bind(item, onRequest)
             is HomeItem.RowItem -> {
                 val h = holder as RowVH
                 h.title.text = item.row.title
@@ -527,4 +533,66 @@ object Badges {
 
 object JSONObjectEpisodes {
     fun of(c: Card): Int? = try { JSONObject(c.json).n("episodes").takeIf { it > 0 } } catch (e: Exception) { null }
+}
+
+
+/** cartão de boas-vindas (feito em código: avatar, "Bem-vindo, Nome", géneros preferidos e "Pedir um título") */
+class WelcomeVH(root: android.widget.LinearLayout, val avatar: TextView, val title: TextView, val text: TextView, val btn: TextView) : RecyclerView.ViewHolder(root) {
+    fun bind(w: HomeItem.Welcome, onRequest: () -> Unit) {
+        val ctx = itemView.context
+        title.text = w.title
+        text.text = w.text
+        btn.setOnClickListener { onRequest() }
+        val radius = ctx.dp(8)
+        val color = try { Api.prefs.userColor?.let { android.graphics.Color.parseColor(it) } } catch (_: Exception) { null } ?: android.graphics.Color.parseColor("#E50914")
+        avatar.text = (Api.prefs.userName ?: "?").trim().take(1).uppercase()
+        avatar.background = android.graphics.drawable.GradientDrawable().apply { cornerRadius = radius.toFloat(); setColor(color) }
+        Api.avatarUrl()?.let { url ->
+            com.bumptech.glide.Glide.with(ctx).load(url)
+                .transform(com.bumptech.glide.load.resource.bitmap.CenterCrop(), com.bumptech.glide.load.resource.bitmap.RoundedCorners(radius))
+                .into(object : com.bumptech.glide.request.target.CustomTarget<android.graphics.drawable.Drawable>() {
+                    override fun onResourceReady(res: android.graphics.drawable.Drawable, t: com.bumptech.glide.request.transition.Transition<in android.graphics.drawable.Drawable>?) { avatar.background = res; avatar.text = "" }
+                    override fun onLoadCleared(p: android.graphics.drawable.Drawable?) { }
+                })
+        }
+    }
+
+    companion object {
+        fun create(parent: ViewGroup): WelcomeVH {
+            val ctx = parent.context
+            val root = android.widget.LinearLayout(ctx).apply {
+                orientation = android.widget.LinearLayout.VERTICAL
+                layoutParams = RecyclerView.LayoutParams(RecyclerView.LayoutParams.MATCH_PARENT, RecyclerView.LayoutParams.WRAP_CONTENT).apply {
+                    setMargins(ctx.dp(16), ctx.dp(14), ctx.dp(16), ctx.dp(18))
+                }
+                setPadding(ctx.dp(16), ctx.dp(14), ctx.dp(16), ctx.dp(14))
+                background = android.graphics.drawable.GradientDrawable(
+                    android.graphics.drawable.GradientDrawable.Orientation.LEFT_RIGHT,
+                    intArrayOf(android.graphics.Color.parseColor("#40E50914"), android.graphics.Color.parseColor("#CC1A1A1A")),
+                ).apply { cornerRadius = ctx.dp(12).toFloat(); setStroke(ctx.dp(1), android.graphics.Color.parseColor("#22FFFFFF")) }
+            }
+            val top = android.widget.LinearLayout(ctx).apply { orientation = android.widget.LinearLayout.HORIZONTAL; gravity = android.view.Gravity.CENTER_VERTICAL }
+            val avatar = TextView(ctx).apply {
+                gravity = android.view.Gravity.CENTER
+                setTextColor(android.graphics.Color.WHITE); textSize = 20f
+                typeface = android.graphics.Typeface.DEFAULT_BOLD
+            }
+            top.addView(avatar, android.widget.LinearLayout.LayoutParams(ctx.dp(46), ctx.dp(46)).apply { marginEnd = ctx.dp(12) })
+            val texts = android.widget.LinearLayout(ctx).apply { orientation = android.widget.LinearLayout.VERTICAL }
+            val title = TextView(ctx).apply { setTextColor(android.graphics.Color.WHITE); textSize = 19f; typeface = android.graphics.Typeface.DEFAULT_BOLD }
+            val text = TextView(ctx).apply { setTextColor(android.graphics.Color.parseColor("#CCFFFFFF")); textSize = 13.5f; setPadding(0, ctx.dp(2), 0, 0) }
+            texts.addView(title); texts.addView(text)
+            top.addView(texts, android.widget.LinearLayout.LayoutParams(0, android.widget.LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+            root.addView(top)
+            val btn = TextView(ctx).apply {
+                text = "📨  Falta algum filme ou série? Pede aqui  ›"
+                setTextColor(android.graphics.Color.WHITE); textSize = 14f
+                setPadding(ctx.dp(14), ctx.dp(10), ctx.dp(14), ctx.dp(10))
+                background = android.graphics.drawable.GradientDrawable().apply { cornerRadius = ctx.dp(8).toFloat(); setColor(android.graphics.Color.parseColor("#22FFFFFF")); setStroke(ctx.dp(1), android.graphics.Color.parseColor("#33FFFFFF")) }
+                isClickable = true; isFocusable = true
+            }
+            root.addView(btn, android.widget.LinearLayout.LayoutParams(android.widget.LinearLayout.LayoutParams.MATCH_PARENT, android.widget.LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = ctx.dp(12) })
+            return WelcomeVH(root, avatar, title, text, btn)
+        }
+    }
 }
