@@ -194,15 +194,25 @@ const posterSmall = (u, w = 400) => (u ? u.replace(/\._V1_.*\.(jpg|png)$/i, `._V
 
 /**
  * Os 10 títulos mais populares agora no IMDb (preferindo os recentes).
- * type: 'movies' → MOST_POPULAR_MOVIES · 'series' → MOST_POPULAR_TV.
+ * type: 'movies' → MOST_POPULAR_MOVIES · 'series' → MOST_POPULAR_TV_SHOWS.
  * Se o IMDb falhar, nos filmes usa a API de filmes (YTS) — os mais recentes bem avaliados.
  */
 export async function imdbTrending(type = 'movies', n = 10) {
   const thisYear = new Date().getFullYear();
   try {
-    const { data } = await http.post(GQL, { query: CHART, variables: { chart: type === 'series' ? 'MOST_POPULAR_TV' : 'MOST_POPULAR_MOVIES', n: 50 } });
-    const edges = data?.data?.chartTitles?.edges || [];
-    if (!edges.length) throw new Error(data?.errors?.[0]?.message || 'sem resultados');
+    // nome da lista no IMDb (o das séries é MOST_POPULAR_TV_SHOWS; o outro fica como 2.ª tentativa)
+    const charts = type === 'series' ? ['MOST_POPULAR_TV_SHOWS', 'MOST_POPULAR_TV'] : ['MOST_POPULAR_MOVIES'];
+    let edges = [];
+    let lastErr = null;
+    for (const chart of charts) {
+      try {
+        const { data } = await http.post(GQL, { query: CHART, variables: { chart, n: 50 } });
+        edges = data?.data?.chartTitles?.edges || [];
+        if (edges.length) break;
+        lastErr = new Error(data?.errors?.[0]?.message || 'sem resultados');
+      } catch (e) { lastErr = e; }
+    }
+    if (!edges.length) throw lastErr || new Error('sem resultados');
     const all = edges.map((e) => {
       const t = e.node || {};
       const r = t.ratingsSummary?.aggregateRating;
