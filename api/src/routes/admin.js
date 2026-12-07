@@ -26,7 +26,7 @@ import { queryLogs, getLog, logStats, clearLogs } from '../lib/httplog.js';
 import { auditMiddleware, queryAudit, auditFacets } from '../lib/audit.js';
 import { diagnoseHost, fallbackServers } from '../lib/netfix.js';
 import axios from 'axios';
-import { listJobs, startFileJob, startConvertJob, probe, cancelJob, activeJobFor, extractEmbeddedSubtitle, pump as pumpConvert } from '../lib/jobs.js';
+import { listJobs, startFileJob, startConvertJob, probe, cancelJob, activeJobFor, extractEmbeddedSubtitle, pump as pumpConvert, pumpFiles } from '../lib/jobs.js';
 import { createUpload, writeChunk, finishUpload, cancelUpload, getUpload, CHUNK as UPLOAD_CHUNK } from '../lib/uploads.js';
 import express from 'express';
 import { ut, testUTorrent } from '../lib/client.js';
@@ -255,11 +255,13 @@ r.post('/admin/media/move', asyncHandler(async (req, res) => {
     const dest = resolveMediaFile({ ...m, disk });
     if (!dest) { why('caminho de destino inválido'); continue; }
     if (await exists(dest)) { why(`já existe ${path.basename(dest)} no disco ${disk}`); continue; }
-    jobs.push(startFileJob({
-      src, dest, mode: 'move', mediaId: m.id, purpose: 'disk-move',
-      label: `${m.name}${m.season != null ? ` T${m.season}E${m.episode}` : ''}: ${m.disk} → ${disk}`,
-      onDone: () => updateMedia(m.id, { disk }),
-    }));
+    try {
+      jobs.push(startFileJob({
+        src, dest, mode: 'move', mediaId: m.id, purpose: 'disk-move',
+        label: `${m.name}${m.season != null ? ` T${m.season}E${m.episode}` : ''}: ${m.disk} → ${disk}`,
+        onDone: () => updateMedia(m.id, { disk }),
+      }));
+    } catch (e) { why(e.message); }
   }
   res.locals.audit = { summary: `${jobs.length} para o disco ${disk}${skipped.length ? ` · ${skipped.length} ignorado(s)` : ''}` };
   res.json({ started: jobs.length, jobs, skipped });
@@ -715,6 +717,7 @@ r.post('/admin/torrents/:hash/import', asyncHandler(async (req, res) => {
   const wantConvert = !!b.convert; // switch "pôr na fila de conversão" (desligado por omissão)
   for (const it of items) {
     let mediaReady = null;
+    let fileJob = null;
     const file = t.files[it.fileIndex];
     const label = type === 'series' ? `S${String(it.season).padStart(2, '0')}E${String(it.episode).padStart(2, '0')}` : name;
     try {
@@ -737,7 +740,7 @@ r.post('/admin/torrents/:hash/import', asyncHandler(async (req, res) => {
       // os ficheiros do torrent nunca são alterados: ligação/cópia para a biblioteca.
       // Só se for pedido (switch "pôr na fila de conversão") é que, depois da cópia, o ficheiro da biblioteca entra na fila.
       const mediaP = new Promise((r2) => { mediaReady = r2; });
-      jobs.push(startFileJob({
+      fileJob = startFileJob({
         src, dest, mode, label: `${path.basename(dest)} → ${disk}`,
         onDone: async () => {
           const mid = await mediaP;
@@ -745,7 +748,8 @@ r.post('/admin/torrents/:hash/import', asyncHandler(async (req, res) => {
           const fresh = await getMedia(mid);
           if (fresh) await startLibraryConvert(fresh).catch(() => {});
         },
-      }));
+      });
+      jobs.push(fileJob);
 
       let subtitle = null;
       const subIdx = it.subtitleFileIndex ?? (type === 'series' ? matchSubtitle(t.files, season, episode) : null);
@@ -771,6 +775,7 @@ r.post('/admin/torrents/:hash/import', asyncHandler(async (req, res) => {
         file_path: filePath,
         torrent_hash: t.hash,
       });
+      fileJob.mediaId = media.id; // a Biblioteca mostra "na fila de cópia / a copiar"
       mediaReady(media.id);
       // sem legenda e o ficheiro tem uma embutida (ex.: .mkv) → extrai em segundo plano (só lê o ficheiro)
       if (!subtitle && ext !== 'mp4' && S.ffmpeg?.extractSubs !== false) {
@@ -783,6 +788,7 @@ r.post('/admin/torrents/:hash/import', asyncHandler(async (req, res) => {
       created.push(toPublic(media));
     } catch (e) {
       mediaReady?.(null);
+      if (fileJob && fileJob.state === 'queued') cancelJob(fileJob.id); // não chegou a entrar na biblioteca → não copia
       errors.push({ item: label, error: e.message });
     }
   }
@@ -936,6 +942,7 @@ r.put('/admin/settings', asyncHandler(async (req, res) => {
   }
   const before = publicSettings();
   const after = await saveSettings(body);
+  pumpFiles();
   pumpConvert(); // mais conversões em simultâneo → arranca já as que estão na fila
   res.locals.audit = { before, after };
   res.json(after);

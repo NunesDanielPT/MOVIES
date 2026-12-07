@@ -51,6 +51,13 @@ export function ConvertState({ job, onCancel }) {
     if (job.state === 'done') return <span className="convert-state ok"><CheckCircle2 size={13} />movido</span>;
     return null;
   }
+  if (job.kind === 'file') {
+    // cópia/ligação do torrent para a biblioteca
+    if (job.state === 'queued') return <span className="convert-state"><Clock size={13} />na fila de cópia{onCancel && <button className="link-btn" onClick={onCancel}>cancelar</button>}</span>;
+    if (job.state === 'running') return <span className="convert-state running"><Spinner size={12} />a copiar {Math.round(job.progress || 0)}%{onCancel && job.cancellable && <button className="link-btn" onClick={onCancel}>parar</button>}</span>;
+    if (job.state === 'error') return <span className="convert-state err" title={job.error}><AlertTriangle size={13} />cópia falhou</span>;
+    return null;
+  }
   if (job.state === 'queued') {
     return <span className="convert-state"><Clock size={13} />na fila{onCancel && <button className="link-btn" onClick={onCancel}>cancelar</button>}</span>;
   }

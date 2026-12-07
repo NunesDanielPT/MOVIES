@@ -221,7 +221,19 @@ export default function Settings() {
 
         <section className="card pad span-2">
           <h3 className="section-title"><ListChecks size={17} />Tarefas de ficheiros e conversões</h3>
-          <p className="small muted">As conversões para MP4 correm pela fila ({s.ffmpeg_concurrency || 1} de cada vez — muda em “Conversões em simultâneo”). Podes parar a que está a correr ou tirar uma da fila — o ficheiro original fica intacto.</p>
+          <p className="small muted">As cópias/movimentos para a biblioteca (importações dos torrents, mudanças de disco) e as conversões para MP4 correm em filas separadas. Podes parar a que está a correr ou tirar uma da fila — o ficheiro original fica intacto.</p>
+          <div className="form-grid">
+            <Field label="Cópias em simultâneo" hint="Ligações (hardlink) são instantâneas; isto conta para cópias e movimentos entre discos. Com discos de rede/SSH, 1 é o mais seguro.">
+              <select className="input" value={String(s.copy_concurrency || '1')} onChange={(e) => set('copy_concurrency', e.target.value)}>
+                {['1', '2', '3', '4'].map((n) => <option key={n} value={n}>{n === '1' ? '1 de cada vez' : `${n} ao mesmo tempo`}</option>)}
+              </select>
+            </Field>
+            <Field label="Conversões em simultâneo" hint="Também em Conversão (ffmpeg).">
+              <select className="input" value={String(s.ffmpeg_concurrency || '1')} onChange={(e) => set('ffmpeg_concurrency', e.target.value)}>
+                {['1', '2', '3', '4', '6', '8'].map((n) => <option key={n} value={n}>{n === '1' ? '1 de cada vez' : `${n} ao mesmo tempo`}</option>)}
+              </select>
+            </Field>
+          </div>
           {jobs.length === 0 ? <p className="small muted">Sem tarefas recentes. Cópias/ligações das importações e conversões aparecem aqui.</p> : (
             <ul className="jobs">
               {jobs.map((j) => (
@@ -232,9 +244,9 @@ export default function Settings() {
                         : j.state === 'queued' ? <Clock size={15} className="muted" /> : <Spinner size={15} />}
                   <span className="grow ellipsis small" title={j.label}>{j.label}</span>
                   {j.state === 'running' && <div className="job-progress"><Progress value={j.progress} state="info" /></div>}
-                  {j.state === 'running' && j.mode === 'convert' && <span className="small mono">{(j.progress || 0).toFixed(1)}%</span>}
+                  {j.state === 'running' && <span className="small mono">{(j.progress || 0).toFixed(j.kind === 'file' ? 0 : 1)}%</span>}
                   {j.state === 'running' && j.speed ? <span className="small mono muted">{j.speed}x</span> : null}
-                  {j.state === 'queued' && <span className="small muted">na fila</span>}
+                  {j.state === 'queued' && <span className="small muted">{j.kind === 'file' ? 'na fila de cópia' : 'na fila de conversão'}</span>}
                   {j.state === 'cancelled' && <span className="small muted">parada</span>}
                   {j.state === 'error' && <span className="err small ellipsis" title={j.error}>{j.error}</span>}
                   {j.warning && <span className="small warn ellipsis" title={j.warning}><AlertTriangle size={13} />{j.warning}</span>}

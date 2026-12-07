@@ -51,6 +51,8 @@ const DEFS = {
   ffmpeg_hw_fallback: { def: 'true', type: 'bool' },
   // converter numa pasta local do contentor (discos montados por rede/SSH podem falhar a meio)
   // quantas conversões correm ao mesmo tempo (as outras esperam na fila)
+  // quantas cópias/movimentos para a biblioteca correm ao mesmo tempo (as outras esperam na fila)
+  copy_concurrency: { def: env.COPY_CONCURRENCY || '1', type: 'string' },
   ffmpeg_concurrency: { def: env.FFMPEG_CONCURRENCY || '1', type: 'string' },
   ffmpeg_local_work: { def: env.FFMPEG_LOCAL_WORK ?? 'true', type: 'bool' },
   // introdução antes dos filmes
@@ -147,6 +149,7 @@ function rebuild() {
     moviePattern: raw.movie_path_pattern || 'movies/{imdbid}.mp4',
     episodePattern: raw.episode_path_pattern || 'series/{imdbid}_s{season}_e{episode}.mp4',
     ffmpegCrf: cast('ffmpeg_crf', raw.ffmpeg_crf) || 21,
+    files: { concurrency: Math.min(8, Math.max(1, Number(raw.copy_concurrency) || 1)) },
     ffmpeg: {
       hw: raw.ffmpeg_hw, videoCodec: raw.ffmpeg_video_codec, videoMode: raw.ffmpeg_video_mode, preset: raw.ffmpeg_preset, tune: raw.ffmpeg_tune,
       maxHeight: Number(raw.ffmpeg_max_height) || 0, hwDecode: cast('ffmpeg_hw_decode', raw.ffmpeg_hw_decode), gpu: raw.ffmpeg_gpu || '0',

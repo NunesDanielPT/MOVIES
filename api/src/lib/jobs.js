@@ -79,6 +79,8 @@ export function cancelJob(id) {
   if (job.state === 'queued') {
     const i = queue.findIndex((q) => q.job.id === id);
     if (i >= 0) queue.splice(i, 1);
+    const k = fileQueue.findIndex((q) => q.job.id === id);
+    if (k >= 0) fileQueue.splice(k, 1);
     update(job, { state: 'cancelled', error: null });
     return { ok: true };
   }
@@ -98,16 +100,46 @@ function update(job, patch) {
  * mode: 'hardlink' (mantém o seed sem ocupar espaço; cai para cópia se estiver noutro disco),
  *       'copy', 'move'
  */
+/* ---- fila das cópias/movimentos para a biblioteca (N de cada vez; por omissão 1) ---- */
+const fileQueue = []; // { job, work, pending } — a ordem é a do pedido (episódios por ordem)
+let fileRunning = 0;
+
+export function fileConcurrency() {
+  return Math.min(8, Math.max(1, Number(S.files?.concurrency) || 1));
+}
+
+/** destino já reservado por uma cópia na fila ou a decorrer */
+export function destBusy(dest) {
+  const d = path.resolve(dest);
+  for (const j of jobs.values()) {
+    if (j.kind === 'file' && (j.state === 'queued' || j.state === 'running') && path.resolve(j.dest) === d) return j;
+  }
+  return null;
+}
+
+export function pumpFiles() {
+  // o primeiro da fila ainda a ver se dá para ligar/mudar o nome (milissegundos) → espera por ele, para manter a ordem
+  while (fileRunning < fileConcurrency() && fileQueue.length && !fileQueue[0].pending) {
+    const next = fileQueue.shift();
+    fileRunning++;
+    update(next.job, { state: 'running', startedAt: new Date().toISOString() });
+    next.work().finally(() => { fileRunning--; pumpFiles(); });
+  }
+}
+
 export function startFileJob({ src, dest, mode = 'hardlink', label, mediaId = null, purpose = null, onDone = null }) {
+  const busy = destBusy(dest);
+  if (busy) throw new Error(`Já há uma cópia para ${path.basename(dest)} na fila`);
   const job = {
     id: crypto.randomUUID(),
+    kind: 'file',
     label,
     src,
     dest,
     mode,
     mediaId,
     purpose, // 'disk-move' = mover para outro disco
-    state: 'running',
+    state: 'queued',
     progress: 0,
     error: null,
     createdAt: new Date().toISOString(),
@@ -115,24 +147,19 @@ export function startFileJob({ src, dest, mode = 'hardlink', label, mediaId = nu
   };
   jobs.set(job.id, job);
 
-  (async () => {
-    await fsp.mkdir(path.dirname(dest), { recursive: true });
+  const fail = async (err) => {
+    stoppers.delete(job.id);
+    await fsp.unlink(`${dest}.part`).catch(() => {});
+    if (err.cancelled) return update(job, { state: 'cancelled', error: null });
+    update(job, { state: 'error', error: err.message });
+  };
+  const finish = async () => {
+    if (job.state === 'done' && onDone) await onDone(job).catch((e) => update(job, { warning: `Copiado, mas não foi possível atualizar a biblioteca: ${e.message}` }));
+  };
+
+  // cópia a sério (para um .part: se a API reiniciar a meio, nunca fica um ficheiro cortado com o nome final) — vai para a fila
+  const work = () => (async () => {
     try { await fsp.access(dest); throw new Error('O ficheiro de destino já existe'); } catch (e) { if (e.code !== 'ENOENT') throw e; }
-
-    if (mode === 'move') {
-      try {
-        await fsp.rename(src, dest);
-        return update(job, { state: 'done', progress: 100, method: 'rename' });
-      } catch (e) { if (e.code !== 'EXDEV') throw e; }
-    }
-    if (mode === 'hardlink') {
-      try {
-        await fsp.link(src, dest);
-        return update(job, { state: 'done', progress: 100, method: 'hardlink' });
-      } catch (e) { if (!['EXDEV', 'EPERM', 'ENOTSUP'].includes(e.code)) throw e; }
-    }
-
-    // cópia para um ficheiro temporário: se a API reiniciar a meio, nunca fica um ficheiro cortado com o nome final
     const part = `${dest}.part`;
     await resilientCopy(src, part, {
       onProgress: (d, total) => { job.progress = total ? Math.round((d / total) * 1000) / 10 : 100; },
@@ -142,14 +169,30 @@ export function startFileJob({ src, dest, mode = 'hardlink', label, mediaId = nu
     await fsp.rename(part, dest);
     if (mode === 'move') await fsp.unlink(src);
     update(job, { state: 'done', progress: 100, method: 'copy' });
-  })().then(async () => {
-    if (job.state === 'done' && onDone) await onDone(job).catch((e) => update(job, { warning: `Copiado, mas não foi possível atualizar a biblioteca: ${e.message}` }));
-  }).catch(async (err) => {
-    stoppers.delete(job.id);
-    await fsp.unlink(`${dest}.part`).catch(() => {});
-    if (err.cancelled) return update(job, { state: 'cancelled', error: null });
-    update(job, { state: 'error', error: err.message });
-  });
+  })().then(finish).catch(fail);
+
+  // lugar na fila reservado já (ordem do pedido); enquanto "pending" tenta o caminho instantâneo
+  const entry = { job, work, pending: true };
+  fileQueue.push(entry);
+  const leave = () => { const i = fileQueue.indexOf(entry); if (i >= 0) fileQueue.splice(i, 1); };
+
+  // ligação (hardlink) ou mudança de nome no mesmo disco: instantâneo, não espera pela fila
+  (async () => {
+    await fsp.mkdir(path.dirname(dest), { recursive: true });
+    try { await fsp.access(dest); throw new Error('O ficheiro de destino já existe'); } catch (e) { if (e.code !== 'ENOENT') throw e; }
+    if (mode === 'move') {
+      try { await fsp.rename(src, dest); update(job, { state: 'done', progress: 100, method: 'rename' }); return true; } catch (e) { if (e.code !== 'EXDEV') throw e; }
+    }
+    if (mode === 'hardlink') {
+      try { await fsp.link(src, dest); update(job, { state: 'done', progress: 100, method: 'hardlink' }); return true; } catch (e) { if (!['EXDEV', 'EPERM', 'ENOTSUP'].includes(e.code)) throw e; }
+    }
+    return false;
+  })().then(async (instant) => {
+    entry.pending = false;
+    if (instant || job.state !== 'queued') leave(); // feito, ou cancelado entretanto
+    pumpFiles();
+    if (instant) await finish();
+  }).catch(async (e) => { leave(); pumpFiles(); await fail(e); });
 
   return job;
 }
