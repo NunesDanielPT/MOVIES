@@ -1,4 +1,3 @@
-import { spawn } from 'node:child_process';
 /** Rotas de administração (protegidas por JWT) */
 import { Router } from 'express';
 import multer from 'multer';
@@ -19,7 +18,7 @@ import { diskReport, listMounts, torrentDirReport } from '../lib/disks.js';
 import { searchSubtitles, fetchSubtitle, bestSubtitle } from '../lib/opensubs.js';
 import { detectHardware, pickBackend, OPTIONS as FFMPEG_OPTIONS } from '../lib/ffmpeg.js';
 import { titleDetails } from '../lib/imdbDetails.js';
-import { listTokens, createToken, updateToken, deleteToken, listPeers, addPeer, updatePeer, deletePeer, checkPeer, testPeer, refreshPeerCatalog, meshOverview, makeInvite, parseInvite, localInfo, networkLibrary, networkAvailability } from '../lib/mesh.js';
+import { listTokens, createToken, updateToken, deleteToken, listPeers, addPeer, updatePeer, deletePeer, checkPeer, testPeer, refreshPeerCatalog, meshOverview, makeInvite, parseInvite, localInfo, networkLibrary, networkAvailability, isRemoteId, peerEdit, toRemoteId } from '../lib/mesh.js';
 import { startImdbBulk, imdbBulkStatus, cancelImdbBulk } from '../lib/imdbBulk.js';
 import { DRIVERS, browseSource, sourceFields, listTargets, previewMigration, startMigration, migrationStatus, cancelMigration } from '../lib/migration/index.js';
 import { queryLogs, getLog, logStats, clearLogs } from '../lib/httplog.js';
@@ -27,6 +26,8 @@ import { auditMiddleware, queryAudit, auditFacets } from '../lib/audit.js';
 import { diagnoseHost, fallbackServers } from '../lib/netfix.js';
 import axios from 'axios';
 import { sizesFor, fileSize, forgetSize } from '../lib/sizes.js';
+import { waveform, waveParams } from '../lib/waveform.js';
+import { saveMarkers } from '../lib/markers.js';
 import { listJobs, startFileJob, startConvertJob, probe, cancelJob, activeJobFor, startSubtitleJob, pump as pumpConvert, pumpFiles } from '../lib/jobs.js';
 import { analyzeMedia, resetCompat, compatSummary, rescanAll, isFixable } from '../lib/compat.js';
 import { createUpload, writeChunk, finishUpload, cancelUpload, getUpload, CHUNK as UPLOAD_CHUNK } from '../lib/uploads.js';
@@ -98,6 +99,104 @@ r.get('/admin/imdb/:imdbid', asyncHandler(async (req, res) => {
 }));
 
 r.get('/admin/parse-name', (req, res) => res.json(parseReleaseName(req.query.name)));
+
+/* ---------------- títulos de outro servidor do APIMesh (editar, se o dono deixar) ---------------- */
+// Só informação, capa, legendas e intro/créditos. Apagar, converter, mover, ficheiros: nunca.
+const REMOTE_DENIED = 'Num título de outro servidor do APIMesh só podes editar a informação, a capa, as legendas e a intro/créditos (apagar, converter, mover e ficheiros ficam com o dono).';
+const REMOTE_FIELDS = ['name', 'imdbrating', 'year', 'plot', 'genre', 'image', 'imageUrl'];
+const pickRemote = (b) => Object.fromEntries(Object.entries(b || {}).filter(([k]) => REMOTE_FIELDS.includes(k)));
+const runUpload = (req, res) => new Promise((ok, ko) => upload.single('file')(req, res, (e) => (e ? ko(e) : ok())));
+
+r.all(['/admin/media/:id', '/admin/media/:id/*'], asyncHandler(async (req, res, next) => {
+  const rid = req.params.id;
+  if (!isRemoteId(rid) || rid.startsWith('rs.')) return next();
+  const sub = req.params[0] ? `/${req.params[0]}` : '';
+  const M = req.method;
+  const done = (summary, entityName) => { res.locals.audit = { entityId: rid, entityName, summary: `[APIMesh] ${summary}` }; };
+  const subsFor = (m) => searchSubtitles({ imdbid: m.imdbid, season: m.type === 'series' ? m.season : null, episode: m.type === 'series' ? m.episode : null });
+
+  if (M === 'GET' && !sub) {
+    const { data, peer } = await peerEdit(rid, 'GET');
+    return res.json({ ...data, id: rid, remote: true, peer_name: peer.name, subtitle: data.has_subtitle ? 'remote' : null, file_exists: true, resolved_file: null, file_size: null, convert_job: null });
+  }
+  if (M === 'PUT' && !sub) {
+    const { data, peer } = await peerEdit(rid, 'PUT', '', pickRemote(req.body));
+    done(`${peer.name}: informação`, data.name);
+    return res.json({ ...data, id: rid, remote: true });
+  }
+  if (M === 'GET' && sub === '/waveform') return res.json((await peerEdit(rid, 'GET', '/waveform', undefined, req.query)).data);
+  if (M === 'PUT' && sub === '/markers') {
+    const { data, peer } = await peerEdit(rid, 'PUT', '/markers', req.body);
+    done(`${peer.name}: intro/créditos`);
+    return res.json(data);
+  }
+  if (M === 'POST' && sub === '/subtitle/shift') {
+    const { data, peer } = await peerEdit(rid, 'POST', '/subtitle/shift', req.body);
+    done(`${peer.name}: legenda ${req.body?.seconds} s`);
+    return res.json(data);
+  }
+  if (M === 'POST' && sub === '/subtitle') {
+    // .srt/.vtt/.ass → WebVTT aqui; vai já convertido para o dono
+    await runUpload(req, res);
+    if (!req.file) throw new HttpError(400, 'Ficheiro em falta');
+    const { data, peer } = await peerEdit(rid, 'PUT', '', { subtitle: toVttDataUri(req.file.buffer, req.file.originalname) });
+    done(`${peer.name}: legenda nova`, data.name);
+    return res.json({ ...data, id: rid, remote: true });
+  }
+  if (M === 'POST' && sub === '/image') {
+    await runUpload(req, res);
+    const body = req.file ? { image: `data:${req.file.mimetype};base64,${req.file.buffer.toString('base64')}` } : req.body?.url ? { imageUrl: req.body.url } : null;
+    if (!body) throw new HttpError(400, 'Envia um ficheiro ou um url');
+    const { data, peer } = await peerEdit(rid, 'PUT', '', body);
+    done(`${peer.name}: capa`, data.name);
+    return res.json({ ...data, id: rid, remote: true });
+  }
+  if (M === 'GET' && sub === '/opensubtitles') {
+    const { data: m } = await peerEdit(rid, 'GET');
+    return res.json((await subsFor(m)).map(({ link: _l, ...x }) => x));
+  }
+  const os = sub.match(/^\/opensubtitles\/([^/]+)$/);
+  if (os && M === 'POST') {
+    // descarregada aqui (com a minha conta do OpenSubtitles) e enviada ao dono já em WebVTT
+    const { data: m } = await peerEdit(rid, 'GET');
+    const item = (await subsFor(m)).find((x) => x.id === os[1]);
+    if (!item) throw new HttpError(404, 'Legenda não encontrada');
+    const { dataUri } = await fetchSubtitle(item);
+    const shift = Number(req.body?.shift) || 0;
+    const { peer } = await peerEdit(rid, 'PUT', '', { subtitle: shift ? shiftVttDataUri(dataUri, shift) : dataUri });
+    done(`${peer.name}: legenda do OpenSubtitles`, m.name);
+    return res.json({ ok: true, language: item.language, shift });
+  }
+  if (M === 'POST' && sub === '/refresh-imdb') {
+    const { data: m } = await peerEdit(rid, 'GET');
+    if (!m.imdbid) throw new HttpError(400, 'Sem imdbid');
+    const t = await getTitle(m.imdbid);
+    const body = {};
+    for (const k of ['imdbrating', 'year', 'plot', 'genre']) if (t[k] != null && t[k] !== '') body[k] = t[k];
+    if (t.poster && req.body?.poster !== false) body.imageUrl = t.poster;
+    const { data, peer } = await peerEdit(rid, 'PUT', '', body);
+    done(`${peer.name}: atualizado do IMDb`, data.name);
+    return res.json({ ...data, id: rid, remote: true });
+  }
+  throw new HttpError(403, REMOTE_DENIED);
+}));
+
+r.all('/admin/series/:key', asyncHandler(async (req, res, next) => {
+  const key = req.params.key;
+  if (!key.startsWith('rs.')) return next();
+  if (req.method === 'GET') {
+    const { data: s, peer } = await peerEdit(key, 'GET');
+    const pid = key.split('.')[1];
+    for (const season of s.seasons || []) for (const e of season.episodes) e.id = toRemoteId(pid, e.id);
+    return res.json({ ...s, key, remote: true, peer_name: peer.name });
+  }
+  if (req.method === 'PUT') {
+    const { data, peer } = await peerEdit(key, 'PUT', '', pickRemote(req.body));
+    res.locals.audit = { entityName: key, summary: `[APIMesh] ${peer.name}: série (${data.updated} episódio(s))` };
+    return res.json(data);
+  }
+  throw new HttpError(403, REMOTE_DENIED);
+}));
 
 /* ---------------- Biblioteca (media) ---------------- */
 
@@ -551,40 +650,12 @@ r.post('/admin/subtitles/auto', asyncHandler(async (req, res) => {
  * Onda do som de um troço do vídeo (para a timeline de sincronização de legendas).
  * GET /admin/media/:id/waveform?from=120&dur=60&bins=600 → { from, dur, peaks: [0..1] }
  */
-const waveCache = new Map();
 r.get('/admin/media/:id/waveform', asyncHandler(async (req, res) => {
-  const from = Math.max(0, Math.floor(Number(req.query.from) || 0));
-  const dur = Math.min(120, Math.max(5, Math.round(Number(req.query.dur) || 60)));
-  const bins = Math.min(2000, Math.max(50, Math.round(Number(req.query.bins) || 600)));
-  const key = `${req.params.id}:${from}:${dur}:${bins}`;
-  if (waveCache.has(key)) return res.json(waveCache.get(key));
   const m = await getMedia(req.params.id);
   if (!m) throw new HttpError(404, 'Não encontrado');
   const file = resolveMediaFile(m);
   if (!file || !(await exists(file))) throw new HttpError(404, 'O ficheiro de vídeo não existe');
-  const rate = 4000;
-  const pcm = await new Promise((resolve, reject) => {
-    const p = spawn('ffmpeg', ['-v', 'error', '-ss', String(from), '-t', String(dur), '-i', file, '-vn', '-ac', '1', '-ar', String(rate), '-f', 's16le', 'pipe:1']);
-    const chunks = [];
-    p.stdout.on('data', (d) => chunks.push(d));
-    p.on('error', reject);
-    p.on('close', (code) => (code === 0 || chunks.length ? resolve(Buffer.concat(chunks)) : reject(new Error('ffmpeg não conseguiu ler o áudio'))));
-  });
-  const samples = Math.floor(pcm.length / 2);
-  const per = Math.max(1, Math.floor((dur * rate) / bins));
-  const peaks = [];
-  let max = 1;
-  for (let b = 0; b < bins; b++) {
-    let sum = 0, n = 0;
-    for (let i = b * per; i < Math.min(samples, (b + 1) * per); i++) { const v = pcm.readInt16LE(i * 2); sum += v * v; n++; }
-    const rms = n ? Math.sqrt(sum / n) : 0;
-    peaks.push(rms);
-    if (rms > max) max = rms;
-  }
-  const out = { from, dur, peaks: peaks.map((v) => Math.round((v / max) * 1000) / 1000) };
-  waveCache.set(key, out);
-  if (waveCache.size > 300) waveCache.delete(waveCache.keys().next().value);
-  res.json(out);
+  res.json(await waveform(file, waveParams(req.query)));
 }));
 
 // corrige a sincronização da legenda guardada (para toda a gente): { seconds } > 0 = mais tarde
@@ -593,31 +664,9 @@ r.get('/admin/media/:id/waveform', asyncHandler(async (req, res) => {
 r.put('/admin/media/:id/markers', asyncHandler(async (req, res) => {
   const m = await getMedia(req.params.id);
   if (!m) throw new HttpError(404, 'Título não encontrado');
-  const b = req.body || {};
-  const val = (v, max) => {
-    if (v === null || v === '' || v === undefined) return null;
-    const n = Number(v);
-    if (!Number.isFinite(n) || n < 0 || n > max) throw new HttpError(400, 'Tempo inválido');
-    return Math.round(n * 10) / 10;
-  };
-  const intro_start = val(b.intro_start, 4 * 3600);
-  const intro_end = val(b.intro_end, 4 * 3600);
-  const credits_len = val(b.credits_len, 3600);
-  if ((intro_start == null) !== (intro_end == null)) throw new HttpError(400, 'Marca o início e o fim da intro (ou nenhum)');
-  if (intro_start != null && intro_end - intro_start < 2) throw new HttpError(400, 'A intro tem de ter pelo menos 2 segundos');
-  const scope = ['episode', 'season', 'series'].includes(b.scope) ? b.scope : 'episode';
-  const set = { intro_start, intro_end, credits_len };
-  let sql = 'UPDATE media SET ? WHERE id = ?';
-  let args = [set, m.id];
-  if (scope !== 'episode' && m.type === 'series') {
-    const key = m.imdbid ? ['imdbid = ?', m.imdbid] : ['name = ?', m.name];
-    sql = `UPDATE media SET ? WHERE type = 'series' AND ${key[0]}${scope === 'season' ? ' AND season <=> ?' : ''}`;
-    args = scope === 'season' ? [set, key[1], m.season] : [set, key[1]];
-  }
-  const [r2] = await pool.query(sql, args);
-  const where = scope === 'season' ? `temporada ${m.season}` : scope === 'series' ? 'série toda' : 'este episódio';
-  res.locals.audit = { entityId: m.id, entityName: m.name, summary: `Marcas de intro/créditos (${where}, ${r2.affectedRows} episódio(s))`, result: set };
-  res.json({ updated: r2.affectedRows, ...set });
+  const { where, ...out } = await saveMarkers(m, req.body);
+  res.locals.audit = { entityId: m.id, entityName: m.name, summary: `Marcas de intro/créditos (${where}, ${out.updated} episódio(s))`, result: out };
+  res.json(out);
 }));
 
 r.post('/admin/media/:id/subtitle/shift', asyncHandler(async (req, res) => {
@@ -1551,14 +1600,15 @@ r.get('/admin/mesh/library', asyncHandler(async (req, res) => {
 
 r.post('/admin/mesh/tokens', asyncHandler(async (req, res) => {
   const b = req.body || {};
-  const t = await createToken({ label: b.label, allowStream: b.allowStream !== false, by: req.user?.username });
+  const t = await createToken({ label: b.label, allowStream: b.allowStream !== false, allowEdit: !!b.allowEdit, by: req.user?.username });
   const url = String(b.myUrl || '').trim();
   res.locals.audit = { entityId: t.id, entityName: t.label, summary: `Token criado para "${t.label}"${b.allowStream === false ? ' (só catálogo)' : ''}` };
   res.status(201).json({ ...t, invite: url ? makeInvite({ url, token: t.token, name: S.mesh.name || S.siteName }) : null });
 }));
 r.put('/admin/mesh/tokens/:id', asyncHandler(async (req, res) => {
   await updateToken(req.params.id, req.body || {});
-  res.locals.audit = { entityId: req.params.id, summary: req.body?.revoked === true ? 'Token revogado' : req.body?.revoked === false ? 'Token reativado' : 'Token alterado' };
+  const b = req.body || {};
+  res.locals.audit = { entityId: req.params.id, summary: b.revoked === true ? 'Token revogado' : b.revoked === false ? 'Token reativado' : b.allowEdit === true ? 'Pode editar os meus títulos' : b.allowEdit === false ? 'Deixou de poder editar' : 'Token alterado' };
   res.json({ ok: true });
 }));
 r.delete('/admin/mesh/tokens/:id', asyncHandler(async (req, res) => {

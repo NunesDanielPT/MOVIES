@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import {
   Network, KeyRound, Server, Plus, Copy, Check, Trash2, Ban, RotateCcw, RefreshCw, Plug, CheckCircle2, AlertTriangle, Film, Tv,
-  Save, Eye, EyeOff, Share2, Link2, Clock,
+  Save, Eye, EyeOff, Share2, Link2, Clock, Pencil, Lock,
 } from 'lucide-react';
 import { api, API_BASE, timeAgo } from '../api.js';
 import { Field, Spinner, useToast, useConfirm, Empty, Modal } from '../components/ui.jsx';
@@ -19,7 +19,7 @@ export default function Mesh() {
   const [cfg, setCfg] = useState(null);
   const [savingCfg, setSavingCfg] = useState(false);
   const [myUrl, setMyUrl] = useState(defaultMyUrl);
-  const [newToken, setNewToken] = useState({ label: '', allowStream: true });
+  const [newToken, setNewToken] = useState({ label: '', allowStream: true, allowEdit: false });
   const [creating, setCreating] = useState(false);
   const [created, setCreated] = useState(null);
   const [addMode, setAddMode] = useState('invite');
@@ -45,17 +45,22 @@ export default function Mesh() {
     try {
       const t = await api('/admin/mesh/tokens', { method: 'POST', body: { ...newToken, myUrl } });
       setCreated(t);
-      setNewToken({ label: '', allowStream: true });
+      setNewToken({ label: '', allowStream: true, allowEdit: false });
       load();
     } catch (e) { toast(e.message, 'error'); } finally { setCreating(false); }
   };
 
   const tokenAction = async (t, action) => {
     if (action === 'delete' && !(await confirm({ title: 'Apagar token?', message: `"${t.label}" deixa de conseguir ver o teu catálogo.`, confirmLabel: 'Apagar', danger: true }))) return;
+    if (action === 'edit' && !t.allow_edit && !(await confirm({
+      title: `Deixar "${t.label}" editar os teus títulos?`,
+      message: 'Esse servidor passa a poder mudar a informação (nome, sinopse, ano, géneros, nota), as capas, as legendas e a intro/créditos dos teus filmes e séries. Nunca pode apagar, converter, mover nem mexer em ficheiros ou pastas. Tudo o que fizer fica na tua Auditoria.',
+      confirmLabel: 'Deixar editar',
+    }))) return;
     if (action === 'revoke' && !(await confirm({ title: 'Revogar token?', message: `"${t.label}" deixa de conseguir ver o teu catálogo (podes reativar depois).`, confirmLabel: 'Revogar', danger: true }))) return;
     try {
       if (action === 'delete') await api(`/admin/mesh/tokens/${t.id}`, { method: 'DELETE' });
-      else await api(`/admin/mesh/tokens/${t.id}`, { method: 'PUT', body: action === 'stream' ? { allowStream: !t.allow_stream } : { revoked: action === 'revoke' } });
+      else await api(`/admin/mesh/tokens/${t.id}`, { method: 'PUT', body: action === 'stream' ? { allowStream: !t.allow_stream } : action === 'edit' ? { allowEdit: !t.allow_edit } : { revoked: action === 'revoke' } });
       load();
     } catch (e) { toast(e.message, 'error'); }
   };
@@ -140,6 +145,7 @@ export default function Mesh() {
         <div className="mesh-new-token">
           <input className="input" placeholder="Para quem é? (ex.: Zé, servidor do Rui)" value={newToken.label} onChange={(e) => setNewToken({ ...newToken, label: e.target.value })} onKeyDown={(e) => e.key === 'Enter' && newToken.label && createToken()} />
           <label className="check-inline"><input type="checkbox" checked={newToken.allowStream} onChange={(e) => setNewToken({ ...newToken, allowStream: e.target.checked })} /><span>Pode ver os vídeos</span></label>
+          <label className="check-inline" title="Informação, capas, legendas e intro/créditos — nunca apagar, converter, mover ou ficheiros"><input type="checkbox" checked={newToken.allowEdit} onChange={(e) => setNewToken({ ...newToken, allowEdit: e.target.checked })} /><span>Pode editar</span></label>
           <button className="btn btn-primary" disabled={!newToken.label || creating} onClick={createToken}>{creating ? <Spinner /> : <Plus size={15} />}Gerar token</button>
         </div>
         {!cfg.enabled && <div className="alert alert-warn small mt-s"><AlertTriangle size={14} />A partilha está desligada — os tokens só funcionam depois de ligares "Partilhar o meu catálogo".</div>}
@@ -152,7 +158,14 @@ export default function Mesh() {
                   <tr key={t.id} className={t.revoked ? 'row-muted' : ''}>
                     <td><b>{t.label}</b>{t.created_by && <div className="small muted">por {t.created_by}</div>}</td>
                     <td className="mono small">{t.token_prefix}…</td>
-                    <td><button className="tag tag-btn" onClick={() => tokenAction(t, 'stream')} title="Mudar">{t.allow_stream ? <><Eye size={11} />catálogo + vídeos</> : <><EyeOff size={11} />só catálogo</>}</button></td>
+                    <td>
+                      <div className="mesh-perms">
+                        <button className="tag tag-btn" onClick={() => tokenAction(t, 'stream')} title="Mudar">{t.allow_stream ? <><Eye size={11} />catálogo + vídeos</> : <><EyeOff size={11} />só catálogo</>}</button>
+                        <button className={`tag tag-btn ${t.allow_edit ? 'tag-warn' : ''}`} onClick={() => tokenAction(t, 'edit')} title={t.allow_edit ? 'Pode editar informação, capas, legendas e intro/créditos dos teus títulos (nunca apagar nem ficheiros). Clica para tirar.' : 'Só vê. Clica para deixar editar informação, capas, legendas e intro/créditos.'}>
+                          {t.allow_edit ? <><Pencil size={11} />pode editar</> : <><Lock size={11} />não edita</>}
+                        </button>
+                      </div>
+                    </td>
                     <td className="small muted nowrap">{timeAgo(t.created_at)}</td>
                     <td className="small">{t.last_used_at ? <>{timeAgo(t.last_used_at)}<div className="muted">{[t.last_server, t.last_ip].filter(Boolean).join(' · ')}</div></> : <span className="muted">nunca</span>}</td>
                     <td className="mono small ta-r">{t.uses}</td>
@@ -221,6 +234,7 @@ export default function Mesh() {
                     <span><Film size={13} />{p.movies ?? '—'} filmes</span>
                     <span><Tv size={13} />{p.series ?? '—'} séries · {p.episodes ?? '—'} episódios</span>
                     {p.latency_ms != null && <span>{p.latency_ms} ms</span>}
+                    {p.can_edit ? <span className="ok" title="O dono deixa-te editar a informação, capas, legendas e intro/créditos dos títulos dele (na Biblioteca → Rede)"><Pencil size={13} />podes editar</span> : <span className="muted" title="O dono deste servidor ainda não te deu permissão para editar (no APIMesh dele: 'Pode editar' no token que te deu). Depois carrega em Verificar."><Lock size={13} />só ver</span>}
                     {p.last_checked && <span><Clock size={13} />{timeAgo(p.last_checked)}</span>}
                     {p.cached && <span className="muted">em cache: {p.cached.items} títulos</span>}
                   </div>

@@ -358,6 +358,13 @@ const USER_COLUMNS = [
   ['users', 'stream_mbps', 'INT NULL'],               // NULL = global, 0 = sem limite
 ];
 
+// APIMesh: tokens que dou a outros servidores e servidores a que estou ligado
+const MESH_TOKEN_COLUMNS = [
+  ['mesh_tokens', 'allow_edit', 'TINYINT(1) NOT NULL DEFAULT 0'], // quem tem este token pode editar informação/capa/legendas/intro (nunca ficheiros)
+];
+const MESH_PEER_COLUMNS = [
+  ['mesh_peers', 'can_edit', 'TINYINT(1) NOT NULL DEFAULT 0'],    // o dono deu-me permissão para editar os títulos dele
+];
 const REQUEST_COLUMNS = [
   ['requests', 'imdbrating', 'VARCHAR(16) NULL'],
   ['requests', 'genre', 'VARCHAR(255) NULL'],
@@ -409,6 +416,8 @@ async function migrateOnce() {
   }
   await addMissingColumns('requests', REQUEST_COLUMNS);
   await addMissingColumns('users', USER_COLUMNS);
+  await addMissingColumns('mesh_tokens', MESH_TOKEN_COLUMNS);
+  await addMissingColumns('mesh_peers', MESH_PEER_COLUMNS);
   // ids remotos do APIMesh (r.<servidor>.<id>) não cabem em CHAR(24)
   const [[wp]] = await pool.query("SELECT CHARACTER_MAXIMUM_LENGTH AS n FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'watch_progress' AND COLUMN_NAME = 'media_id'");
   if (wp && Number(wp.n) < 96) await pool.query('ALTER TABLE watch_progress MODIFY media_id VARCHAR(96) NOT NULL');

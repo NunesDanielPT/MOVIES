@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useRangeSelect, noTextSelect } from '../components/rangeSelect.js';
 import { useSearchParams } from 'react-router-dom';
-import { Film, Tv, Search, Plus, Captions, Star, Eye, Clapperboard, LayoutGrid, Rows3, Trash2, Pencil, X, Network, HardDrive, Layers, RefreshCw, Wand2, ArrowRightLeft, VolumeX, ListFilter } from 'lucide-react';
+import { Film, Tv, Search, Plus, Captions, Star, Eye, Clapperboard, LayoutGrid, Rows3, Trash2, Pencil, X, Network, HardDrive, Layers, RefreshCw, Wand2, ArrowRightLeft, VolumeX, ListFilter, Lock } from 'lucide-react';
 import { api, imageUrl, timeAgo, formatBytes } from '../api.js';
 import { Segmented, Spinner, Empty, Poster, Modal, useToast, useConfirm } from '../components/ui.jsx';
 import { useConvertJobs, isMp4, ConvertState, cancelJob, confirmReconvert, CompatBadge, needsFix, fixCompat } from '../components/Convert.jsx';
@@ -36,6 +36,10 @@ export default function Library() {
   const changeSource = (v) => { setSource(v); setSelected(new Set()); try { localStorage.setItem('movies.admin.libsource', v); } catch { /* */ } };
 
   const changeView = (v) => { setView(v); setSelected(new Set()); try { localStorage.setItem('movies.admin.libview', v); } catch { /* */ } };
+  // títulos da rede: abre o editor se o dono deixar editar, senão só a informação
+  const openRemote = (it, type) => {
+    if (it.editable) { if (type === 'series') setSeries(it.key); else setEditing(it.id); } else setRemoteInfo({ ...it, type });
+  };
   const keyOf = (it) => (it.remote ? `r:${it.id || it.key}` : tab === 'movies' ? it.id : it.name);
   const localItems = (items || []).filter((it) => !it.remote);
   // clique marca um; Shift/Ctrl + clique marca o intervalo desde o último
@@ -269,7 +273,7 @@ export default function Library() {
                 const isMovie = tab === 'movies';
                 if (it.remote) {
                   return (
-                    <tr key={k} className="row-remote" onClick={() => setRemoteInfo({ ...it, type: tab })}>
+                    <tr key={k} className="row-remote" onClick={() => openRemote(it, tab)} title={it.editable ? `De ${it.server} — podes editar a informação, capa, legendas e intro/créditos` : `De ${it.server} — só ver`}>
                       <td className="w-check" />
                       <td className="w-thumb"><Poster src={isMovie ? (it.has_image ? imageUrl(it.id) : null) : (it.cover_id ? imageUrl(it.cover_id) : null)} alt={it.name} className="poster-xs" /></td>
                       <td><b>{it.name}</b>{it.imdbrating && <span className="imdb-r small"> <Star size={11} fill="currentColor" />{String(it.imdbrating).split('/')[0]}</span>}</td>
@@ -280,7 +284,7 @@ export default function Library() {
                       <td className="muted">—</td>
                       <td>{it.hits}</td>
                       <td className="small muted">{timeAgo(it.added)}</td>
-                      <td />
+                      <td className="ta-r">{it.editable ? <button className="icon-btn" title={`Editar (no servidor ${it.server})`} onClick={(e) => { e.stopPropagation(); openRemote(it, tab); }}><Pencil size={15} /></button> : <Lock size={14} className="muted" title="Só ver: o dono não te deu permissão para editar" />}</td>
                     </tr>
                   );
                 }
@@ -319,7 +323,7 @@ export default function Library() {
         </div>
       ) : tab === 'movies' ? (
         <div className="poster-grid">
-          {items.map((m) => m.remote ? <RemoteCard key={keyOf(m)} it={m} onOpen={() => setRemoteInfo({ ...m, type: 'movies' })} /> : (
+          {items.map((m) => m.remote ? <RemoteCard key={keyOf(m)} it={m} onOpen={() => openRemote(m, 'movies')} /> : (
             <button key={m.id} className="poster-card" onClick={() => setEditing(m.id)}>
               <div className="poster-wrap">
                 <Poster src={m.has_image ? imageUrl(m.id, bust) : null} alt={m.name} />
@@ -339,7 +343,7 @@ export default function Library() {
         </div>
       ) : (
         <div className="poster-grid">
-          {items.map((s) => s.remote ? <RemoteCard key={keyOf(s)} it={s} series onOpen={() => setRemoteInfo({ ...s, type: 'series' })} /> : (
+          {items.map((s) => s.remote ? <RemoteCard key={keyOf(s)} it={s} series onOpen={() => openRemote(s, 'series')} /> : (
             <button key={s.name} className="poster-card" onClick={() => setSeries(s.name)}>
               <div className="poster-wrap">
                 <Poster src={s.cover_id ? imageUrl(s.cover_id, bust) : null} alt={s.name} />
@@ -399,7 +403,7 @@ function RemoteCard({ it, series, onOpen }) {
         {it.imdbrating && <span className="poster-rating"><Star size={11} fill="currentColor" />{String(it.imdbrating).split('/')[0]}</span>}
       </div>
       <div className="poster-title ellipsis">{it.name}</div>
-      <div className="poster-sub">{it.year || '—'} · na rede</div>
+      <div className="poster-sub">{it.year || '—'} · na rede{it.editable ? ' · editável' : ''}</div>
     </button>
   );
 }
@@ -427,7 +431,7 @@ function RemoteInfo({ it, onClose }) {
               ))}
             </div>
           )}
-          <p className="small muted">Aparece no teu site como se fosse teu. Para editar ou apagar, tem de ser no servidor de origem.</p>
+          <p className="small muted">Aparece no teu site como se fosse teu. Para poderes editar a informação, capa, legendas e intro/créditos, o dono de <b>{it.server}</b> tem de te dar permissão (no APIMesh dele: “Pode editar” no token que te deu); depois carrega em Verificar no teu APIMesh. Apagar, converter e ficheiros ficam sempre com o dono.</p>
         </div>
       </div>
     </Modal>

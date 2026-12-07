@@ -5,18 +5,34 @@
  *   GET /api/mesh/media/:id/image           → poster
  *   GET /api/mesh/media/:id/subtitle.vtt    → legenda guardada
  *   GET /api/mesh/media/:id/stream          → vídeo (com Range)
+ *
+ * Edição (só se o token tiver "Pode editar"; nunca mexe em ficheiros, pastas, discos nem apaga):
+ *   GET/PUT /api/mesh/edit/media/:id                  → informação, capa (image/imageUrl), legenda (subtitle)
+ *   POST    /api/mesh/edit/media/:id/subtitle/shift   → acertar a legenda
+ *   PUT     /api/mesh/edit/media/:id/markers          → intro e créditos (episódio/temporada/série)
+ *   GET     /api/mesh/edit/media/:id/waveform         → onda do som (timelines)
+ *   GET/PUT /api/mesh/edit/series/:name               → série (episódios; informação e capa de todos)
  */
 import { Router } from 'express';
 import { asyncHandler, HttpError } from '../lib/util.js';
+import { httpError } from '../lib/security.js';
 import { meshAuth, localCatalog, localInfo } from '../lib/mesh.js';
 import { serveImage, serveSubtitle, serveStream } from '../lib/serve.js';
 import { beginStream } from '../lib/traffic.js';
+import { pool } from '../db.js';
+import { getMedia, updateMedia, getSeries, toPublic } from '../lib/media.js';
+import { resolveMediaFile } from '../lib/util.js';
+import { imageUrlToDataUri } from '../lib/omdb.js';
+import { shiftVttDataUri } from '../lib/subtitles.js';
+import { saveMarkers } from '../lib/markers.js';
+import { waveform, waveParams } from '../lib/waveform.js';
+import { writeAudit } from '../lib/audit.js';
 
 const r = Router();
 r.use('/mesh', meshAuth);
 
 r.get('/mesh/info', asyncHandler(async (req, res) => {
-  res.json({ ...(await localInfo()), you: req.meshToken.label, stream: req.meshToken.allowStream });
+  res.json({ ...(await localInfo()), you: req.meshToken.label, stream: req.meshToken.allowStream, edit: req.meshToken.allowEdit });
 }));
 
 r.get('/mesh/catalog', asyncHandler(async (req, res) => {
@@ -36,6 +52,97 @@ r.get('/mesh/media/:id/stream', asyncHandler(async (req, res) => {
   const id = localId(req.params.id);
   req._stream = await beginStream(req, id, { mesh: req.meshToken });
   await serveStream(id, req, res);
+}));
+
+/* ================= edição por outro servidor (permissão "Pode editar") ================= */
+
+// campos que outro servidor pode mudar: nada que mexa em ficheiros (imdbid/temporada/episódio renomeiam, disco/ext/caminho movem)
+const MEDIA_EDITABLE = ['name', 'imdbrating', 'year', 'plot', 'genre'];
+const SERIES_EDITABLE = ['name', 'imdbrating', 'year', 'plot', 'genre'];
+
+r.use('/mesh/edit', (req, res, next) => {
+  if (!req.meshToken?.allowEdit) return next(httpError(403, 'Este servidor não te deu permissão para editar (APIMesh → "Pode editar" no token)', { code: 'mesh_edit_denied' }));
+  next();
+});
+
+const audit = (req, o) => writeAudit({ req: { ip: req.ip, user: { sub: null, name: `APIMesh: ${req.meshToken.label}` } }, label: 'Editou pelo APIMesh', ...o });
+
+async function cleanPatch(b, allowed) {
+  const patch = Object.fromEntries(Object.entries(b || {}).filter(([k]) => allowed.includes(k)));
+  if (b?.imageUrl) patch.image = await imageUrlToDataUri(String(b.imageUrl));
+  else if (b?.image !== undefined) {
+    if (!/^data:image\/(jpeg|png|webp|gif);base64,/.test(String(b.image)) || String(b.image).length > 12e6) throw new HttpError(400, 'Imagem inválida');
+    patch.image = b.image;
+  }
+  return patch;
+}
+
+async function editable(id) {
+  const m = await getMedia(localId(id));
+  if (!m) throw new HttpError(404, 'Não encontrado');
+  return m;
+}
+
+const view = (m) => ({
+  ...toPublic(m), plot: m.plot, genre: m.genre, imdbid: m.imdbid, type: m.type, season: m.season, episode: m.episode,
+  disk: m.disk, ext: m.ext, intro_start: m.intro_start ?? null, intro_end: m.intro_end ?? null, credits_len: m.credits_len ?? null,
+  has_subtitle: !!m.subtitle, has_image: !!m.image,
+});
+
+r.get('/mesh/edit/media/:id', asyncHandler(async (req, res) => res.json(view(await editable(req.params.id)))));
+
+r.put('/mesh/edit/media/:id', asyncHandler(async (req, res) => {
+  const m = await editable(req.params.id);
+  const b = req.body || {};
+  const patch = await cleanPatch(b, MEDIA_EDITABLE);
+  if (b.subtitle !== undefined) {
+    if (!/^data:text\/vtt;base64,/.test(String(b.subtitle)) || String(b.subtitle).length > 8e6) throw new HttpError(400, 'Legenda inválida (WebVTT)');
+    patch.subtitle = b.subtitle;
+  }
+  if (!Object.keys(patch).length) throw new HttpError(400, 'Nada para mudar (só informação, capa e legenda)');
+  const after = await updateMedia(m.id, patch);
+  await audit(req, { action: 'mesh.media_edit', entityType: 'media', entityId: m.id, entityName: m.name, summary: `Mudou: ${Object.keys(patch).join(', ')}` });
+  res.json(view(after));
+}));
+
+r.post('/mesh/edit/media/:id/subtitle/shift', asyncHandler(async (req, res) => {
+  const m = await editable(req.params.id);
+  const seconds = Number(req.body?.seconds);
+  if (!seconds || !Number.isFinite(seconds) || Math.abs(seconds) > 600) throw new HttpError(400, 'Desvio inválido');
+  if (!m.subtitle) throw new HttpError(400, 'Este título não tem legenda');
+  await updateMedia(m.id, { subtitle: shiftVttDataUri(m.subtitle, seconds) });
+  await audit(req, { action: 'mesh.subtitle_shift', entityType: 'media', entityId: m.id, entityName: m.name, summary: `Legenda ${seconds > 0 ? '+' : ''}${seconds} s` });
+  res.json({ ok: true, seconds });
+}));
+
+r.put('/mesh/edit/media/:id/markers', asyncHandler(async (req, res) => {
+  const m = await editable(req.params.id);
+  const { where, ...out } = await saveMarkers(m, req.body);
+  await audit(req, { action: 'mesh.markers', entityType: 'media', entityId: m.id, entityName: m.name, summary: `Intro/créditos (${where}, ${out.updated} episódio(s))` });
+  res.json(out);
+}));
+
+r.get('/mesh/edit/media/:id/waveform', asyncHandler(async (req, res) => {
+  const m = await editable(req.params.id);
+  const file = resolveMediaFile(m);
+  if (!file) throw new HttpError(404, 'Sem ficheiro');
+  res.json(await waveform(file, waveParams(req.query)));
+}));
+
+r.get('/mesh/edit/series/:name', asyncHandler(async (req, res) => {
+  const s = await getSeries(req.params.name);
+  if (!s) throw new HttpError(404, 'Série não encontrada');
+  res.json(s);
+}));
+
+r.put('/mesh/edit/series/:name', asyncHandler(async (req, res) => {
+  const patch = await cleanPatch(req.body, SERIES_EDITABLE);
+  if (!Object.keys(patch).length) throw new HttpError(400, 'Nada para mudar (só informação e capa)');
+  const [rows] = await pool.query("SELECT id FROM media WHERE type = 'series' AND name = ?", [req.params.name]);
+  if (!rows.length) throw new HttpError(404, 'Série não encontrada');
+  for (const row of rows) await updateMedia(row.id, patch);
+  await audit(req, { action: 'mesh.series_edit', entityType: 'series', entityName: req.params.name, summary: `${rows.length} episódio(s) · mudou: ${Object.keys(patch).join(', ')}` });
+  res.json({ updated: rows.length });
 }));
 
 export default r;

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Save, Trash2, Upload, RefreshCw, Captions, X, FileVideo, CheckCircle2, AlertTriangle, Play, Link2, Search, CloudUpload, Ban, Film, Tv, Wand2, Clock, HardDrive } from 'lucide-react';
+import { Save, Trash2, Upload, RefreshCw, Captions, X, FileVideo, CheckCircle2, AlertTriangle, Play, Link2, Search, CloudUpload, Ban, Film, Tv, Wand2, Clock, HardDrive, Network } from 'lucide-react';
 import { api, imageUrl, streamUrl, subtitleUrl, API_IS_CROSS_ORIGIN, uploadVideo, formatBytes, parseEpisodeName, epCode } from '../api.js';
 import { Modal, Field, Spinner, useToast, Poster, Progress, Segmented } from '../components/ui.jsx';
 import DeleteModal from '../components/DeleteModal.jsx';
@@ -34,6 +34,8 @@ export default function MediaEditor({ id, defaultType = 'movies', onClose, onSav
   const [eps, setEps] = useState([]); // série nova: [{ key, file, season, episode, status, sent, error }]
   const [epsBusy, setEpsBusy] = useState(false);
   const isNewSeries = !id && form?.type === 'series';
+  // título de outro servidor do APIMesh (o dono deixou editar): só informação, capa, legendas
+  const R = !!m?.remote;
   const busy = epsBusy || (up && (up.phase === 'upload' || up.phase === 'convert'));
 
   const load = async () => {
@@ -68,6 +70,14 @@ export default function MediaEditor({ id, defaultType = 'movies', onClose, onSav
       if (video) {
         // a extensão passa a ser a do ficheiro enviado; num título existente quem a muda é o fim do envio
         if (id) { delete body.ext; delete body.file_path; } else { body.ext = fileExt(video); body.file_path = ''; }
+      }
+      if (R) {
+        const rb = { name: body.name, year: body.year, imdbrating: body.imdbrating, genre: body.genre, plot: body.plot };
+        if (posterUrl) rb.imageUrl = posterUrl;
+        await api(`/admin/media/${id}`, { method: 'PUT', body: rb });
+        toast(`Guardado em ${m.peer_name}`);
+        onSaved();
+        return;
       }
       if (id) {
         const r = await api(`/admin/media/${id}`, { method: 'PUT', body });
@@ -257,10 +267,10 @@ export default function MediaEditor({ id, defaultType = 'movies', onClose, onSav
       open
       onClose={busy ? () => toast('Espera pelo fim do envio, ou cancela-o', 'info') : onClose}
       size="lg"
-      title={id ? 'Editar' : 'Adicionar à biblioteca'}
-      subtitle={id ? `${m?.type === 'series' ? 'Episódio' : 'Filme'} · ${id}` : 'Envia o vídeo daqui, ou regista um ficheiro que já está num dos discos'}
+      title={id ? (R ? `Editar em ${m.peer_name}` : 'Editar') : 'Adicionar à biblioteca'}
+      subtitle={id ? (R ? `${m?.type === 'series' ? 'Episódio' : 'Filme'} do servidor ${m.peer_name} (APIMesh) · as alterações ficam lá` : `${m?.type === 'series' ? 'Episódio' : 'Filme'} · ${id}`) : 'Envia o vídeo daqui, ou regista um ficheiro que já está num dos discos'}
       footer={form && <>
-        {id && <button className="btn btn-danger-ghost mr-auto" onClick={() => setDeleting(true)}><Trash2 size={15} />Apagar</button>}
+        {id && !R && <button className="btn btn-danger-ghost mr-auto" onClick={() => setDeleting(true)}><Trash2 size={15} />Apagar</button>}
         {busy
           ? <button className="btn btn-danger-ghost" onClick={() => abortRef.current?.abort()}><Ban size={15} />{epsBusy ? 'Parar envio' : 'Cancelar envio'}</button>
           : <button className="btn btn-ghost" onClick={onClose}>Cancelar</button>}
@@ -293,7 +303,7 @@ export default function MediaEditor({ id, defaultType = 'movies', onClose, onSav
                   <div className="sub-ok">
                     <CheckCircle2 size={15} className="ok" /> WebVTT
                     <a className="link small" href={subtitleUrl(id)} target="_blank" rel="noreferrer">ver</a>
-                    <button className="icon-btn danger ml-auto" onClick={removeSubtitle} title="Remover"><X size={14} /></button>
+                    {!R && <button className="icon-btn danger ml-auto" onClick={removeSubtitle} title="Remover"><X size={14} /></button>}
                   </div>
                 ) : <p className="small muted">Sem legenda.</p>}
                 {m?.subtitle && m.file_exists && (
@@ -309,7 +319,14 @@ export default function MediaEditor({ id, defaultType = 'movies', onClose, onSav
               </div>
             )}
 
-            {id && m && (
+            {id && m && R && (
+              <div className="side-block">
+                <div className="section-label">Ficheiro</div>
+                <p className="small muted"><Network size={13} /> Está no servidor <b>{m.peer_name}</b>. Apagar, converter, mover e o ficheiro ficam com o dono.</p>
+                <button className="btn btn-sm btn-ghost" onClick={() => setPreview((v) => !v)}><Play size={14} />Pré-visualizar</button>
+              </div>
+            )}
+            {id && m && !R && (
               <div className="side-block">
                 <div className="section-label">Ficheiro</div>
                 <div className={`file-status ${m.file_exists ? 'ok' : 'bad'}`}>
@@ -334,7 +351,13 @@ export default function MediaEditor({ id, defaultType = 'movies', onClose, onSav
                 <span className="small muted">{form.type === 'series' ? 'Podes enviar vários episódios de uma vez: a temporada e o episódio são lidos do nome de cada ficheiro.' : 'Um ficheiro de vídeo para o filme.'}</span>
               </div>
             )}
-            {isNewSeries ? (
+            {R && (
+              <div className="alert alert-info small mesh-edit-note">
+                <Network size={15} />
+                <span>Título de <b>{m.peer_name}</b> (APIMesh). Podes mudar o nome, ano, nota, géneros, sinopse, a capa e as legendas — e numa série a intro/créditos. O resto (IMDb ID, temporada/episódio, disco, ficheiro) é só do dono.</span>
+              </div>
+            )}
+            {R ? null : isNewSeries ? (
               <EpisodesDrop eps={eps} setEp={setEp} setEps={setEps} addFiles={addEpisodeFiles} problems={epProblems} busy={epsBusy} imdbid={form.imdbid} disk={form.disk} />
             ) : (
               <VideoDrop
@@ -342,7 +365,7 @@ export default function MediaEditor({ id, defaultType = 'movies', onClose, onSav
                 hasFile={!!m?.file_exists} dest={destName(form, video)} disk={form.disk}
               />
             )}
-            {(video || (isNewSeries && eps.length > 0)) && (
+            {!R && (video || (isNewSeries && eps.length > 0)) && (
               <label className="toggle-row convert-switch">
                 <span className="switch"><input type="checkbox" checked={convert} disabled={busy} onChange={(e) => setConvert(e.target.checked)} /><span /></span>
                 <span>
@@ -395,31 +418,31 @@ export default function MediaEditor({ id, defaultType = 'movies', onClose, onSav
               </Field>
               {id && (
                 <Field label="Tipo">
-                  <select className="input" value={form.type} onChange={set('type')}>
+                  <select className="input" value={form.type} onChange={set('type')} disabled={R}>
                     <option value="movies">Filme</option>
                     <option value="series">Série</option>
                   </select>
                 </Field>
               )}
               {isNewSeries && eps.length > 0 ? null : form.type === 'series' ? (<>
-                <Field label="Temporada"><input className="input" value={form.season} onChange={set('season')} /></Field>
-                <Field label="Episódio"><input className="input" value={form.episode} onChange={set('episode')} /></Field>
+                <Field label="Temporada"><input className="input" value={form.season} onChange={set('season')} disabled={R} /></Field>
+                <Field label="Episódio"><input className="input" value={form.episode} onChange={set('episode')} disabled={R} /></Field>
               </>) : <Field label="Ano"><input className="input" value={form.year} onChange={set('year')} /></Field>}
-              {!(video || (isNewSeries && eps.length)) && <Field label="Extensão"><input className="input" value={form.ext} onChange={set('ext')} /></Field>}
+              {!(video || (isNewSeries && eps.length)) && <Field label="Extensão"><input className="input" value={form.ext} onChange={set('ext')} disabled={R} /></Field>}
               {form.type === 'series' && <Field label="Ano"><input className="input" value={form.year} onChange={set('year')} /></Field>}
-              <Field label="IMDb ID"><input className="input" value={form.imdbid} onChange={set('imdbid')} placeholder="tt…" /></Field>
+              <Field label="IMDb ID"><input className="input" value={form.imdbid} onChange={set('imdbid')} placeholder="tt…" disabled={R} /></Field>
               <Field label="Rating IMDb"><input className="input" value={form.imdbrating} onChange={set('imdbrating')} placeholder="7.5/10" /></Field>
-              <Field label="Visualizações (hits)"><input className="input" type="number" value={form.hits} onChange={set('hits')} /></Field>
-              <Field label="Disco">
+              <Field label="Visualizações (hits)"><input className="input" type="number" value={form.hits} onChange={set('hits')} disabled={R} /></Field>
+              {!R && <Field label="Disco">
                 <select className="input" value={form.disk} onChange={set('disk')}>
                   {Object.entries(disks).map(([k, v]) => <option key={k} value={k}>{k} — {v}</option>)}
                   {form.disk && !disks[form.disk] && <option value={form.disk}>{form.disk} (não configurado)</option>}
                 </select>
-              </Field>
+              </Field>}
               <Field label="Géneros" span={2}><input className="input" value={form.genre} onChange={set('genre')} placeholder="Drama, Thriller" /></Field>
-              <Field label="Data de criação" span={2}><input className="input" type="datetime-local" value={form.creation_date} onChange={set('creation_date')} /></Field>
+              <Field label="Data de criação" span={2}><input className="input" type="datetime-local" value={form.creation_date} onChange={set('creation_date')} disabled={R} /></Field>
               <Field label="Sinopse" span={4}><textarea className="input" rows={3} value={form.plot} onChange={set('plot')} /></Field>
-              {!(video || (isNewSeries && eps.length)) && <Field label="Caminho do ficheiro (opcional)" span={4} hint={`Relativo ao disco. Vazio = automático: ${form.type === 'series' ? `${form.imdbid || '<imdbid>'}_s${String(form.season || 0).padStart(2, '0')}_e${String(form.episode || 0).padStart(2, '0')}.${form.ext || 'mp4'}` : `${form.imdbid || '<imdbid>'}.${form.ext || 'mp4'}`} (padrões em Definições → Ficheiros). Mudar o IMDb ID, a temporada ou o episódio renomeia o ficheiro.`}>
+              {!R && !(video || (isNewSeries && eps.length)) && <Field label="Caminho do ficheiro (opcional)" span={4} hint={`Relativo ao disco. Vazio = automático: ${form.type === 'series' ? `${form.imdbid || '<imdbid>'}_s${String(form.season || 0).padStart(2, '0')}_e${String(form.episode || 0).padStart(2, '0')}.${form.ext || 'mp4'}` : `${form.imdbid || '<imdbid>'}.${form.ext || 'mp4'}`} (padrões em Definições → Ficheiros). Mudar o IMDb ID, a temporada ou o episódio renomeia o ficheiro.`}>
                 <div className="inline-input">
                   <FileVideo size={14} className="muted" />
                   <input value={form.file_path} onChange={set('file_path')} placeholder="automático" />

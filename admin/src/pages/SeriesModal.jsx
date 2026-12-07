@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Save, Trash2, Pencil, Captions, Eye, RefreshCw, Wand2, X, VolumeX, Clapperboard, HardDrive, ArrowRightLeft } from 'lucide-react';
+import { Save, Trash2, Pencil, Captions, Eye, RefreshCw, Wand2, X, VolumeX, Clapperboard, HardDrive, ArrowRightLeft, Network } from 'lucide-react';
 import { useConvertJobs, isMp4, ConvertState, cancelJob, confirmReconvert, CompatBadge, needsFix, fixCompat } from '../components/Convert.jsx';
 import { api, imageUrl, epCode, timeAgo, formatBytes } from '../api.js';
 import { Modal, Field, Spinner, useToast, useConfirm, Poster } from '../components/ui.jsx';
@@ -52,13 +52,15 @@ export default function SeriesModal({ name, onClose, onChanged }) {
   async function save() {
     setSaving(true);
     try {
-      const body = { ...form };
+      const body = R ? { name: form.name, imdbrating: form.imdbrating, year: form.year, genre: form.genre, plot: form.plot } : { ...form };
       if (posterUrl) body.imageUrl = posterUrl;
       const r = await api(`/admin/series/${encodeURIComponent(name)}`, { method: 'PUT', body });
       toast(`Série atualizada (${r.updated} episódios)`);
       setPosterUrl('');
       setBust(Date.now());
-      onChanged(form.name !== name ? form.name : undefined);
+      // série de outro servidor: a chave é rs.<servidor>.<nome>
+      const newKey = R ? name.replace(/^(rs\.[a-f0-9]{8}\.).*$/, `$1${form.name}`) : form.name;
+      onChanged(form.name !== (R ? s.name : name) ? newKey : undefined);
       if (form.name === name) await load();
     } catch (e) {
       toast(e.message, 'error');
@@ -96,6 +98,7 @@ export default function SeriesModal({ name, onClose, onChanged }) {
   }
 
   // seleção (checkboxes): os escolhidos podem estar em várias temporadas
+  const R = !!s?.remote; // série de outro servidor do APIMesh
   const allEps = (s?.seasons || []).flatMap((x) => x.episodes);
   const chosen = allEps.filter((e) => sel.has(e.id));
   const seasonIds = (current?.episodes || []).map((e) => e.id);
@@ -144,10 +147,11 @@ export default function SeriesModal({ name, onClose, onChanged }) {
       open
       onClose={onClose}
       size="lg"
-      title={name}
-      subtitle={s ? `${s.seasons.length} temporada(s) · ${s.episodes} episódio(s)` : ''}
+      title={s?.name || name}
+      subtitle={s ? `${R ? `Do servidor ${s.peer_name} (APIMesh) · ` : ''}${s.seasons.length} temporada(s) · ${s.episodes} episódio(s)` : ''}
       footer={form && <>
-        <button className="btn btn-danger-ghost mr-auto" onClick={() => setDeleting(true)}><Trash2 size={15} />Apagar série</button>
+        {R ? <span className="small muted mr-auto"><Network size={13} /> Alterações gravadas em {s.peer_name}</span>
+          : <button className="btn btn-danger-ghost mr-auto" onClick={() => setDeleting(true)}><Trash2 size={15} />Apagar série</button>}
         <button className="btn btn-ghost" onClick={onClose}>Fechar</button>
         <button className="btn btn-primary" disabled={saving || !form.name} onClick={save}>{saving ? <Spinner /> : <Save size={16} />} Guardar série</button>
       </>}
@@ -160,24 +164,24 @@ export default function SeriesModal({ name, onClose, onChanged }) {
               <button className="btn btn-sm btn-ghost" onClick={() => setShowImdb((v) => !v)}><RefreshCw size={14} />Procurar no IMDb</button>
               <input className="input input-sm" placeholder="ou URL do poster" value={posterUrl} onChange={(e) => setPosterUrl(e.target.value)} />
             </div>
-            <p className="small muted">As alterações aqui aplicam-se a todos os episódios (e renomeiam os ficheiros se mudares o nome).</p>
+            <p className="small muted">{R ? `As alterações aplicam-se a todos os episódios desta série em ${s.peer_name}.` : "As alterações aqui aplicam-se a todos os episódios (e renomeiam os ficheiros se mudares o nome)."}</p>
           </aside>
 
           <div className="editor-main">
             {showImdb && <div className="card pad mb"><ImdbPicker initialQuery={form.name} type="series" selectedId={form.imdbid} onPick={pick} /></div>}
             <div className="form-grid cols-4">
               <Field label="Nome da série" span={2}><input className="input" value={form.name} onChange={set('name')} /></Field>
-              <Field label="IMDb ID"><input className="input" value={form.imdbid} onChange={set('imdbid')} /></Field>
+              <Field label="IMDb ID"><input className="input" value={form.imdbid} onChange={set('imdbid')} disabled={R} title={R ? 'Só o dono pode mudar (renomeia ficheiros)' : undefined} /></Field>
               <Field label="Rating"><input className="input" value={form.imdbrating} onChange={set('imdbrating')} /></Field>
               <Field label="Ano"><input className="input" value={form.year} onChange={set('year')} /></Field>
               <Field label="Géneros" span={3}><input className="input" value={form.genre} onChange={set('genre')} /></Field>
               <Field label="Sinopse" span={4}><textarea className="input" rows={2} value={form.plot} onChange={set('plot')} /></Field>
             </div>
 
-            <div className="series-size small">
+            {!R && <div className="series-size small">
               <HardDrive size={14} /> A série toda ocupa <b>{s.size ? formatBytes(s.size) : '—'}</b>
               <span className="muted"> · {s.episodes} episódio(s){current?.size ? ` · temporada ${season}: ${formatBytes(current.size)}` : ''}</span>
-            </div>
+            </div>}
             <div className="season-tabs">
               {s.seasons.map((x) => (
                 <button key={x.season} className={x.season === season ? 'active' : ''} onClick={() => setSeason(x.season)} title={x.size ? formatBytes(x.size) : undefined}>
@@ -185,7 +189,13 @@ export default function SeriesModal({ name, onClose, onChanged }) {
                 </button>
               ))}
             </div>
-            {(toConvert.length > 0 || allToConvert.length > 0) && (
+            {R && (
+              <div className="alert alert-info small mesh-edit-note">
+                <Network size={15} />
+                <span>Série de <b>{s.peer_name}</b> (APIMesh). Podes mudar a informação, a capa, as legendas e a intro/créditos dos episódios. Apagar, converter e mover ficam com o dono.</span>
+              </div>
+            )}
+            {!R && (toConvert.length > 0 || allToConvert.length > 0) && (
               <div className="convert-block convert-bar">
                 <span className="small"><b>{allToConvert.length}</b> episódio(s) não estão em MP4 (o browser e as apps podem não os tocar). A conversão é feita na biblioteca, pela fila.</span>
                 <div className="row-actions">
@@ -194,7 +204,7 @@ export default function SeriesModal({ name, onClose, onChanged }) {
                 </div>
               </div>
             )}
-            {allFix.length > 0 && (
+            {!R && allFix.length > 0 && (
               <div className="convert-block convert-bar">
                 <span className="small"><VolumeX size={14} /> <b>{allFix.length}</b> episódio(s) tocam <b>sem som</b> ou com vídeo que o browser não mostra (ex.: áudio AC3/DTS). A correção converte só o que falha, pela fila, um de cada vez.</span>
                 <div className="row-actions">
@@ -203,12 +213,12 @@ export default function SeriesModal({ name, onClose, onChanged }) {
                 </div>
               </div>
             )}
-            {seasonMp4.length > 1 && (
+            {!R && seasonMp4.length > 1 && (
               <div className="reconvert reconvert-season">
                 <button className="btn btn-sm btn-ghost" onClick={() => convert(seasonMp4, true)} title="Volta a codificar com as definições atuais do ffmpeg"><RefreshCw size={14} />Reconverter temporada {season} ({seasonMp4.length})</button>
               </div>
             )}
-            <div className={`ep-selbar ${chosen.length ? 'on' : ''}`}>
+            {!R && <div className={`ep-selbar ${chosen.length ? 'on' : ''}`}>
               <label className="ep-check" title={seasonAll ? 'Tirar a temporada da seleção' : 'Selecionar todos os episódios desta temporada'}>
                 <input type="checkbox" checked={seasonAll} ref={(el) => { if (el) el.indeterminate = !seasonAll && seasonIds.some((x) => sel.has(x)); }} onChange={toggleSeason} />
                 <span className="small">Selecionar todos (T{season})</span>
@@ -232,19 +242,19 @@ export default function SeriesModal({ name, onClose, onChanged }) {
                 <button className="btn btn-sm btn-danger-ghost" onClick={() => setBulkDel(true)}><Trash2 size={14} />Apagar ({chosen.length})</button>
                 <button className="icon-btn" title="Limpar seleção" onClick={() => setSel(new Set())}><X size={14} /></button>
               </>)}
-            </div>
+            </div>}
             <div className="ep-list">
               {current?.episodes.map((e) => (
                 <div key={e.id} className={`ep-item ${sel.has(e.id) ? 'selected' : ''}`} onMouseDown={noTextSelect}>
-                  <input type="checkbox" className="ep-cb" checked={sel.has(e.id)} onChange={() => {}} onClick={(ev) => toggleSel(e.id, ev)} title="Shift ou Ctrl + clique: seleciona o intervalo" aria-label={`Selecionar ${epCode(e.season, e.episode)}`} />
+                  {!R && <input type="checkbox" className="ep-cb" checked={sel.has(e.id)} onChange={() => {}} onClick={(ev) => toggleSel(e.id, ev)} title="Shift ou Ctrl + clique: seleciona o intervalo" aria-label={`Selecionar ${epCode(e.season, e.episode)}`} />}
                   <span className="mono ep-code">{epCode(e.season, e.episode)}</span>
                   <span className="grow small muted">
-                    {isMp4(e.ext) ? '.mp4' : <span className="tag tag-warn">.{e.ext}</span>} · <b className="ep-size">{e.size ? formatBytes(e.size) : 'sem ficheiro'}</b> · {e.disk} · {timeAgo(e.creation_date)}
+                    {isMp4(e.ext) ? '.mp4' : <span className="tag tag-warn">.{e.ext}</span>} · <b className="ep-size">{R ? '' : e.size ? formatBytes(e.size) : 'sem ficheiro'}</b>{R ? '' : ' · '}{e.disk} · {timeAgo(e.creation_date)}
                     {' '}<CompatBadge compat={e.compat} variant="tag" />
                     <ConvertState job={byMedia[e.id]} onCancel={() => cancelJob(byMedia[e.id].id, toast).then(refreshJobs)} />
                   </span>
-                  {!busyJob(e) && isMp4(e.ext) && needsFix(e.compat) && <button className="icon-btn" onClick={() => fix([e])} title="Corrigir o som/vídeo para o browser (só o que falha)"><VolumeX size={15} /></button>}
-                  {!busyJob(e) && (isMp4(e.ext)
+                  {!R && !busyJob(e) && isMp4(e.ext) && needsFix(e.compat) && <button className="icon-btn" onClick={() => fix([e])} title="Corrigir o som/vídeo para o browser (só o que falha)"><VolumeX size={15} /></button>}
+                  {!R && !busyJob(e) && (isMp4(e.ext)
                     ? <button className="icon-btn" onClick={() => convert([e], true)} title="Reconverter com as definições atuais do ffmpeg"><RefreshCw size={15} /></button>
                     : <button className="icon-btn" onClick={() => convert([e])} title="Converter para MP4"><Wand2 size={15} /></button>)}
                   {e.has_subtitle ? <span className="badge" title="Legenda"><Captions size={12} /></span> : <span className="badge dim" title="Sem legenda"><Captions size={12} /></span>}

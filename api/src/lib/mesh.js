@@ -45,23 +45,24 @@ const parseRemote = (rid) => {
 /* ================= tokens (quem pode ver o meu catálogo) ================= */
 
 export async function listTokens() {
-  const [rows] = await pool.query('SELECT id, label, token_prefix, allow_stream, created_by, created_at, last_used_at, last_ip, last_server, uses, revoked FROM mesh_tokens ORDER BY created_at DESC');
-  return rows.map((r) => ({ ...r, allow_stream: !!r.allow_stream, revoked: !!r.revoked }));
+  const [rows] = await pool.query('SELECT id, label, token_prefix, allow_stream, allow_edit, created_by, created_at, last_used_at, last_ip, last_server, uses, revoked FROM mesh_tokens ORDER BY created_at DESC');
+  return rows.map((r) => ({ ...r, allow_stream: !!r.allow_stream, allow_edit: !!r.allow_edit, revoked: !!r.revoked }));
 }
 
-export async function createToken({ label, allowStream = true, by }) {
+export async function createToken({ label, allowStream = true, allowEdit = false, by }) {
   const name = String(label || '').trim().slice(0, 120);
   if (!name) throw new HttpError(400, 'Dá um nome ao token (ex.: o nome da pessoa ou do servidor)');
   const token = `mfx_${crypto.randomBytes(24).toString('hex')}`;
   const id = crypto.randomBytes(12).toString('hex');
-  await pool.query('INSERT INTO mesh_tokens (id, label, token_hash, token_prefix, allow_stream, created_by) VALUES (?, ?, ?, ?, ?, ?)',
-    [id, name, sha(token), token.slice(0, 12), allowStream ? 1 : 0, by || null]);
+  await pool.query('INSERT INTO mesh_tokens (id, label, token_hash, token_prefix, allow_stream, allow_edit, created_by) VALUES (?, ?, ?, ?, ?, ?, ?)',
+    [id, name, sha(token), token.slice(0, 12), allowStream ? 1 : 0, allowEdit ? 1 : 0, by || null]);
   return { id, label: name, token };
 }
 
-export async function updateToken(id, { revoked, allowStream, label }) {
+export async function updateToken(id, { revoked, allowStream, allowEdit, label }) {
   const sets = [];
   const args = [];
+  if (allowEdit !== undefined) { sets.push('allow_edit = ?'); args.push(allowEdit ? 1 : 0); }
   if (revoked !== undefined) { sets.push('revoked = ?'); args.push(revoked ? 1 : 0); }
   if (allowStream !== undefined) { sets.push('allow_stream = ?'); args.push(allowStream ? 1 : 0); }
   if (label) { sets.push('label = ?'); args.push(String(label).slice(0, 120)); }
@@ -83,9 +84,9 @@ export async function meshAuth(req, res, next) {
     const h = req.headers.authorization || '';
     const token = (h.startsWith('Bearer ') ? h.slice(7) : '') || req.headers['x-mesh-token'] || req.query.mt;
     if (!token || !String(token).startsWith('mfx_')) throw new HttpError(401, 'Token do APIMesh em falta');
-    const [[row]] = await pool.query('SELECT id, label, allow_stream, revoked FROM mesh_tokens WHERE token_hash = ?', [sha(token)]);
+    const [[row]] = await pool.query('SELECT id, label, allow_stream, allow_edit, revoked FROM mesh_tokens WHERE token_hash = ?', [sha(token)]);
     if (!row || row.revoked) throw new HttpError(401, 'Token do APIMesh inválido ou revogado');
-    req.meshToken = { id: row.id, label: row.label, allowStream: !!row.allow_stream };
+    req.meshToken = { id: row.id, label: row.label, allowStream: !!row.allow_stream, allowEdit: !!row.allow_edit };
     // regista o uso (no máximo uma vez por minuto por token, para não escrever a cada pedaço de vídeo)
     if (Date.now() - (lastTouch.get(row.id) || 0) > 60000) {
       lastTouch.set(row.id, Date.now());
@@ -164,7 +165,7 @@ export async function testPeer({ url, token }) {
 
 export async function listPeers({ withToken = false } = {}) {
   const [rows] = await pool.query('SELECT * FROM mesh_peers ORDER BY created_at');
-  return rows.map((p) => ({ ...p, enabled: !!p.enabled, token: withToken ? p.token : `${p.token.slice(0, 12)}…` }));
+  return rows.map((p) => ({ ...p, enabled: !!p.enabled, can_edit: !!p.can_edit, token: withToken ? p.token : `${p.token.slice(0, 12)}…` }));
 }
 
 async function getPeer(id) {
@@ -183,8 +184,8 @@ export async function addPeer({ url, token, name, invite }) {
   const id = crypto.randomBytes(4).toString('hex');
   const label = String(name || inv?.name || test.info.name || new URL(test.url).hostname).slice(0, 120);
   await pool.query(
-    'INSERT INTO mesh_peers (id, name, url, token, remote_name, remote_version, status, last_checked, latency_ms, movies, series, episodes) VALUES (?, ?, ?, ?, ?, ?, ?, NOW(), ?, ?, ?, ?)',
-    [id, label, test.url, tk, test.info.name, String(test.info.mesh), 'ok', test.latency, test.info.movies, test.info.series, test.info.episodes],
+    'INSERT INTO mesh_peers (id, name, url, token, remote_name, remote_version, status, last_checked, latency_ms, movies, series, episodes, can_edit) VALUES (?, ?, ?, ?, ?, ?, ?, NOW(), ?, ?, ?, ?, ?)',
+    [id, label, test.url, tk, test.info.name, String(test.info.mesh), 'ok', test.latency, test.info.movies, test.info.series, test.info.episodes, test.info.edit ? 1 : 0],
   );
   cache.delete(id);
   return getPeer(id);
@@ -214,8 +215,8 @@ export async function checkPeer(id) {
   const p = await getPeer(id);
   if (!p) throw new HttpError(404, 'Servidor não encontrado');
   const t = await testPeer(p);
-  await pool.query('UPDATE mesh_peers SET status = ?, last_error = ?, last_checked = NOW(), latency_ms = ?, remote_name = COALESCE(?, remote_name), remote_version = COALESCE(?, remote_version), movies = COALESCE(?, movies), series = COALESCE(?, series), episodes = COALESCE(?, episodes) WHERE id = ?',
-    [t.ok ? 'ok' : 'error', t.ok ? null : String(t.error).slice(0, 1000), t.latency, t.info?.name || null, t.info ? String(t.info.mesh) : null, t.info?.movies ?? null, t.info?.series ?? null, t.info?.episodes ?? null, id]);
+  await pool.query('UPDATE mesh_peers SET status = ?, last_error = ?, last_checked = NOW(), latency_ms = ?, remote_name = COALESCE(?, remote_name), remote_version = COALESCE(?, remote_version), movies = COALESCE(?, movies), series = COALESCE(?, series), episodes = COALESCE(?, episodes), can_edit = COALESCE(?, can_edit) WHERE id = ?',
+    [t.ok ? 'ok' : 'error', t.ok ? null : String(t.error).slice(0, 1000), t.latency, t.info?.name || null, t.info ? String(t.info.mesh) : null, t.info?.movies ?? null, t.info?.series ?? null, t.info?.episodes ?? null, t.info ? (t.info.edit ? 1 : 0) : null, id]);
   if (t.ok) cache.delete(id);
   return { ...t, peer: await getPeer(id) };
 }
@@ -442,6 +443,8 @@ const LIB_SORT = {
 export async function networkLibrary({ type = 'movies', q = '', sort = 'recent' } = {}) {
   const needle = String(q || '').toLowerCase().trim();
   const items = await networkItems();
+  const [pe] = await pool.query('SELECT id FROM mesh_peers WHERE can_edit = 1').catch(() => [[]]);
+  const canEdit = new Set(pe.map((x) => x.id)); // servidores cujo dono me deixa editar
   const match = (m) => !needle || `${m.name} ${m.imdbid || ''}`.toLowerCase().includes(needle);
   if (type === 'series') {
     const by = new Map();
@@ -461,14 +464,14 @@ export async function networkLibrary({ type = 'movies', q = '', sort = 'recent' 
         genre: eps.find((e) => e.genre)?.genre || null, seasons: Object.keys(seasons).length, episodes: eps.length, season_list: seasons,
         hits: eps.reduce((a, e) => a + (e.hits || 0), 0), cover_id: eps.find((e) => e.has_image)?.rid || null,
         added: eps.reduce((a, e) => (new Date(e.creation_date) > new Date(a) ? e.creation_date : a), f.creation_date),
-        last_added: null, server: f.peer_name, server_id: f.peer_id,
+        last_added: null, server: f.peer_name, server_id: f.peer_id, editable: canEdit.has(f.peer_id),
       };
     }).map((x) => ({ ...x, last_added: x.added })).sort(LIB_SORT[sort] || LIB_SORT.recent);
   }
   return items.filter((m) => m.type !== 'series' && match(m)).map((m) => ({
     remote: true, id: m.rid, name: m.name, year: m.year, imdbid: m.imdbid, imdbrating: m.imdbrating, genre: m.genre, plot: m.plot,
     has_image: m.has_image, has_subtitle: m.has_subtitle, hits: m.hits, ext: m.ext, creation_date: m.creation_date, added: m.creation_date,
-    server: m.peer_name, server_id: m.peer_id,
+    server: m.peer_name, server_id: m.peer_id, editable: canEdit.has(m.peer_id),
   })).sort(LIB_SORT[sort] || LIB_SORT.recent);
 }
 
@@ -505,3 +508,44 @@ export async function meshOverview() {
     return { ...p, cached: c ? { items: c.items.length, at: new Date(c.at).toISOString(), error: c.error } : null };
   });
 }
+
+
+/* ================= editar títulos de outro servidor (se o dono deixar) ================= */
+
+/** id remoto (32 hex) ou chave de série remota (rs.<peer>.<nome>) → { peer, id } */
+export async function editTarget(rid) {
+  const { peerId, id } = parseRemote(rid);
+  if (!peerId) throw new HttpError(404, 'Não é um título do APIMesh');
+  const p = await getPeer(peerId);
+  if (!p || !p.enabled) throw new HttpError(404, 'Esse servidor do APIMesh já não está ligado');
+  return { peer: p, id };
+}
+
+/**
+ * Pedido de edição ao servidor dono do título: /api/mesh/edit/…
+ * O dono decide (permissão "Pode editar" no token que me deu); ficheiros nunca.
+ */
+export async function peerEdit(rid, method, sub = '', body = undefined, params = undefined) {
+  const { peer, id } = await editTarget(rid);
+  const kind = String(rid).startsWith('rs.') ? 'series' : 'media';
+  try {
+    const { data } = await http.request({
+      method, url: `${peer.url}/mesh/edit/${kind}/${encodeURIComponent(id)}${sub}`,
+      headers: peerHeaders(peer), data: body, params, timeout: 60000, maxBodyLength: 50 * 1024 * 1024, maxContentLength: 50 * 1024 * 1024,
+    });
+    if (kind === 'media') cache.delete(peer.id); // o catálogo dele mudou
+    return { data, peer };
+  } catch (e) {
+    const st = e.response?.status;
+    // só a recusa de permissão desliga o "podes editar" (outros 403 são erros normais)
+    if (st === 403 && e.response?.data?.code === 'mesh_edit_denied') {
+      pool.query('UPDATE mesh_peers SET can_edit = 0 WHERE id = ?', [peer.id]).catch(() => {});
+      throw new HttpError(403, `"${peer.name}" não te deu permissão para editar os títulos dele (no APIMesh dele: "Pode editar" no token que te deu).`);
+    }
+    throw new HttpError(st && st < 500 ? st : 502, `${peer.name}: ${e.response?.data?.error || peerError(e, peer)}`);
+  }
+}
+
+/** ids locais do dono → ids remotos (para o painel) */
+export const toRemoteId = (peerId, id) => remoteId(peerId, id);
+export const toRemoteSeriesKey = (peerId, name) => remoteSeriesKey(peerId, name);
