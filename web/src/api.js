@@ -85,6 +85,7 @@ const tq = () => (auth.token ? `?t=${encodeURIComponent(auth.token)}` : '');
 const mq = (q) => (q ? `?${q}` : tq());
 export const imageUrl = (id) => (id ? `${BASE}/media/${id}/image${mediaKey ? `?k=${encodeURIComponent(mediaKey)}` : tq()}` : null);
 export const streamUrl = (id, q) => `${BASE}/media/${id}/stream${mq(q)}`;
+export const thumbsUrl = (id, q) => `${BASE}/media/${id}/thumbs.jpg${mq(q)}`;
 export const subtitleUrl = (id, q) => `${BASE}/media/${id}/subtitle.vtt${mq(q)}`;
 export const onlineSubtitleUrl = (id, subId, q) => `${BASE}/media/${id}/subtitles/${subId}.vtt${mq(q)}`;
 

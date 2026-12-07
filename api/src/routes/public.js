@@ -5,6 +5,8 @@ import { viewer } from '../middleware/auth.js';
 import { asyncHandler, HttpError } from '../lib/util.js';
 import { serveImage, serveSubtitle, serveStream } from '../lib/serve.js';
 import { titleDetails } from '../lib/imdbDetails.js';
+import { tmdbExtras, mergeTmdb } from '../lib/tmdb.js';
+import { thumbsInfo, serveThumbs } from '../lib/thumbs.js';
 import { isRemoteId, remoteLite, remoteImage, remoteSubtitle, remoteStream, remoteSeries, remoteMediaInfo, remoteMerged, remoteSearch } from '../lib/mesh.js';
 import { listMedia, getMedia, getMediaLite, toPublic, addHit, listSeries, getSeries, LITE_FIELDS } from '../lib/media.js';
 import { searchSubtitles, fetchSubtitle } from '../lib/opensubs.js';
@@ -225,6 +227,16 @@ r.get('/media/:id/subtitle.vtt', asyncHandler(async (req, res) => {
   await serveSubtitle(req.params.id, res);
 }));
 
+// miniaturas da barra de tempo do leitor (geradas na 1.ª vez, em segundo plano)
+r.get('/media/:id/thumbs', asyncHandler(async (req, res) => {
+  if (isRemoteId(req.params.id)) return res.json({ off: true });
+  res.set('Cache-Control', 'no-store').json(await thumbsInfo(req.params.id));
+}));
+r.get('/media/:id/thumbs.jpg', asyncHandler(async (req, res) => {
+  if (isRemoteId(req.params.id)) throw new HttpError(404, 'Sem miniaturas');
+  await serveThumbs(req.params.id, res);
+}));
+
 // legendas online (OpenSubtitles) para o player
 // GET /api/media/:id/subtitles → { stored: bool, online: [...] }
 r.get('/media/:id/subtitles', asyncHandler(async (req, res) => {
@@ -296,8 +308,9 @@ r.post('/play/:id/stop', asyncHandler(async (req, res) => {
 
 // GET /api/title/tt1234567?type=movies|series → sinopse, elenco, realização, trailer, episódios…
 r.get('/title/:imdbid', asyncHandler(async (req, res) => {
-  const d = await titleDetails(req.params.imdbid, { type: req.query.type });
-  if (!d) throw new HttpError(400, 'IMDb ID inválido');
+  const [base, extra] = await Promise.all([titleDetails(req.params.imdbid, { type: req.query.type }), tmdbExtras(req.params.imdbid, req.query.type)]);
+  if (!base) throw new HttpError(400, 'IMDb ID inválido');
+  const d = mergeTmdb(base, extra);
   res.set('Cache-Control', 'private, max-age=600').json(d);
 }));
 

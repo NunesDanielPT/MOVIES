@@ -4,6 +4,7 @@ import fsp from 'node:fs/promises';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { countIo } from './disks.js';
+import { forgetThumbs } from './thumbs.js';
 
 const jobs = new Map();
 // o que é preciso para parar cada tarefa (fora do objeto job, que é enviado em JSON)
@@ -516,6 +517,7 @@ export function startConvertJob({ src, dest, mode = 'copy', label, onDone, media
     }
     if (mode === 'move' && !inPlace) await fsp.unlink(src).catch(() => {});
     update(job, { state: 'done', progress: 100, phase: null });
+    if (job.mediaId) forgetThumbs(job.mediaId).catch(() => {}); // o vídeo mudou: as miniaturas voltam a ser geradas
     if (onDone) await onDone({ subtitleVtt }).catch(() => {});
     } finally {
       if (workDir) await fsp.rm(workDir, { recursive: true, force: true }).catch(() => {});

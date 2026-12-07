@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { useLocation, useNavigate, useParams } from 'react-router-dom';
-import { ArrowLeft, SkipForward, AlertTriangle, Captions, Check, Activity } from 'lucide-react';
-import { api, streamUrl, subtitleUrl, onlineSubtitleUrl, API_IS_CROSS_ORIGIN } from '../api.js';
+import { ArrowLeft, SkipForward, AlertTriangle, Activity } from 'lucide-react';
+import { api, streamUrl, subtitleUrl, onlineSubtitleUrl, thumbsUrl, API_IS_CROSS_ORIGIN } from '../api.js';
+import PlayerControls from '../components/PlayerControls.jsx';
 import { useStore } from '../store.jsx';
 import Intro, { shouldShowIntro, markIntroSeen } from '../components/Intro.jsx';
 
@@ -22,7 +23,8 @@ export default function Watch() {
   const [idle, setIdle] = useState(false);
   const [subs, setSubs] = useState({ stored: false, online: [], loading: true });
   const [sub, setSub] = useState('off'); // 'off' | 'stored' | id da legenda online
-  const [subMenu, setSubMenu] = useState(false);
+  const [thumbs, setThumbs] = useState(null);
+  const root = useRef();
   // como pedir o vídeo: undefined = a verificar · null = ?t= de sempre · "st=…" = link protegido
   const [playQ, setPlayQ] = useState(undefined);
   const recovering = useRef(false);
@@ -77,6 +79,21 @@ export default function Watch() {
     })();
   }, [id, user]);
 
+  // miniaturas da barra de tempo: se ainda estão a ser geradas, volta a perguntar daqui a pouco
+  useEffect(() => {
+    setThumbs(null);
+    let off = false;
+    let tries = 0;
+    let t;
+    const ask = () => api(`/media/${id}/thumbs`).then((r) => {
+      if (off) return;
+      setThumbs(r);
+      if (r.pending && tries++ < 12) t = setTimeout(ask, 30000);
+    }).catch(() => {});
+    ask();
+    return () => { off = true; clearTimeout(t); };
+  }, [id]);
+
   const save = (force) => {
     const v = video.current;
     if (!user || !v || !v.duration || !isFinite(v.duration)) return;
@@ -94,14 +111,18 @@ export default function Watch() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id]);
 
-  // esconde a barra de topo quando o rato está parado
+  // esconde os controlos quando o rato está parado (com o vídeo em pausa ficam sempre visíveis)
+  const idleTimer = useRef();
+  const wake = () => {
+    setIdle(false);
+    clearTimeout(idleTimer.current);
+    idleTimer.current = setTimeout(() => { if (!video.current?.paused) setIdle(true); }, 3000);
+  };
   useEffect(() => {
-    let t;
-    const wake = () => { setIdle(false); clearTimeout(t); t = setTimeout(() => setIdle(true), 2800); };
     wake();
     window.addEventListener('mousemove', wake);
-    window.addEventListener('touchstart', wake);
-    return () => { clearTimeout(t); window.removeEventListener('mousemove', wake); window.removeEventListener('touchstart', wake); };
+    return () => { clearTimeout(idleTimer.current); window.removeEventListener('mousemove', wake); };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   // contagem para o próximo episódio (0 nas definições = só o botão, não passa sozinho)
@@ -168,18 +189,10 @@ export default function Watch() {
 
   function choose(v) {
     setSub(v);
-    setSubMenu(false);
     const lang = v === 'off' ? 'off' : v === 'stored' ? null : subs.online.find((x) => x.id === v)?.lang;
     if (lang) localStorage.setItem('movies.subLang', lang); else if (v === 'stored') localStorage.removeItem('movies.subLang');
   }
 
-  // garante que a faixa ativa fica visível (alguns browsers ignoram "default" em faixas trocadas)
-  useEffect(() => {
-    const v = video.current;
-    if (!v) return;
-    const t = setTimeout(() => { for (const tr of v.textTracks) tr.mode = sub === 'off' ? 'disabled' : 'showing'; }, 300);
-    return () => clearTimeout(t);
-  }, [sub]);
 
   const title = media ? (media.type === 'series' ? `${media.name} · T${media.season}:E${media.episode}` : media.name) : '';
   const back = () => (window.history.length > 1 ? navigate(-1) : navigate('/'));
@@ -191,35 +204,12 @@ export default function Watch() {
   };
 
   return (
-    <div className={`watch ${idle && !subMenu ? 'idle' : ''}`}>
+    <div ref={root} className={`watch ${idle ? 'idle' : ''}`}>
       {intro === true && <Intro name={site?.siteName || 'MOVIESFLIX'} sound={site?.intro?.sound !== false} onDone={endIntro} />}
       <div className="watch-top">
         <button className="watch-back" onClick={back}><ArrowLeft size={28} /></button>
         <div className="watch-title">{title}</div>
         <button className="watch-cc" onClick={() => { save(true); navigate('/rede'); }} title="O vídeo pára ou demora? Testa a rede"><Activity size={24} /></button>
-        <div className="sub-picker">
-          <button className={`watch-cc ${sub !== 'off' ? 'on' : ''}`} onClick={() => setSubMenu((v) => !v)} title="Legendas"><Captions size={26} /></button>
-          {subMenu && (
-            <div className="sub-menu">
-              <div className="sub-menu-title">Legendas</div>
-              <button className={sub === 'off' ? 'active' : ''} onClick={() => choose('off')}>{sub === 'off' && <Check size={15} />}Desligadas</button>
-              {subs.stored && <button className={sub === 'stored' ? 'active' : ''} onClick={() => choose('stored')}>{sub === 'stored' && <Check size={15} />}Legenda da biblioteca</button>}
-              {subs.loading && <div className="sub-menu-note">A procurar no OpenSubtitles…</div>}
-              {!subs.loading && subs.online.length === 0 && <div className="sub-menu-note">{subs.error || 'Sem legendas online para este título.'}</div>}
-              {subs.online.length > 0 && <div className="sub-menu-title small">OpenSubtitles</div>}
-              <div className="sub-menu-list">
-                {subs.online.map((x) => (
-                  <button key={x.id} className={sub === x.id ? 'active' : ''} onClick={() => choose(x.id)} title={x.name}>
-                    {sub === x.id && <Check size={15} />}
-                    <span className="sub-lang">{x.language}</span>
-                    <span className="sub-name">{x.release || x.name}</span>
-                    <span className="sub-dl">{x.downloads}↓</span>
-                  </button>
-                ))}
-              </div>
-            </div>
-          )}
-        </div>
       </div>
       {error ? (
         <div className="watch-error"><AlertTriangle size={36} /><p>{error}</p><div className="watch-error-actions"><button className="btn btn-white" onClick={back}>Voltar</button><button className="btn btn-grey" onClick={() => navigate('/rede')}><Activity size={16} />Testar a rede</button></div></div>
@@ -230,10 +220,7 @@ export default function Watch() {
           className="watch-video"
           src={playQ === undefined ? undefined : streamUrl(id, playQ)}
           onError={onVideoError}
-          controls
-          // sem o menu dos 3 pontos (transferir, velocidade, transmitir) nem imagem-na-imagem,
-          // e sem "Guardar vídeo como…" no clique direito
-          controlsList="nodownload noplaybackrate noremoteplayback"
+          // controlos próprios (PlayerControls); sem imagem-na-imagem nem "Guardar vídeo como…"
           disablePictureInPicture
           disableRemotePlayback
           onContextMenu={(e) => e.preventDefault()}
@@ -241,7 +228,7 @@ export default function Watch() {
           crossOrigin={API_IS_CROSS_ORIGIN ? 'anonymous' : undefined}
           playsInline
           onTimeUpdate={onTime}
-          onPause={() => save(true)}
+          onPause={() => { save(true); wake(); }}
           onPlay={onPlay}
           onEnded={() => { save(true); if (next) navigate(`/ver/${next.id}`, { replace: true, state: { fromNext: true } }); }}
         >
@@ -253,10 +240,27 @@ export default function Watch() {
               srcLang={sub === 'stored' ? 'pt' : (subs.online.find((x) => x.id === sub)?.iso || 'und')}
               label={sub === 'stored' ? 'Legenda' : (subs.online.find((x) => x.id === sub)?.language || 'Legenda')}
               default
-              onLoad={(e) => { if (e.target.track) e.target.track.mode = 'showing'; }}
+              onLoad={(e) => { if (e.target.track) e.target.track.mode = 'hidden'; }}
             />
           )}
         </video>
+      )}
+      {!error && intro !== true && (
+        <PlayerControls
+          video={video}
+          root={root}
+          idle={idle}
+          wake={wake}
+          title={title}
+          next={next}
+          onNext={goNext}
+          subs={subs}
+          sub={sub}
+          onChooseSub={choose}
+          thumbs={thumbs}
+          thumbsUrl={thumbsUrl(id, playQ)}
+          onBack={back}
+        />
       )}
       {showSkip && !showNext && (
         <button className="skip-intro" onClick={skipIntro}>Saltar intro</button>

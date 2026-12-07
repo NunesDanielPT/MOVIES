@@ -18,6 +18,9 @@ const DEFS = {
   utorrent_pass: { def: env.UTORRENT_PASS || '', type: 'secret' },
   utorrent_ssl: { def: env.UTORRENT_SSL ?? 'false', type: 'bool' },
   omdb_api_key: { def: env.OMDB_API_KEY || '', type: 'secret' },
+  // TMDB: logótipos, fundos, elenco com fotos e sinopse em português na página de detalhe
+  tmdb_api_key: { def: env.TMDB_API_KEY || '', type: 'secret' },
+  tmdb_language: { def: env.TMDB_LANGUAGE || 'pt-PT', type: 'string' },
   disks: { def: env.DISKS || '{"library":"/media/library"}', type: 'json' },
   default_disk: { def: env.DEFAULT_DISK || '', type: 'string' },
   torrent_path_map: { def: env.TORRENT_PATH_MAP || '', type: 'string' },
@@ -66,6 +69,7 @@ const DEFS = {
   player_next_countdown: { def: '10', type: 'string' },
   // séries: botão "Saltar intro" (auto = salta sozinho)
   player_skip_intro: { def: 'button', type: 'string' }, // button | auto | off
+  player_thumbs: { def: 'true', type: 'bool' }, // miniaturas na barra de tempo do leitor do site
   intro_frequency: { def: env.INTRO_FREQUENCY || 'always', type: 'string' }, // always | session | first
   // APIMesh
   mesh_enabled: { def: env.MESH_ENABLED ?? 'true', type: 'bool' },
@@ -139,6 +143,7 @@ function rebuild() {
       ssl: cast('utorrent_ssl', raw.utorrent_ssl),
     },
     omdbKey: raw.omdb_api_key,
+    tmdb: { key: raw.tmdb_api_key || '', language: (raw.tmdb_language || 'pt-PT').trim() || 'pt-PT' },
     disks,
     defaultDisk: raw.default_disk && disks[raw.default_disk] ? raw.default_disk : Object.keys(disks)[0] || null,
     torrentDir: (raw.torrent_dir || '').trim().replace(/\/+$/, ''),
@@ -173,6 +178,7 @@ function rebuild() {
     player: {
       nextCountdown: Math.min(60, Math.max(0, Number(raw.player_next_countdown) || 0)),
       skipIntro: ['button', 'auto', 'off'].includes(raw.player_skip_intro) ? raw.player_skip_intro : 'button',
+      thumbs: cast('player_thumbs', raw.player_thumbs),
     },
     intro: { enabled: cast('intro_enabled', raw.intro_enabled), sound: cast('intro_sound', raw.intro_sound), frequency: raw.intro_frequency || 'always' },
     mesh: { enabled: cast('mesh_enabled', raw.mesh_enabled), name: raw.mesh_name || '', showRemote: cast('mesh_show_remote', raw.mesh_show_remote) },

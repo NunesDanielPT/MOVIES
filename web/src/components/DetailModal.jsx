@@ -74,11 +74,29 @@ export default function DetailModal() {
   const cover = isSeries ? series?.cover_id || card.image_id : card.image_id;
   const current = series?.seasons.find((x) => x.season === season);
   const d = details || {};
-  const plot = info?.plot || card.plot || d.plot;
+  const plot = d.plotLocal || info?.plot || card.plot || d.plot;
   const genres = d.genres?.length ? d.genres.join(', ') : info?.genre || card.genre;
   const ratingText = d.rating ? d.rating.toFixed(1) : rating(info?.imdbrating || card.imdbrating);
   const imdbTrailer = d.trailer?.type === 'imdb' ? d.trailer : null;
   const ytTrailer = d.trailer?.type === 'youtube' ? d.trailer : null;
+  const titleText = isSeries ? (series?.name || card.title || seriesName) : card.title;
+  const [logoOk, setLogoOk] = useState(true);
+  const showLogo = d.logo && logoOk;
+  // trailer do YouTube a tocar sem som no fundo (quando não há o do IMDb)
+  const ytBg = !imdbTrailer && ytTrailer && !trailerOpen;
+  const ytFrame = useRef();
+  useEffect(() => {
+    if (!ytBg) return;
+    const t = setTimeout(() => setTeaserOn(true), 2500); // o iframe não avisa quando começa a tocar
+    return () => clearTimeout(t);
+  }, [ytBg]);
+  const ytCmd = (func) => ytFrame.current?.contentWindow?.postMessage(JSON.stringify({ event: 'command', func, args: [] }), '*');
+  const toggleMute = () => {
+    setMuted((m) => {
+      if (ytBg) ytCmd(m ? 'unMute' : 'mute');
+      return !m;
+    });
+  };
   const epInfo = (s, e) => d.episodes?.find((x) => x.season === s && x.episode === e);
   const people = (list, n = 3) => (list?.length ? `${list.slice(0, n).join(', ')}${list.length > n ? ', mais' : ''}` : null);
   const runtimeText = d.runtime ? `${Math.floor(d.runtime / 60) ? `${Math.floor(d.runtime / 60)} h ` : ''}${d.runtime % 60} min` : null;
@@ -87,8 +105,21 @@ export default function DetailModal() {
     <div className="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && closeDetail()}>
       <div className="detail">
         <button className="detail-close" onClick={closeDetail} aria-label="Fechar"><X size={22} /></button>
-        <div className={`detail-head ${teaserOn ? 'with-teaser' : ''}`}>
-          <div className="detail-bg" style={{ backgroundImage: cover ? `url(${imageUrl(cover)})` : d.poster ? `url(${d.poster})` : 'none' }} />
+        <div className={`detail-head ${teaserOn ? 'with-teaser' : ''} ${d.backdrop ? 'with-backdrop' : ''}`}>
+          {d.backdrop
+            ? <img className="detail-backdrop" src={d.backdrop} alt="" />
+            : <div className="detail-bg" style={{ backgroundImage: cover ? `url(${imageUrl(cover)})` : d.poster ? `url(${d.poster})` : 'none' }} />}
+          {ytBg && (
+            <div className={`detail-teaser yt ${teaserOn ? 'on' : ''}`}>
+              <iframe
+                ref={ytFrame}
+                src={`https://www.youtube-nocookie.com/embed/${ytTrailer.key}?autoplay=1&mute=1&controls=0&loop=1&playlist=${ytTrailer.key}&modestbranding=1&rel=0&playsinline=1&iv_load_policy=3&disablekb=1&enablejsapi=1`}
+                title="Trailer"
+                allow="autoplay; encrypted-media"
+                tabIndex={-1}
+              />
+            </div>
+          )}
           {/* trailer do IMDb a tocar sem som por trás, como na Netflix */}
           {imdbTrailer && (
             <video
@@ -106,15 +137,20 @@ export default function DetailModal() {
           )}
           <div className="detail-shade" />
           {teaserOn && (
-            <button className="round teaser-mute" onClick={() => setMuted((m) => !m)} title={muted ? 'Ligar o som' : 'Tirar o som'}>
+            <button className="round teaser-mute" onClick={toggleMute} title={muted ? 'Ligar o som' : 'Tirar o som'}>
               {muted ? <VolumeX size={18} /> : <Volume2 size={18} />}
             </button>
           )}
           <div className="detail-head-content">
-            {!teaserOn && <div className="detail-poster"><Art id={cover} title={card.title} /></div>}
+            {!teaserOn && !d.backdrop && <div className="detail-poster"><Art id={cover} title={card.title} /></div>}
             <div className="detail-text">
               <div className="hero-kicker">{isSeries ? 'SÉRIE' : 'FILME'}</div>
-              <h2 className="detail-title">{isSeries ? (series?.name || card.title || seriesName) : card.title}</h2>
+              {showLogo ? (
+                <h2 className="detail-logo-wrap">
+                  <img className={`detail-logo ${d.logoRatio && d.logoRatio < 1.6 ? 'tall' : ''}`} src={d.logo} alt={titleText} onError={() => setLogoOk(false)} />
+                </h2>
+              ) : <h2 className="detail-title">{titleText}</h2>}
+              {d.tagline && <div className="detail-tagline">{d.tagline}</div>}
               <div className="hero-actions">
                 <button className="btn btn-white btn-lg" disabled={!mainId} onClick={() => go(mainId)}>
                   <Play size={20} fill="currentColor" />
@@ -122,7 +158,7 @@ export default function DetailModal() {
                   {isSeries && resumeEp && <span className="btn-sub">T{resumeEp.season}:E{resumeEp.episode}</span>}
                 </button>
                 {(imdbTrailer || ytTrailer) && (
-                  <button className="btn btn-grey btn-lg" onClick={() => { teaser.current?.pause(); setTrailerOpen(true); }}><Clapperboard size={18} />Trailer</button>
+                  <button className="btn btn-grey btn-lg" onClick={() => { teaser.current?.pause(); setTeaserOn(false); setTrailerOpen(true); }}><Clapperboard size={18} />Trailer</button>
                 )}
                 <button className="round round-lg" onClick={() => toggleList(listKey)} title="A minha lista">{listKeys.has(listKey) ? <Check size={20} /> : <Plus size={20} />}</button>
               </div>

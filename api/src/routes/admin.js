@@ -6,12 +6,13 @@ import fsp from 'node:fs/promises';
 import fs from 'node:fs';
 import os from 'node:os';
 import { pool } from '../db.js';
-import { S, publicSettings, saveSettings } from '../settings.js';
+import { S, publicSettings, saveSettings, SECRET_MASK } from '../settings.js';
 import { requireAdmin } from '../middleware/auth.js';
 import { asyncHandler, HttpError, mapTorrentPath, parseReleaseName, parseEpisode, safeFileName, resolveMediaFile, libraryRelPath } from '../lib/util.js';
 import { listMedia, getMedia, createMedia, updateMedia, deleteMedia, toPublic, listSeries, getSeries } from '../lib/media.js';
 import { toVttDataUri, shiftVttDataUri } from '../lib/subtitles.js';
 import { imageUrlToDataUri } from '../lib/omdb.js';
+import { testTmdb } from '../lib/tmdb.js';
 import { searchTitles, getTitle, imdbSuggest, imdbTrending } from '../lib/imdb.js';
 import { ytsSearch, torznabSearch, torrentsForTitle, mapLimit, ytsConfigured, torznabConfigured, torznabKey, jackettAutoKey } from '../lib/providers.js';
 import { diskReport, listMounts, torrentDirReport } from '../lib/disks.js';
@@ -1174,6 +1175,12 @@ r.put('/admin/settings', asyncHandler(async (req, res) => {
 }));
 
 // testa uma ligação ao uTorrent antes de gravar
+// testa a chave do TMDB (a escrita no formulário, ou a gravada)
+r.post('/admin/settings/test-tmdb', asyncHandler(async (req, res) => {
+  const k = String(req.body?.key || '').trim();
+  res.json(await testTmdb(k && k !== SECRET_MASK ? k : S.tmdb?.key));
+}));
+
 r.post('/admin/settings/test-utorrent', asyncHandler(async (req, res) => {
   const b = req.body || {};
   const opts = {};
@@ -1710,6 +1717,7 @@ r.post('/admin/diagnostics/network', asyncHandler(async (req, res) => {
   add('OpenSubtitles', (S.openSubsUrl || '').replace('{imdbid}', '133093').replace('{imdbid_tt}', 'tt0133093'));
   add('uTorrent', `${S.utorrent.ssl ? 'https' : 'http'}://${S.utorrent.host}:${S.utorrent.port}/gui/token.html`);
   if (S.omdbKey) add('OMDb', 'https://www.omdbapi.com/');
+  if (S.tmdb?.key) add('TMDB', 'https://api.themoviedb.org/3/configuration');
   const results = await mapLimit(targets, 4, async (t) => {
     let host = '';
     try { host = new URL(t.url).hostname; } catch { return { ...t, error: 'URL inválido' }; }

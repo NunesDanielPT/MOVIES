@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Save, Plug, Globe, Download, Database, HardDrive, FolderSync, CheckCircle2, AlertTriangle, ListChecks, ExternalLink, Magnet, Captions, FileVideo, Clock, Square, Ban } from 'lucide-react';
+import { Save, Plug, Globe, Download, Database, HardDrive, FolderSync, CheckCircle2, AlertTriangle, ListChecks, ExternalLink, Magnet, Captions, FileVideo, Clock, Square, Ban, Film } from 'lucide-react';
 import { api, timeAgo, SITE_URL } from '../api.js';
 import FfmpegSettings from '../components/FfmpegSettings.jsx';
 import { Field, Spinner, useToast, Progress } from '../components/ui.jsx';
@@ -15,6 +15,7 @@ export default function Settings() {
   const [test, setTest] = useState(null);
   const [dirty, setDirty] = useState(false);
   const [autoSubs, setAutoSubs] = useState(false);
+  const [tmdbTest, setTmdbTest] = useState(null);
   const [autoResult, setAutoResult] = useState('');
 
   async function runAutoSubs() {
@@ -63,6 +64,12 @@ export default function Settings() {
     } finally {
       setTesting(false);
     }
+  }
+
+  async function testTmdbKey() {
+    setTmdbTest({ busy: true });
+    try { setTmdbTest(await api('/admin/settings/test-tmdb', { method: 'POST', body: { key: s.tmdb_api_key } })); }
+    catch (e) { setTmdbTest({ ok: false, error: e.message }); }
   }
 
   if (!s) return <div className="page"><div className="loading-block"><Spinner size={22} /></div></div>;
@@ -117,6 +124,8 @@ export default function Settings() {
               </select>
             </Field>
           </div>
+          <div className="mt-s" />
+          <Toggle checked={s.player_thumbs} onChange={(v) => set('player_thumbs', v)} title="Miniaturas na barra de tempo (site)" desc="Ao passar o rato na barra aparece a imagem daquele momento. São geradas na 1.ª vez que alguém vê o título (≈200 KB cada, com prioridade baixa)." />
         </section>
 
         <section className="card pad">
@@ -145,6 +154,25 @@ export default function Settings() {
           <Field label="Chave OMDb (opcional)" hint={<>Só para completar rating, sinopse e géneros. Grátis em <a className="link" href="https://www.omdbapi.com/apikey.aspx" target="_blank" rel="noreferrer">omdbapi.com <ExternalLink size={11} /></a>.</>}>
             <input className="input" type="password" {...bind('omdb_api_key')} autoComplete="off" />
           </Field>
+        </section>
+
+        <section className="card pad">
+          <h3 className="section-title"><Film size={17} />TMDB</h3>
+          <p className="small muted">Com a chave do TMDB, a página de cada filme/série no site ganha o logótipo do título, uma imagem de fundo larga, o elenco com fotos, a sinopse em português (quando existe) e trailers do YouTube.</p>
+          <div className="mt-s" />
+          <Field label="Chave do TMDB" hint={<>Serve a "API Key" ou o "API Read Access Token". Em <a className="link" href="https://www.themoviedb.org/settings/api" target="_blank" rel="noreferrer">themoviedb.org → Definições → API <ExternalLink size={11} /></a>.</>}>
+            <input className="input" type="password" {...bind('tmdb_api_key')} autoComplete="off" placeholder="sem chave = só IMDb" />
+          </Field>
+          <div className="mt-s" />
+          <Field label="Língua" hint="Para a sinopse e o logótipo (ex.: pt-PT, pt-BR, en-US).">
+            <input className="input mono" {...bind('tmdb_language')} placeholder="pt-PT" />
+          </Field>
+          <div className="row-actions mt-s">
+            <button className="btn btn-sm btn-ghost" onClick={testTmdbKey} disabled={tmdbTest?.busy || !s.tmdb_api_key}>{tmdbTest?.busy ? <Spinner /> : <Plug size={14} />}Testar</button>
+            {tmdbTest && !tmdbTest.busy && (tmdbTest.ok
+              ? <span className="ok small"><CheckCircle2 size={15} /> Ligado · {tmdbTest.sample}</span>
+              : <span className="err small"><AlertTriangle size={15} /> {tmdbTest.error}</span>)}
+          </div>
         </section>
 
         <section className="card pad">

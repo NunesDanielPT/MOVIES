@@ -162,6 +162,8 @@ services:
           create_host_path: true
       # configuração do Jackett, só de leitura (para ler a chave da API)
       - ${DATA_PATH:-/srv/moviesflix}/jackett:/jackett-config:ro
+      # miniaturas da barra de tempo do leitor (pequenas; voltam a ser geradas se apagares)
+      - ${DATA_PATH:-/srv/moviesflix}/cache:/cache
     dns:
       - 1.1.1.1
       - 8.8.8.8
