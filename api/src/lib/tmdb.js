@@ -112,7 +112,7 @@ export async function tmdbExtras(imdbid, type) {
 
 /** junta os extras do TMDB à ficha do IMDb (sem estragar o que já vem do IMDb) */
 export function mergeTmdb(data, t) {
-  if (!t) return data;
+  if (!t) return { ...data, tmdb: tmdbEnabled() ? 'sem resultado' : 'sem chave' };
   const out = { ...data, logo: t.logo, logoRatio: t.logoRatio, backdrop: t.backdrop, tagline: t.tagline, tmdbId: t.id };
   if (t.overview) out.plotLocal = t.overview; // sinopse em português, quando existe
   // elenco: o do TMDB tem quase sempre fotos; completa as fotos que faltam ao do IMDb
@@ -125,5 +125,6 @@ export function mergeTmdb(data, t) {
     });
   }
   if (!out.trailer && t.trailer) out.trailer = t.trailer;
+  out.tmdb = 'ok';
   return out;
 }

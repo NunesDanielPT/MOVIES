@@ -41,7 +41,7 @@ const FULL = `query T($id: ID!) {
     plot { plotText { plainText } }
     titleGenres { genres { genre { text } } }
     primaryImage { url }
-    principalCredits { category { id text } credits { name { id nameText { text } } } }
+    principalCredits { category { id text } credits { name { id nameText { text } primaryImage { url } } } }
     credits(first: 30) {
       edges { node { category { id text } name { id nameText { text } primaryImage { url } } ... on Cast { characters { name } } } }
     }
@@ -63,9 +63,32 @@ const SIMPLE = `query T($id: ID!) {
     plot { plotText { plainText } }
     titleGenres { genres { genre { text } } }
     primaryImage { url }
-    principalCredits { category { id text } credits { name { id nameText { text } } } }
+    principalCredits { category { id text } credits { name { id nameText { text } primaryImage { url } } } }
   }
 }`;
+
+// elenco com fotos, em consultas à parte (o IMDb mudou o "credits" mais de uma vez; tenta as variantes conhecidas)
+const CAST_QUERIES = [
+  `query C($id: ID!) { title(id: $id) { credits(first: 30, filter: { categories: ["cast"] }) {
+    edges { node { name { id nameText { text } primaryImage { url } } ... on Cast { characters { name } } } } } } }`,
+  `query C($id: ID!) { title(id: $id) { credits(first: 30, filter: { categories: ["actor", "actress"] }) {
+    edges { node { name { id nameText { text } primaryImage { url } } ... on Cast { characters { name } } } } } } }`,
+  `query C($id: ID!) { title(id: $id) { credits(first: 30) {
+    edges { node { category { id } name { id nameText { text } primaryImage { url } } } } } } }`,
+];
+
+async function castWithPhotos(id) {
+  for (const q of CAST_QUERIES) {
+    try {
+      const t = await gql(q, id);
+      const list = (t?.credits?.edges || []).map((e) => e.node)
+        .filter((n) => n?.name?.nameText?.text && (!n.category?.id || /actor|actress|cast/i.test(n.category.id)))
+        .map((n) => ({ name: n.name.nameText.text, photo: resize(n.name.primaryImage?.url, 240), character: (n.characters || []).map((c) => c.name).filter(Boolean).join(' / ') || null }));
+      if (list.length) return list;
+    } catch { /* tenta a seguinte */ }
+  }
+  return [];
+}
 
 const EPISODES = `query E($id: ID!) {
   title(id: $id) {
@@ -109,11 +132,13 @@ function pickVideo(videos) {
 function shape(t) {
   const credits = t.principalCredits || [];
   const names = (re) => credits.filter((c) => re.test(c.category?.id || c.category?.text || '')).flatMap((c) => c.credits.map((x) => x.name?.nameText?.text)).filter(Boolean);
+  const stars = credits.filter((c) => /cast|actor|star/i.test(c.category?.id || c.category?.text || '')).flatMap((c) => c.credits)
+    .filter((x) => x.name?.nameText?.text).map((x) => ({ name: x.name.nameText.text, photo: resize(x.name.primaryImage?.url, 240), character: null }));
   let cast = (t.credits?.edges || []).map((e) => e.node)
     .filter((n) => /actor|actress|cast/i.test(n.category?.id || n.category?.text || ''))
     .map((n) => ({ name: n.name?.nameText?.text, photo: resize(n.name?.primaryImage?.url, 240), character: (n.characters || []).map((c) => c.name).filter(Boolean).join(' / ') || null }))
     .filter((c) => c.name);
-  if (!cast.length) cast = names(/cast|actor|star/i).map((name) => ({ name, photo: null, character: null }));
+  if (!cast.length) cast = stars;
   const year = t.releaseYear?.year;
   const endYear = t.releaseYear?.endYear;
   return {
@@ -158,6 +183,15 @@ export async function titleDetails(imdbid, { type } = {}) {
   const data = t ? shape(t) : { imdbid, cast: [], genres: [], directors: [], writers: [], creators: [], trailer: null, error: error || 'IMDb sem resposta' };
 
   if (!data.trailer && type !== 'series') data.trailer = await ytsTrailer(imdbid);
+
+  // elenco sem fotos (o IMDb não devolveu o "credits" na consulta grande) → consulta só o elenco
+  if (t && (!data.cast?.length || data.cast.every((c) => !c.photo) || data.cast.length <= 4)) {
+    const more = await castWithPhotos(imdbid);
+    if (more.length) {
+      const old = new Map((data.cast || []).map((c) => [c.name.toLowerCase(), c]));
+      data.cast = more.slice(0, 24).map((c) => ({ ...c, photo: c.photo || old.get(c.name.toLowerCase())?.photo || null }));
+    }
+  }
 
   // nas séries: nome, sinopse e imagem de cada episódio
   if (type === 'series' || /–/.test(data.years || '')) {
