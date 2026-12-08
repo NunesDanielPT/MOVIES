@@ -325,15 +325,16 @@ export default function PlayerControls({
           <div className="pc-menu-wrap">
             <button className={`pc-btn ${sub !== 'off' ? 'on' : ''}`} onClick={() => setMenu((m) => (m === 'subs' ? null : 'subs'))} title="Legendas (C)"><Captions size={28} /></button>
             {menu === 'subs' && (
-              <div className="pc-menu" onPointerDown={(e) => e.stopPropagation()}>
+              <div className={`pc-menu ${subs.online.length ? "" : "compact"}`} onPointerDown={(e) => e.stopPropagation()}>
                 <div className="pc-menu-cols">
                   <div className="pc-menu-col">
                     <div className="sub-menu-title">Legendas</div>
                     <button className={sub === 'off' ? 'active' : ''} onClick={() => onChooseSub('off')}>{sub === 'off' && <Check size={15} />}Desligadas</button>
                     {subs.stored && <button className={sub === 'stored' ? 'active' : ''} onClick={() => onChooseSub('stored')}>{sub === 'stored' && <Check size={15} />}Legenda da biblioteca</button>}
                     {subs.loading && <div className="sub-menu-note">A procurar no OpenSubtitles…</div>}
-                    {!subs.loading && subs.online.length === 0 && <div className="sub-menu-note">{subs.error || 'Sem legendas online para este título.'}</div>}
-                    {subs.online.length > 0 && <div className="sub-menu-title small">OpenSubtitles</div>}
+                    {!subs.loading && subs.clientOnly && !subs.stored && <div className="sub-menu-note">Este título ainda não tem legenda.</div>}
+                    {!subs.loading && !subs.clientOnly && subs.online.length === 0 && <div className="sub-menu-note">{subs.error || 'Sem legendas online para este título.'}</div>}
+                    {subs.online.length > 0 && <div className="sub-menu-title small">OpenSubtitles (só o administrador vê)</div>}
                     <div className="sub-menu-list">
                       {subs.online.map((x) => (
                         <button key={x.id} className={sub === x.id ? 'active' : ''} onClick={() => onChooseSub(x.id)} title={x.name}>

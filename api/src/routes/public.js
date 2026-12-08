@@ -247,6 +247,8 @@ r.get('/media/:id/subtitles', asyncHandler(async (req, res) => {
   if (!m) throw new HttpError(404, 'Não encontrado');
   let online = [];
   let error = null;
+  // só o administrador escolhe legendas online: os clientes veem a legenda da biblioteca (afinada no painel)
+  if (req.user?.role !== 'admin') return res.json({ stored: !!m.has_sub, online: [], error: null, languages: [] });
   if (m.imdbid) {
     try {
       online = (await searchSubtitles({ imdbid: m.imdbid, season: m.type === 'series' ? m.season : null, episode: m.type === 'series' ? m.episode : null }))
@@ -258,6 +260,7 @@ r.get('/media/:id/subtitles', asyncHandler(async (req, res) => {
 
 // GET /api/media/:id/subtitles/:subId.vtt → legenda online convertida para WebVTT
 r.get('/media/:id/subtitles/:subId.vtt', asyncHandler(async (req, res) => {
+  if (req.user?.role !== 'admin') throw new HttpError(403, 'Só a legenda da biblioteca está disponível');
   let m;
   if (isRemoteId(req.params.id)) m = await remoteMediaInfo(req.params.id);
   else [[m]] = await pool.query('SELECT imdbid, type, season, episode FROM media WHERE id = ?', [req.params.id]);

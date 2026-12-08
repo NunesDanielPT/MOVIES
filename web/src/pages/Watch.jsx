@@ -52,7 +52,9 @@ export default function Watch() {
         setSubs({ stored: m.has_subtitle, online: [], loading: true });
         const pref = localStorage.getItem('movies.subLang');
         setSub(pref === 'off' ? 'off' : m.has_subtitle ? 'stored' : 'off');
-        api(`/media/${id}/subtitles`).then((r) => {
+        // legendas online só para o administrador (os clientes usam a da biblioteca)
+        if (user?.role !== 'admin') { setSubs({ stored: m.has_subtitle, online: [], loading: false, clientOnly: true }); }
+        else api(`/media/${id}/subtitles`).then((r) => {
           setSubs({ ...r, loading: false });
           if (!m.has_subtitle && pref !== 'off') {
             const first = r.online.find((x) => (pref ? x.lang === pref : true));
