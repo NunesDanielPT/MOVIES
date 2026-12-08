@@ -647,3 +647,31 @@ button, input, select { font: inherit; color: inherit; }
 .who-actions { display: flex; gap: 12px; flex-wrap: wrap; justify-content: center; }
 .who-actions .btn { display: inline-flex; align-items: center; gap: 8px; }
 @keyframes whoIn { from { opacity: 0; transform: translateY(14px) scale(.96); } to { opacity: 1; transform: none; } }
+
+/* ---------- animações discretas ---------- */
+@keyframes pageIn { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+@keyframes cardIn { from { opacity: 0; transform: translateY(14px) scale(.98); } to { opacity: 1; transform: none; } }
+main.page, main.home { animation: pageIn .4s ease both; }
+.art-wait { background: linear-gradient(90deg, #222 0%, #2c2c2c 50%, #222 100%); background-size: 200% 100%; animation: shimmer 1.4s linear infinite; color: transparent; }
+.art-in { animation: fadeIn .45s ease; }
+.row.reveal .row-title, .row.reveal .row-track .card { opacity: 0; }
+.row.reveal.on .row-title { animation: pageIn .45s ease both; }
+.row.reveal.on .row-track .card { animation: cardIn .5s cubic-bezier(.2, .8, .2, 1) both; }
+.row.reveal.on .row-track .card:nth-child(2) { animation-delay: 50ms; }
+.row.reveal.on .row-track .card:nth-child(3) { animation-delay: 100ms; }
+.row.reveal.on .row-track .card:nth-child(4) { animation-delay: 150ms; }
+.row.reveal.on .row-track .card:nth-child(5) { animation-delay: 200ms; }
+.row.reveal.on .row-track .card:nth-child(6) { animation-delay: 250ms; }
+.row.reveal.on .row-track .card:nth-child(7) { animation-delay: 300ms; }
+.row.reveal.on .row-track .card:nth-child(n+8) { animation-delay: 350ms; }
+.grid-in .card { animation: cardIn .45s cubic-bezier(.2, .8, .2, 1) both; }
+.detail-sk { display: grid; gap: 10px; max-width: 600px; margin: 6px 0 14px; }
+.sk-line { height: 14px; border-radius: 4px; }
+.sk-line.short { width: 60%; }
+.ep-sk { display: flex; gap: 16px; align-items: center; padding: 16px 12px; pointer-events: none; }
+.ep-sk-thumb { width: 150px; aspect-ratio: 16 / 9; flex: none; }
+.ep-sk-text { flex: 1; display: grid; gap: 10px; }
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: .01ms !important; animation-delay: 0ms !important; transition-duration: .01ms !important; }
+  .row.reveal .row-title, .row.reveal .row-track .card { opacity: 1; }
+}

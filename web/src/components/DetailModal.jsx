@@ -184,7 +184,9 @@ export default function DetailModal() {
                 <span className="hd-badge">HD</span>
                 {!isSeries && movie?.has_subtitle && <span className="hd-badge"><Captions size={13} />PT</span>}
               </div>
-              {plot && <p className="detail-plot">{plot}</p>}
+              {plot ? <p className="detail-plot">{plot}</p> : !info && (
+                <div className="detail-sk"><div className="sk sk-line" /><div className="sk sk-line" /><div className="sk sk-line short" /></div>
+              )}
             </div>
             <aside className="detail-side small">
               {d.cast?.length > 0 && <p><span className="muted">Elenco: </span>{people(d.cast.map((c) => c.name), 4)}</p>}
@@ -193,6 +195,16 @@ export default function DetailModal() {
             </aside>
           </div>
 
+          {isSeries && !series && (
+            <div className="episodes">
+              <div className="episodes-head"><h3>Episódios</h3></div>
+              {[0, 1, 2].map((i) => (
+                <div key={i} className="episode ep-sk">
+                  <div className="sk ep-sk-thumb" /><div className="ep-sk-text"><div className="sk sk-line" /><div className="sk sk-line short" /></div>
+                </div>
+              ))}
+            </div>
+          )}
           {isSeries && series && (
             <div className="episodes">
               <div className="episodes-head">

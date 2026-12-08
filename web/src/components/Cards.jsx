@@ -7,11 +7,20 @@ import { useStore } from '../store.jsx';
 /** imagem com fallback elegante (título em letras grandes) */
 export function Art({ id, title, className = '' }) {
   const [err, setErr] = useState(false);
+  const [loaded, setLoaded] = useState(false);
   const src = imageUrl(id);
   if (!src || err) {
     return <div className={`art art-fallback ${className}`}><span>{title}</span></div>;
   }
-  return <img className={`art ${className}`} src={src} alt={title} loading="lazy" draggable={false} onError={() => setErr(true)} />;
+  // fica com o "brilho" de carregamento até a imagem chegar, depois aparece suavemente
+  return (
+    <img
+      className={`art ${loaded ? 'art-in' : 'art-wait'} ${className}`}
+      src={src} alt={title} loading="lazy" draggable={false}
+      onLoad={() => setLoaded(true)} onError={() => setErr(true)}
+      ref={(el) => { if (el?.complete && el.naturalWidth && !loaded) setLoaded(true); }}
+    />
+  );
 }
 
 /** abre o player certo para um cartão (filme → filme; série → 1.º episódio / episódio em curso) */
@@ -25,14 +34,14 @@ export function usePlay() {
   };
 }
 
-export function Card({ card, rank, progress, onRemove }) {
+export function Card({ card, rank, progress, onRemove, style }) {
   const { openDetail, listKeys, toggleList } = useStore();
   const play = usePlay();
   const inList = listKeys.has(card.key);
   const pct = progress ?? (card.duration ? (card.position / card.duration) * 100 : null);
 
   return (
-    <div className={`card ${rank ? 'card-ranked' : ''}`}>
+    <div className={`card ${rank ? 'card-ranked' : ''}`} style={style}>
       {rank && <span className="rank-num">{rank}</span>}
       <div className="card-inner" onClick={() => openDetail(card)}>
         <Art id={card.image_id} title={card.title} />
@@ -148,6 +157,7 @@ export function Row({ title, items, ranked, link, onRemove }) {
   };
   useEffect(update, [items]);
   useDragScroll(ref, items?.length > 0);
+  const shown = useReveal();
 
   const scroll = (dir) => {
     const el = ref.current;
@@ -156,7 +166,7 @@ export function Row({ title, items, ranked, link, onRemove }) {
 
   if (!items?.length) return null;
   return (
-    <section className="row">
+    <section className={`row reveal ${shown.on ? 'on' : ''}`} ref={shown.ref}>
       <h2 className="row-title">
         {link ? <Link to={link}>{title}<span className="row-more">Ver tudo <ChevronRight size={14} /></span></Link> : title}
       </h2>
@@ -171,10 +181,30 @@ export function Row({ title, items, ranked, link, onRemove }) {
   );
 }
 
+/** grelha "a carregar" (esqueletos com brilho) */
+export function GridSkeleton({ n = 18 }) {
+  return <div className="grid">{Array.from({ length: n }).map((_, i) => <div key={i} className="card"><div className="sk sk-card" style={{ animationDelay: `${(i % 6) * 80}ms` }} /></div>)}</div>;
+}
+
+/** a secção entra suavemente quando chega ao ecrã */
+function useReveal() {
+  const [on, setOn] = useState(false);
+  const ref = useRef();
+  useEffect(() => {
+    const el = ref.current;
+    if (!el || on) return undefined;
+    if (!('IntersectionObserver' in window)) { setOn(true); return undefined; }
+    const io = new IntersectionObserver((es) => { if (es.some((e) => e.isIntersecting)) { setOn(true); io.disconnect(); } }, { rootMargin: '0px 0px -60px 0px' });
+    io.observe(el);
+    return () => io.disconnect();
+  });
+  return { on, ref };
+}
+
 export function Grid({ items }) {
   return (
-    <div className="grid">
-      {items.map((c) => <Card key={c.key} card={c} />)}
+    <div className="grid grid-in">
+      {items.map((c, i) => <Card key={c.key} card={c} style={i < 30 ? { animationDelay: `${i * 25}ms` } : undefined} />)}
     </div>
   );
 }

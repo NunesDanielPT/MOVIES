@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { api } from '../api.js';
-import { Grid } from '../components/Cards.jsx';
+import { Grid, GridSkeleton } from '../components/Cards.jsx';
 import { useStore } from '../store.jsx';
 
 export default function Search() {
@@ -19,7 +19,7 @@ export default function Search() {
   return (
     <main className="page">
       <div className="page-top"><h1 className="muted-h">Resultados para <span>“{q}”</span></h1></div>
-      {!items ? null : items.length === 0 ? (
+      {!items ? <GridSkeleton /> : items.length === 0 ? (
         <div className="page-msg">
           <p>Não encontrámos nada para “{q}”.</p>
           {user && <Link className="btn btn-red" to={`/pedidos?q=${encodeURIComponent(q)}`}>Pedir este título</Link>}
