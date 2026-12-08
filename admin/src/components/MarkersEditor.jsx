@@ -34,6 +34,9 @@ export default function MarkersEditor({ media, siblings = [], onClose, onSaved }
   const [intro, setIntro] = useState(media.intro_start != null ? { s: media.intro_start, e: media.intro_end } : null);
   const [creditsLen, setCreditsLen] = useState(media.credits_len ?? null);
   const [startAt, setStartAt] = useState(media.start_at || null); // o vídeo começa aqui (corta publicidade do início)
+  const [startScope, setStartScope] = useState('episode');
+  const [savingStart, setSavingStart] = useState(false);
+  const [startSaved, setStartSaved] = useState(media.start_at || null);
   const isSeries = media.type === 'series';
   const code = isSeries ? ` ${epCode(media.season, media.episode)}` : '';
   const [zoom, setZoom] = useState(60);
@@ -166,12 +169,24 @@ export default function MarkersEditor({ media, siblings = [], onClose, onSaved }
     try {
       const r = await api(`/admin/media/${media.id}/markers`, {
         method: 'PUT',
-        body: { intro_start: intro?.s ?? null, intro_end: intro?.e ?? null, credits_len: creditsLen ?? null, start_at: startAt ?? null, scope: isSeries ? scope : 'episode' },
+        body: { intro_start: intro?.s ?? null, intro_end: intro?.e ?? null, credits_len: creditsLen ?? null, scope: isSeries ? scope : 'episode' },
       });
       toast(isSeries ? `Guardado em ${r.updated} episódio(s)` : 'Guardado');
+      if (startAt !== startSaved) toast('O início do vídeo não foi guardado (tem o seu botão “Guardar início”)', 'info');
       onSaved?.();
       onClose();
     } catch (e) { toast(e.message, 'error'); } finally { setSaving(false); }
+  }
+
+  // o início guarda-se à parte (com o seu âmbito), sem mexer na intro/créditos
+  async function saveStart() {
+    setSavingStart(true);
+    try {
+      const r = await api(`/admin/media/${media.id}/start`, { method: 'PUT', body: { start_at: startAt ?? null, scope: isSeries ? startScope : 'episode' } });
+      setStartSaved(r.start_at);
+      toast(r.start_at ? `Início guardado (${r.where}${isSeries ? `, ${r.updated} episódio(s)` : ''})` : `Sem corte no início (${r.where})`);
+      onSaved?.();
+    } catch (e) { toast(e.message, 'error'); } finally { setSavingStart(false); }
   }
 
   const ticks = useMemo(() => {
@@ -258,6 +273,18 @@ export default function MarkersEditor({ media, siblings = [], onClose, onSaved }
               {startAt != null && <button className="btn btn-sm btn-ghost" onClick={() => { seek(startAt); video.current?.play().catch(() => {}); }}><Eye size={13} />Ver</button>}
               {startAt != null && <button className="icon-btn" onClick={() => setStartAt(null)} title="Sem corte"><Trash2 size={14} /></button>}
             </div>
+            <div className="mk-row mk-start-save">
+              {isSeries && (
+                <select className="input input-sm" value={startScope} onChange={(e) => setStartScope(e.target.value)} title="Onde aplicar o início">
+                  <option value="episode">Este episódio</option>
+                  <option value="season">Temporada {media.season}{season.length ? ` (${season.length})` : ''}</option>
+                  <option value="series">Série toda{siblings.length ? ` (${siblings.length})` : ''}</option>
+                </select>
+              )}
+              <button className={`btn btn-sm ${startAt !== startSaved || startScope !== 'episode' ? 'btn-primary' : 'btn-ghost'}`} onClick={saveStart} disabled={savingStart || !dur}>
+                {savingStart ? <Spinner size={13} /> : <Save size={13} />}Guardar início
+              </button>
+            </div>
           </div>
           {isSeries && <div className="mk-mark">
             <div className="mk-mark-title"><span className="mk-dot intro" />Intro</div>
@@ -296,11 +323,11 @@ export default function MarkersEditor({ media, siblings = [], onClose, onSaved }
 
         <p className="small muted">
           Arrasta as caixas na timeline (ou as bordas) para acertar. Teclas: <b>espaço</b> tocar/pausa · <b>←/→</b> 5 s (Shift = 1 s) · <b>S</b> início do vídeo{isSeries && <> · <b>I</b>/<b>O</b> início/fim da intro</>} · <b>C</b> créditos.
-          {isSeries && ' Os créditos guardam-se como “tempo antes do fim”, por isso servem para episódios com durações um pouco diferentes. O início do vídeo é só deste episódio.'}
+          {isSeries && ' Os créditos guardam-se como “tempo antes do fim”, por isso servem para episódios com durações um pouco diferentes.'} O início do vídeo tem o seu próprio “Guardar início”{isSeries ? ' (neste episódio, na temporada ou na série)' : ''}.
         </p>
 
         <div className="mk-save">
-          {isSeries && <span className="small muted">Guardar em</span>}
+          {isSeries && <span className="small muted">Intro e créditos em</span>}
           {isSeries && <Segmented
             value={scope}
             onChange={setScope}

@@ -24,7 +24,7 @@ import { getMedia, updateMedia, getSeries, toPublic } from '../lib/media.js';
 import { resolveMediaFile } from '../lib/util.js';
 import { imageUrlToDataUri } from '../lib/omdb.js';
 import { shiftVttDataUri } from '../lib/subtitles.js';
-import { saveMarkers } from '../lib/markers.js';
+import { saveMarkers, saveStart } from '../lib/markers.js';
 import { waveform, waveParams } from '../lib/waveform.js';
 import { writeAudit } from '../lib/audit.js';
 
@@ -119,6 +119,13 @@ r.put('/mesh/edit/media/:id/markers', asyncHandler(async (req, res) => {
   const m = await editable(req.params.id);
   const { where, ...out } = await saveMarkers(m, req.body);
   await audit(req, { action: 'mesh.markers', entityType: 'media', entityId: m.id, entityName: m.name, summary: `Intro/créditos (${where}, ${out.updated} episódio(s))` });
+  res.json(out);
+}));
+
+r.put('/mesh/edit/media/:id/start', asyncHandler(async (req, res) => {
+  const m = await editable(req.params.id);
+  const { where, ...out } = await saveStart(m, req.body);
+  await audit(req, { action: 'mesh.start', entityType: 'media', entityId: m.id, entityName: m.name, summary: `Início do vídeo (${where}, ${out.updated})` });
   res.json(out);
 }));
 

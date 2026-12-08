@@ -28,7 +28,7 @@ import { diagnoseHost, fallbackServers } from '../lib/netfix.js';
 import axios from 'axios';
 import { sizesFor, fileSize, forgetSize } from '../lib/sizes.js';
 import { waveform, waveParams } from '../lib/waveform.js';
-import { saveMarkers } from '../lib/markers.js';
+import { saveMarkers, saveStart } from '../lib/markers.js';
 import { listJobs, startFileJob, startConvertJob, probe, cancelJob, activeJobFor, startSubtitleJob, pump as pumpConvert, pumpFiles } from '../lib/jobs.js';
 import { analyzeMedia, resetCompat, compatSummary, rescanAll, isFixable } from '../lib/compat.js';
 import { createUpload, writeChunk, finishUpload, cancelUpload, getUpload, CHUNK as UPLOAD_CHUNK } from '../lib/uploads.js';
@@ -126,6 +126,11 @@ r.all(['/admin/media/:id', '/admin/media/:id/*'], asyncHandler(async (req, res, 
     return res.json({ ...data, id: rid, remote: true });
   }
   if (M === 'GET' && sub === '/waveform') return res.json((await peerEdit(rid, 'GET', '/waveform', undefined, req.query)).data);
+  if (M === 'PUT' && sub === '/start') {
+    const { data, peer } = await peerEdit(rid, 'PUT', '/start', req.body);
+    done(`${peer.name}: início do vídeo`);
+    return res.json(data);
+  }
   if (M === 'PUT' && sub === '/markers') {
     const { data, peer } = await peerEdit(rid, 'PUT', '/markers', req.body);
     done(`${peer.name}: intro/créditos`);
@@ -667,6 +672,15 @@ r.put('/admin/media/:id/markers', asyncHandler(async (req, res) => {
   if (!m) throw new HttpError(404, 'Título não encontrado');
   const { where, ...out } = await saveMarkers(m, req.body);
   res.locals.audit = { entityId: m.id, entityName: m.name, summary: `Marcas de intro/créditos (${where}, ${out.updated} episódio(s))`, result: out };
+  res.json(out);
+}));
+
+// início do vídeo (cortar publicidade): { start_at, scope } — guardado à parte da intro/créditos
+r.put('/admin/media/:id/start', asyncHandler(async (req, res) => {
+  const m = await getMedia(req.params.id);
+  if (!m) throw new HttpError(404, 'Título não encontrado');
+  const { where, ...out } = await saveStart(m, req.body);
+  res.locals.audit = { entityId: m.id, entityName: m.name, summary: out.start_at ? `Início do vídeo em ${out.start_at} s (${where}, ${out.updated})` : `Sem corte no início (${where}, ${out.updated})`, result: out };
   res.json(out);
 }));
 

@@ -24,13 +24,27 @@ export async function saveMarkers(m, b = {}) {
     args = scope === 'season' ? [set, key[1], m.season] : [set, key[1]];
   }
   const [r] = await pool.query(sql, args);
-  // início do vídeo (corte da publicidade): é de cada ficheiro, nunca vai para a temporada/série
-  let start_at;
-  if (b.start_at !== undefined) {
-    start_at = val(b.start_at, 4 * 3600);
-    if (start_at === 0) start_at = null;
-    await pool.query('UPDATE media SET start_at = ? WHERE id = ?', [start_at, m.id]);
-  }
   const where = scope === 'season' ? `temporada ${m.season}` : scope === 'series' ? 'série toda' : 'este episódio';
-  return { updated: r.affectedRows, where, ...set, ...(start_at !== undefined ? { start_at } : {}) };
+  return { updated: r.affectedRows, where, ...set };
+}
+
+/** início do vídeo (corta a publicidade do início) — guardado à parte da intro/créditos, com o seu âmbito */
+export async function saveStart(m, b = {}) {
+  let start_at = null;
+  if (b.start_at !== null && b.start_at !== '' && b.start_at !== undefined) {
+    const n = Number(b.start_at);
+    if (!Number.isFinite(n) || n < 0 || n > 4 * 3600) throw new HttpError(400, 'Tempo inválido');
+    start_at = n < 0.5 ? null : Math.round(n * 10) / 10;
+  }
+  const scope = ['episode', 'season', 'series'].includes(b.scope) ? b.scope : 'episode';
+  let sql = 'UPDATE media SET start_at = ? WHERE id = ?';
+  let args = [start_at, m.id];
+  if (scope !== 'episode' && m.type === 'series') {
+    const key = m.imdbid ? ['imdbid = ?', m.imdbid] : ['name = ?', m.name];
+    sql = `UPDATE media SET start_at = ? WHERE type = 'series' AND ${key[0]}${scope === 'season' ? ' AND season <=> ?' : ''}`;
+    args = scope === 'season' ? [start_at, key[1], m.season] : [start_at, key[1]];
+  }
+  const [r] = await pool.query(sql, args);
+  const where = scope === 'season' && m.type === 'series' ? `temporada ${m.season}` : scope === 'series' && m.type === 'series' ? 'série toda' : 'este título';
+  return { updated: r.affectedRows, where, start_at };
 }

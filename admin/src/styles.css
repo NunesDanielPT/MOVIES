@@ -1183,3 +1183,4 @@ input[type='checkbox'], input[type='radio'] { accent-color: var(--accent); width
 .disk-app-io { margin: 4px 0 8px; line-height: 1.45; }
 .mk-cut { position: absolute; top: 0; bottom: 0; z-index: 1; display: flex; align-items: center; justify-content: center; overflow: hidden; pointer-events: none; background: repeating-linear-gradient(135deg, rgba(239, 68, 68, .35) 0 6px, rgba(0, 0, 0, .35) 6px 12px); box-shadow: inset -2px 0 0 #ef4444; }
 .mk-dot.cut { background: #ef4444; }
+.mk-start-save { margin-top: 4px; } .mk-start-save select { width: auto; }
