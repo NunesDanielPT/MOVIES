@@ -6,7 +6,7 @@ import { useStore } from '../store.jsx';
 import { Row, usePlay } from '../components/Cards.jsx';
 
 export default function Home() {
-  const { user } = useStore();
+  const { user, profile } = useStore();
   const [home, setHome] = useState(null);
   const [cont, setCont] = useState([]);
   const [list, setList] = useState([]);
@@ -44,7 +44,7 @@ export default function Home() {
             <p>Os títulos aparecem aqui assim que forem adicionados no painel de administração.</p>
           </div>
         )}
-        <Row title={`Continuar a ver${user ? ` como ${user.display_name}` : ''}`} items={cont} onRemove={removeContinue} />
+        <Row title={`Continuar a ver${user ? ` como ${profile && !profile.main ? profile.name : user.display_name}` : ''}`} items={cont} onRemove={removeContinue} />
         {home.rows.slice(0, split).map((r) => <Row key={r.key} {...r} />)}
         <Row title="A minha lista" items={list} link="/lista" />
         {home.rows.slice(split).map((r) => <Row key={r.key} {...r} />)}

@@ -607,3 +607,43 @@ button, input, select { font: inherit; color: inherit; }
   .pc-menu-cols { grid-template-columns: 1fr; }
   .pc-menu-col.narrow { border-left: 0; padding-left: 0; border-top: 1px solid var(--border); padding-top: 6px; }
 }
+
+/* ---------- perfis ("Quem está a ver?") ---------- */
+.profile-av { display: grid; place-items: center; color: #fff; border-radius: 4px; }
+.profile-switch { font-weight: 600; }
+.profile-switch .avatar { width: 26px; height: 26px; }
+.profile-menu-sep { height: 1px; background: var(--border); margin: 6px 0; }
+.who { min-height: 100vh; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 34px; padding: 40px 20px; background: radial-gradient(ellipse at 50% 0%, #1d1d1d, var(--bg) 70%); animation: fadeIn .4s ease; }
+.who-title { font-size: clamp(30px, 4.4vw, 56px); font-weight: 500; margin: 0; letter-spacing: .5px; }
+.who-grid { display: flex; flex-wrap: wrap; justify-content: center; gap: clamp(14px, 2.4vw, 32px); max-width: 1000px; }
+.who-card { display: grid; justify-items: center; gap: 12px; background: none; border: 0; cursor: pointer; color: #8c8c8c; animation: whoIn .5s ease both; }
+.who-card .who-av { width: clamp(90px, 11vw, 150px) !important; height: clamp(90px, 11vw, 150px) !important; border-radius: 8px; font-size: clamp(36px, 5vw, 64px); outline: 3px solid transparent; outline-offset: 0; transition: outline-color .15s, transform .2s ease; }
+.who-card .who-av svg { width: 56%; height: 56%; }
+.who-card:hover { color: #fff; }
+.who-card:hover .who-av, .who-card:focus-visible .who-av { outline-color: #fff; transform: scale(1.04); }
+.who-name { font-size: clamp(14px, 1.4vw, 19px); display: inline-flex; align-items: center; gap: 8px; }
+.who-main { font-size: 11px; padding: 1px 6px; border: 1px solid #555; border-radius: 3px; color: #999; }
+.who-plus { background: transparent !important; color: #8c8c8c; border: 2px solid #3a3a3a; }
+.who-add:hover .who-plus { background: #e5e5e5 !important; color: #141414; }
+.who-av-wrap { position: relative; display: inline-block; }
+.who-pencil { position: absolute; inset: 0; display: grid; place-items: center; background: rgba(0, 0, 0, .5); border-radius: 8px; color: #fff; }
+.who-manage { padding: 10px 26px; letter-spacing: 2px; text-transform: uppercase; font-size: 14px; }
+.btn-outline { background: transparent; color: #aaa; border: 1px solid #777; }
+.btn-outline:hover { color: #fff; border-color: #fff; }
+.btn-outline.danger:hover { color: #ff6b6b; border-color: #ff6b6b; }
+.who-edit { display: flex; gap: 28px; align-items: flex-start; flex-wrap: wrap; justify-content: center; max-width: 720px; border-top: 1px solid #333; border-bottom: 1px solid #333; padding: 26px 0; }
+.who-edit .who-av { border-radius: 8px; }
+.who-edit .who-av svg { width: 56%; height: 56%; }
+.who-edit-form { display: grid; gap: 10px; min-width: min(380px, 90vw); }
+.who-input { font-size: 18px; padding: 12px 14px; background: #333; border: 1px solid #444; color: #fff; border-radius: 4px; }
+.who-label { color: #999; font-size: 13px; text-transform: uppercase; letter-spacing: 1.5px; margin-top: 6px; }
+.who-swatches, .who-icons { display: flex; flex-wrap: wrap; gap: 8px; }
+.who-swatch { width: 36px; height: 36px; border-radius: 50%; border: 2px solid transparent; display: grid; place-items: center; color: #fff; cursor: pointer; transition: transform .12s; }
+.who-swatch:hover { transform: scale(1.1); }
+.who-swatch.on { border-color: #fff; }
+.who-icon { width: 44px; height: 44px; border-radius: 8px; border: 1px solid #444; background: #222; color: #bbb; display: grid; place-items: center; cursor: pointer; }
+.who-icon:hover { color: #fff; border-color: #888; }
+.who-icon.on { background: #e5e5e5; color: #141414; border-color: #fff; }
+.who-actions { display: flex; gap: 12px; flex-wrap: wrap; justify-content: center; }
+.who-actions .btn { display: inline-flex; align-items: center; gap: 8px; }
+@keyframes whoIn { from { opacity: 0; transform: translateY(14px) scale(.96); } to { opacity: 1; transform: none; } }

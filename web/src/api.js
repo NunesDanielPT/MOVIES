@@ -51,9 +51,14 @@ export const setPendingHandler = (fn) => { onPending = fn; };
 let mediaKey = null;
 export const setMediaKey = (k) => { mediaKey = k || null; };
 
+// perfil escolhido ("Quem está a ver?") — vai em todos os pedidos; a API só o aceita se for da conta
+let profileId = null;
+export const setProfileHeader = (id) => { profileId = id || null; };
+
 export async function api(path, { method = 'GET', body, keepalive } = {}) {
   const headers = {};
   if (auth.token) headers.Authorization = `Bearer ${auth.token}`;
+  if (auth.token && profileId) headers['X-Profile'] = profileId;
   if (body !== undefined) headers['Content-Type'] = 'application/json';
   const res = await fetch(`${BASE}${path}`, { method, headers, body: body !== undefined ? JSON.stringify(body) : undefined, keepalive });
   const text = await res.text();

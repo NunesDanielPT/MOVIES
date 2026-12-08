@@ -35,8 +35,8 @@ export async function ensureAdmin() {
 export async function listUsers() {
   const [rows] = await pool.query(
     `SELECT ${FIELDS},
-       (SELECT COUNT(*) FROM watch_progress w WHERE w.user_id = users.id) AS watched,
-       (SELECT MAX(updated_at) FROM watch_progress w WHERE w.user_id = users.id) AS last_watch
+       (SELECT COUNT(*) FROM watch_progress w WHERE w.user_id = users.id OR w.user_id IN (SELECT p.id FROM profiles p WHERE p.user_id = users.id)) AS watched,
+       (SELECT MAX(updated_at) FROM watch_progress w WHERE w.user_id = users.id OR w.user_id IN (SELECT p.id FROM profiles p WHERE p.user_id = users.id)) AS last_watch
      FROM users ORDER BY role, username`
   );
   return rows.map((r) => ({ ...publicUser(r), watched: Number(r.watched), last_watch: r.last_watch }));
@@ -107,8 +107,9 @@ export async function deleteUser(id, actingUserId) {
     const [[{ n }]] = await pool.query("SELECT COUNT(*) AS n FROM users WHERE role = 'admin'");
     if (n <= 1) throw new HttpError(400, 'Não podes apagar o último administrador');
   }
-  await pool.query('DELETE FROM watch_progress WHERE user_id = ?', [id]);
-  await pool.query('DELETE FROM my_list WHERE user_id = ?', [id]);
+  await pool.query('DELETE FROM watch_progress WHERE user_id = ? OR user_id IN (SELECT p.id FROM profiles p WHERE p.user_id = ?)', [id, id]);
+  await pool.query('DELETE FROM my_list WHERE user_id = ? OR user_id IN (SELECT p.id FROM profiles p WHERE p.user_id = ?)', [id, id]);
+  await pool.query('DELETE FROM profiles WHERE user_id = ?', [id]);
   await pool.query('DELETE FROM devices WHERE user_id = ?', [id]);
   await pool.query('DELETE FROM users WHERE id = ?', [id]);
   invalidateUser(id);

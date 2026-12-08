@@ -291,6 +291,18 @@ const TABLES = [
     created_at DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP
   ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
   // fotografias de perfil (fora da tabela users para não pesar nas consultas)
+  // perfis dentro de uma conta ("Quem está a ver?"). O perfil principal é a própria conta (id do utilizador);
+  // os outros têm id próprio, que é usado no lugar do user_id em watch_progress / my_list
+  `CREATE TABLE IF NOT EXISTS profiles (
+    id         CHAR(24)    NOT NULL PRIMARY KEY,
+    user_id    CHAR(24)    NOT NULL,
+    name       VARCHAR(40) NOT NULL,
+    color      VARCHAR(16) NULL,
+    icon       VARCHAR(16) NULL,
+    kids       TINYINT(1)  NOT NULL DEFAULT 0,
+    created_at DATETIME    NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    KEY idx_user (user_id)
+  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
   `CREATE TABLE IF NOT EXISTS user_avatars (
     user_id    CHAR(24)    NOT NULL PRIMARY KEY,
     mime       VARCHAR(40) NOT NULL,

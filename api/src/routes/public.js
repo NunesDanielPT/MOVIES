@@ -15,6 +15,7 @@ import { beginStream, stopStream } from '../lib/traffic.js';
 import { mediaToken } from '../lib/security.js';
 import { cached, CATALOG_TTL } from '../lib/cache.js';
 import { personalRows, genrePt, genresOf } from '../lib/recs.js';
+import { who } from '../lib/profiles.js';
 
 const r = Router();
 r.use(['/media', '/series', '/home', '/browse', '/search', '/title', '/play'], viewer);
@@ -95,7 +96,7 @@ r.get('/home', asyncHandler(async (req, res) => {
   if (!req.user || req.user.scoped) return res.set('X-Cache-TTL', String(CATALOG_TTL)).json(home);
   // com sessão: sugestões feitas para este utilizador (não vão para a cache)
   let personal = { rows: [], topGenres: [] };
-  try { personal = await personalRows(req.user.sub, all); } catch (e) { console.warn('[recs]', e.message); }
+  try { personal = await personalRows(await who(req), all); } catch (e) { console.warn('[recs]', e.message); }
   const rows = [...home.rows];
   const at = Math.max(0, rows.findIndex((r) => r.key === 'recent'));
   const [foryou, ...more] = personal.rows.map((row) => ({ ...row, items: row.items.map(clean) }));

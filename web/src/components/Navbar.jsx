@@ -1,13 +1,15 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom';
-import { Search, X, ChevronDown, LogOut, Shield, Inbox, LogIn, UserCog, Activity } from 'lucide-react';
+import { Search, X, ChevronDown, LogOut, Shield, Inbox, LogIn, UserCog, Activity, Users } from 'lucide-react';
+import { ProfileAvatar } from './Profiles.jsx';
 import AccountModal from './AccountModal.jsx';
 import Avatar from './Avatar.jsx';
 import { useStore } from '../store.jsx';
 import { ADMIN_URL } from '../api.js';
 
 export default function Navbar() {
-  const { site, user, onLogout } = useStore();
+  const { site, user, onLogout, profile, profiles, chooseProfile, setManaging } = useStore();
+  const others = (profiles?.list || []).filter((p) => p.id !== profile?.id);
   const navigate = useNavigate();
   const loc = useLocation();
   const [solid, setSolid] = useState(false);
@@ -66,16 +68,23 @@ export default function Navbar() {
 
         {user ? (
           <div className="profile" onMouseEnter={() => setMenu(true)} onMouseLeave={() => setMenu(false)}>
-            <button className="profile-btn" onClick={() => setMenu((m) => !m)}>
-              <Avatar user={user} />
+            <button className="profile-btn" onClick={() => setMenu((m) => !m)} title={profile?.name}>
+              <ProfileAvatar profile={profile} />
               <ChevronDown size={14} className={menu ? 'flip' : ''} />
             </button>
             {menu && (
               <div className="profile-menu">
                 <div className="profile-menu-head">
-                  <Avatar user={user} />
-                  <div><b>{user.display_name}</b><div className="muted small">@{user.username}</div></div>
+                  <ProfileAvatar profile={profile} />
+                  <div><b>{profile && !profile.main ? profile.name : user.display_name}</b><div className="muted small">@{user.username}</div></div>
                 </div>
+                {others.map((p) => (
+                  <button key={p.id} className="profile-switch" onClick={() => { setMenu(false); chooseProfile(p); navigate('/'); }}>
+                    <ProfileAvatar profile={p} size={26} />{p.name}
+                  </button>
+                ))}
+                <button onClick={() => { setMenu(false); setManaging(true); }}><Users size={16} />Gerir perfis</button>
+                <div className="profile-menu-sep" />
                 <button onClick={() => { setMenu(false); setAccount(true); }}><UserCog size={16} />A minha conta</button>
                 <Link to="/pedidos" onClick={() => setMenu(false)}><Inbox size={16} />Pedir um título</Link>
                 <Link to="/rede" onClick={() => setMenu(false)}><Activity size={16} />Teste de rede</Link>

@@ -8,10 +8,22 @@ import { LITE_FIELDS, getSeries, listSeries } from '../lib/media.js';
 import { searchTitles } from '../lib/imdb.js';
 import { movieCard, seriesCard } from './public.js';
 import { isRemoteId, remoteLiteMany, remoteSeriesCardsByKey } from '../lib/mesh.js';
+import { who, listProfiles, createProfile, updateProfile, deleteProfile, COLORS, ICONS, MAX_PROFILES } from '../lib/profiles.js';
+import { getUser } from '../lib/users.js';
 
 const r = Router();
 r.use('/me', requireUser);
 r.use('/requests', requireUser);
+
+/* ---------- Perfis ("Quem está a ver?") ---------- */
+r.get('/me/profiles', asyncHandler(async (req, res) => {
+  const u = await getUser(req.user.sub);
+  if (!u) throw new HttpError(404, 'Conta não encontrada');
+  res.json({ profiles: await listProfiles(u), colors: COLORS, icons: ICONS, max: MAX_PROFILES });
+}));
+r.post('/me/profiles', asyncHandler(async (req, res) => res.status(201).json(await createProfile(req.user.sub, req.body || {}))));
+r.put('/me/profiles/:id', asyncHandler(async (req, res) => res.json(await updateProfile(req.user.sub, req.params.id, req.body || {}))));
+r.delete('/me/profiles/:id', asyncHandler(async (req, res) => res.json(await deleteProfile(req.user.sub, req.params.id))));
 
 const LITE_SQL = LITE_FIELDS.map((f) => `m.${f}`).join(', ') + ', m.image IS NOT NULL AS has_image';
 
@@ -23,13 +35,13 @@ r.put('/me/progress/:mediaId', asyncHandler(async (req, res) => {
   await pool.query(
     `INSERT INTO watch_progress (user_id, media_id, position, duration) VALUES (?, ?, ?, ?)
      ON DUPLICATE KEY UPDATE position = VALUES(position), duration = VALUES(duration)`,
-    [req.user.sub, req.params.mediaId, position, duration]
+    [await who(req), req.params.mediaId, position, duration]
   );
   res.json({ ok: true });
 }));
 
 r.get('/me/progress/:mediaId', asyncHandler(async (req, res) => {
-  const [rows] = await pool.query('SELECT position, duration FROM watch_progress WHERE user_id = ? AND media_id = ?', [req.user.sub, req.params.mediaId]);
+  const [rows] = await pool.query('SELECT position, duration FROM watch_progress WHERE user_id = ? AND media_id = ?', [await who(req), req.params.mediaId]);
   res.json(rows[0] || { position: 0, duration: 0 });
 }));
 
@@ -37,7 +49,7 @@ r.get('/me/progress/:mediaId', asyncHandler(async (req, res) => {
 r.get('/me/progress', asyncHandler(async (req, res) => {
   const ids = String(req.query.ids || '').split(',').filter(Boolean).slice(0, 500);
   if (!ids.length) return res.json({});
-  const [rows] = await pool.query('SELECT media_id, position, duration FROM watch_progress WHERE user_id = ? AND media_id IN (?)', [req.user.sub, ids]);
+  const [rows] = await pool.query('SELECT media_id, position, duration FROM watch_progress WHERE user_id = ? AND media_id IN (?)', [await who(req), ids]);
   res.json(Object.fromEntries(rows.map((x) => [x.media_id, { position: x.position, duration: x.duration }])));
 }));
 
@@ -48,14 +60,14 @@ r.get('/me/continue', asyncHandler(async (req, res) => {
        FROM watch_progress w JOIN media m ON m.id = w.media_id
       WHERE w.user_id = ? AND w.position > 20 AND (w.duration = 0 OR w.position < w.duration * 0.93)
       ORDER BY w.updated_at DESC LIMIT 60`,
-    [req.user.sub]
+    [await who(req)]
   );
   // títulos da rede (APIMesh) — aparecem como os outros
   const [remoteProg] = await pool.query(
     `SELECT media_id, position, duration, updated_at FROM watch_progress
       WHERE user_id = ? AND position > 20 AND (duration = 0 OR position < duration * 0.93) AND CHAR_LENGTH(media_id) <> 24
       ORDER BY updated_at DESC LIMIT 40`,
-    [req.user.sub]
+    [await who(req)]
   );
   const remoteIds = remoteProg.map((x) => x.media_id).filter(isRemoteId);
   if (remoteIds.length) {
@@ -88,14 +100,14 @@ r.get('/me/continue', asyncHandler(async (req, res) => {
 }));
 
 r.delete('/me/continue/:mediaId', asyncHandler(async (req, res) => {
-  await pool.query('DELETE FROM watch_progress WHERE user_id = ? AND media_id = ?', [req.user.sub, req.params.mediaId]);
+  await pool.query('DELETE FROM watch_progress WHERE user_id = ? AND media_id = ?', [await who(req), req.params.mediaId]);
   res.json({ ok: true });
 }));
 
 /* ---------- A minha lista (chaves "m:<id>" ou "s:<nome da série>") ---------- */
 
 r.get('/me/list', asyncHandler(async (req, res) => {
-  const [keys] = await pool.query('SELECT item_key FROM my_list WHERE user_id = ? ORDER BY created_at DESC', [req.user.sub]);
+  const [keys] = await pool.query('SELECT item_key FROM my_list WHERE user_id = ? ORDER BY created_at DESC', [await who(req)]);
   const movieIds = keys.filter((k) => k.item_key.startsWith('m:')).map((k) => k.item_key.slice(2));
   const seriesNames = new Set(keys.filter((k) => k.item_key.startsWith('s:')).map((k) => k.item_key.slice(2)));
   const byKey = {};
@@ -121,19 +133,19 @@ r.get('/me/list', asyncHandler(async (req, res) => {
 }));
 
 r.get('/me/list/keys', asyncHandler(async (req, res) => {
-  const [keys] = await pool.query('SELECT item_key FROM my_list WHERE user_id = ?', [req.user.sub]);
+  const [keys] = await pool.query('SELECT item_key FROM my_list WHERE user_id = ?', [await who(req)]);
   res.json(keys.map((k) => k.item_key));
 }));
 
 r.post('/me/list', asyncHandler(async (req, res) => {
   const key = String(req.body?.key || '');
   if (!/^[ms]:.+/.test(key)) throw new HttpError(400, 'Chave inválida');
-  await pool.query('INSERT IGNORE INTO my_list (user_id, item_key) VALUES (?, ?)', [req.user.sub, key.slice(0, 300)]);
+  await pool.query('INSERT IGNORE INTO my_list (user_id, item_key) VALUES (?, ?)', [await who(req), key.slice(0, 300)]);
   res.json({ ok: true });
 }));
 
 r.delete('/me/list', asyncHandler(async (req, res) => {
-  await pool.query('DELETE FROM my_list WHERE user_id = ? AND item_key = ?', [req.user.sub, String(req.query.key || '')]);
+  await pool.query('DELETE FROM my_list WHERE user_id = ? AND item_key = ?', [await who(req), String(req.query.key || '')]);
   res.json({ ok: true });
 }));
 

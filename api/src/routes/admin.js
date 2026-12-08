@@ -1058,9 +1058,10 @@ r.get('/admin/dashboard', asyncHandler(async (req, res) => {
     SELECT id, name, type, season, episode, year, creation_date, image IS NOT NULL AS has_image
       FROM media ORDER BY creation_date DESC LIMIT 8`);
   const [activity] = await pool.query(`
-    SELECT w.updated_at, w.position, w.duration, u.username, u.display_name, u.color,
+    SELECT w.updated_at, w.position, w.duration, u.username, u.display_name, u.color, pf.name AS profile,
            m.id AS media_id, m.name, m.type, m.season, m.episode
-      FROM watch_progress w JOIN users u ON u.id = w.user_id JOIN media m ON m.id = w.media_id
+      FROM watch_progress w LEFT JOIN profiles pf ON pf.id = w.user_id
+      JOIN users u ON u.id = COALESCE(pf.user_id, w.user_id) JOIN media m ON m.id = w.media_id
      ORDER BY w.updated_at DESC LIMIT 10`);
   const disks = await Promise.all(Object.entries(S.disks).map(async ([name, root]) => {
     try {
