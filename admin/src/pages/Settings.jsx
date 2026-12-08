@@ -170,7 +170,7 @@ export default function Settings() {
           <div className="row-actions mt-s">
             <button className="btn btn-sm btn-ghost" onClick={testTmdbKey} disabled={tmdbTest?.busy || !s.tmdb_api_key}>{tmdbTest?.busy ? <Spinner /> : <Plug size={14} />}Testar</button>
             {tmdbTest && !tmdbTest.busy && (tmdbTest.ok
-              ? <span className="ok small"><CheckCircle2 size={15} /> Ligado · {tmdbTest.sample}</span>
+              ? <span className="ok small"><CheckCircle2 size={15} /> Ligado · {tmdbTest.sample}{dirty && <b className="warn"> — falta carregar em Guardar</b>}</span>
               : <span className="err small"><AlertTriangle size={15} /> {tmdbTest.error}</span>)}
           </div>
         </section>
