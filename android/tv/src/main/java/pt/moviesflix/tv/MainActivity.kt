@@ -91,13 +91,17 @@ class MainActivity : AppCompatActivity() {
             setOnClickListener { startActivity(Intent(this@MainActivity, SearchActivity::class.java)) }
         }
         findViewById<TextView>(R.id.navSettings).apply {
-            text = Api.prefs.userName ?: "Definições"
+            text = Api.prefs.viewerName ?: "Definições"
             navIcon(this, R.drawable.ic_settings)
             setOnClickListener { Nav.setup(this@MainActivity) }
         }
 
         load("home")
         Updater.checkOnStart(this, "tv-latest", BuildConfig.VERSION_CODE)
+        // "Quem está a ver?" ao abrir a app (só se a conta tiver mais do que um perfil)
+        if (Api.prefs.loggedIn && !Profiles.chosen) lifecycleScope.launch {
+            if (Profiles.needsPicker()) startActivity(ProfilePickerActivity.intent(this@MainActivity))
+        }
         // nome e fotografia de perfil atualizados (podem ter mudado no site ou no telemóvel)
         if (Api.prefs.loggedIn) lifecycleScope.launch {
             try { Api.rememberUser(Api.obj("/auth/me")); applyProfile() } catch (_: Exception) { }
@@ -108,7 +112,7 @@ class MainActivity : AppCompatActivity() {
     /** "Definições" no menu mostra o nome e a fotografia do utilizador */
     private fun applyProfile() {
         val nav = findViewById<TextView>(R.id.navSettings)
-        nav.text = Api.prefs.userName ?: "Definições"
+        nav.text = Api.prefs.viewerName ?: "Definições"
         val url = Api.avatarUrl() ?: return
         val size = (22 * resources.displayMetrics.density).toInt()
         Glide.with(this).asBitmap().load(url).override(size * 2, size * 2).circleCrop()
@@ -126,6 +130,7 @@ class MainActivity : AppCompatActivity() {
         super.onRestart()
         // ao voltar do player, atualiza "Continuar a ver"
         if (tab == "home" || tab == "list") load(tab)
+        applyProfile()
     }
 
     private fun load(t: String) {

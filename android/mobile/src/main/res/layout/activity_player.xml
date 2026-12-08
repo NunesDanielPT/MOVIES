@@ -173,5 +173,34 @@
                 </LinearLayout>
             </LinearLayout>
         </LinearLayout>
+
+        <!-- miniatura do momento ao arrastar a barra (como no site) -->
+        <LinearLayout
+            android:id="@+id/seekPreview"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:gravity="center_horizontal"
+            android:orientation="vertical"
+            android:visibility="invisible">
+
+            <ImageView
+                android:id="@+id/seekPreviewImg"
+                android:layout_width="160dp"
+                android:layout_height="90dp"
+                android:background="@drawable/poster_bg"
+                android:importantForAccessibility="no"
+                android:scaleType="centerCrop" />
+
+            <TextView
+                android:id="@+id/seekPreviewTime"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:shadowColor="#000000"
+                android:shadowRadius="6"
+                android:textColor="@color/text"
+                android:textSize="14sp"
+                android:textStyle="bold" />
+        </LinearLayout>
     </FrameLayout>
 </FrameLayout>

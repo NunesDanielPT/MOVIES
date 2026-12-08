@@ -210,6 +210,26 @@ class DetailActivity : AppCompatActivity() {
 
     /* ---------------- ficha do IMDb ---------------- */
 
+    /** TMDB: fundo largo, logótipo do título e frase (quando o servidor tem a chave do TMDB) */
+    private fun applyTmdb(d: JSONObject) {
+        d.s("backdrop")?.let { url ->
+            Glide.with(this).load(url).centerCrop().into(findViewById<ImageView>(R.id.backdrop))
+        }
+        d.s("tagline")?.let { t -> findViewById<TextView>(R.id.dTagline).apply { text = t; visibility = View.VISIBLE } }
+        val logoUrl = d.s("logo") ?: return
+        val logo = findViewById<ImageView>(R.id.dLogo)
+        val title = findViewById<TextView>(R.id.dTitle)
+        Glide.with(this).load(logoUrl).into(object : com.bumptech.glide.request.target.CustomTarget<android.graphics.drawable.Drawable>() {
+            override fun onResourceReady(res: android.graphics.drawable.Drawable, t: com.bumptech.glide.request.transition.Transition<in android.graphics.drawable.Drawable>?) {
+                logo.setImageDrawable(res)
+                logo.visibility = View.VISIBLE
+                title.visibility = View.GONE
+                logo.contentDescription = title.text
+            }
+            override fun onLoadCleared(p: android.graphics.drawable.Drawable?) { }
+        })
+    }
+
     private suspend fun loadDetails() {
         val id = imdbid ?: return
         detailsLoaded = true
@@ -217,7 +237,8 @@ class DetailActivity : AppCompatActivity() {
             Api.obj("/title/${Api.enc(id)}?type=${if (card.isSeries) "series" else "movies"}")
         } catch (e: Exception) { return }
 
-        d.s("plot")?.let { findViewById<TextView>(R.id.dPlot).text = it }
+        (d.s("plotLocal") ?: d.s("plot"))?.let { findViewById<TextView>(R.id.dPlot).text = it }
+        applyTmdb(d)
         val runtime = d.n("runtime").takeIf { it > 0 }
         val rating = if (d.has("rating") && !d.isNull("rating")) d.optDouble("rating").let { r -> if (r % 1.0 == 0.0) r.toInt().toString() else "%.1f".format(r).replace('.', ',') } else card.rating?.substringBefore('/')
         setMeta(year = d.s("years") ?: card.year, cert = d.s("certificate"), runtime = runtime, rating = rating)
