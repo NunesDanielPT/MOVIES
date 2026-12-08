@@ -65,13 +65,15 @@ export default function Watch() {
           const idx = eps.findIndex((e) => e.id === m.id);
           setNext(eps[idx + 1] || null);
         }
-        if (user) {
-          const p = await api(`/me/progress/${id}`).catch(() => null);
-          if (p && p.position > 20 && (!p.duration || p.position < p.duration * 0.93)) {
-            const v = video.current;
-            const seek = () => { v.currentTime = p.position; };
-            if (v.readyState >= 1) seek(); else v.addEventListener('loadedmetadata', seek, { once: true });
-          }
+        const p = user ? await api(`/me/progress/${id}`).catch(() => null) : null;
+        const start = Number(m.start_at) || 0; // início marcado no painel (salta publicidade/lixo do início)
+        let at = 0;
+        if (p && p.position > 20 && (!p.duration || p.position < p.duration * 0.93)) at = p.position;
+        if (at < start) at = start;
+        if (at > 0) {
+          const v = video.current;
+          const seek = () => { v.currentTime = at; };
+          if (v && v.readyState >= 1) seek(); else v?.addEventListener('loadedmetadata', seek, { once: true });
         }
       } catch (e) {
         setError(e.message);
@@ -260,6 +262,7 @@ export default function Watch() {
           thumbs={thumbs}
           thumbsUrl={thumbsUrl(id, playQ)}
           onBack={back}
+          startAt={Number(media?.start_at) || 0}
         />
       )}
       {showSkip && !showNext && (

@@ -33,6 +33,9 @@ export default function MarkersEditor({ media, siblings = [], onClose, onSaved }
   const [playing, setPlaying] = useState(false);
   const [intro, setIntro] = useState(media.intro_start != null ? { s: media.intro_start, e: media.intro_end } : null);
   const [creditsLen, setCreditsLen] = useState(media.credits_len ?? null);
+  const [startAt, setStartAt] = useState(media.start_at || null); // o vídeo começa aqui (corta publicidade do início)
+  const isSeries = media.type === 'series';
+  const code = isSeries ? ` ${epCode(media.season, media.episode)}` : '';
   const [zoom, setZoom] = useState(60);
   const [scope, setScope] = useState('episode');
   const [saving, setSaving] = useState(false);
@@ -110,6 +113,7 @@ export default function MarkersEditor({ media, siblings = [], onClose, onSaved }
   const markIntroStart = () => setIntro((x) => ({ s: now(), e: x && x.e > now() + 2 ? x.e : Math.min(dur, now() + 60) }));
   const markIntroEnd = () => setIntro((x) => (x ? { s: Math.min(x.s, now() - 2), e: now() } : { s: Math.max(0, now() - 60), e: now() }));
   const markCredits = () => setCreditsLen(r1(Math.max(1, dur - now())));
+  const markStart = () => setStartAt(now() > 0.5 ? now() : null);
 
   // arrastar marcas: kind = 'is' | 'ie' | 'c' (bordas) ou 'i' (intro inteira)
   const startDrag = (e, kind, pps) => {
@@ -144,6 +148,7 @@ export default function MarkersEditor({ media, siblings = [], onClose, onSaved }
       if (k === 'i') markIntroStart();
       if (k === 'o') markIntroEnd();
       if (k === 'c') markCredits();
+      if (k === 's') markStart();
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
@@ -161,9 +166,9 @@ export default function MarkersEditor({ media, siblings = [], onClose, onSaved }
     try {
       const r = await api(`/admin/media/${media.id}/markers`, {
         method: 'PUT',
-        body: { intro_start: intro?.s ?? null, intro_end: intro?.e ?? null, credits_len: creditsLen ?? null, scope },
+        body: { intro_start: intro?.s ?? null, intro_end: intro?.e ?? null, credits_len: creditsLen ?? null, start_at: startAt ?? null, scope: isSeries ? scope : 'episode' },
       });
-      toast(`Guardado em ${r.updated} episódio(s)`);
+      toast(isSeries ? `Guardado em ${r.updated} episódio(s)` : 'Guardado');
       onSaved?.();
       onClose();
     } catch (e) { toast(e.message, 'error'); } finally { setSaving(false); }
@@ -179,6 +184,11 @@ export default function MarkersEditor({ media, siblings = [], onClose, onSaved }
   // regiões numa faixa (vista geral ou aproximada)
   const regions = (start, pps, total) => (
     <>
+      {startAt != null && startAt > start && (
+        <div className="mk-cut" style={{ left: 0, width: Math.max(2, (startAt - start) * pps) }} title={`Cortado: o vídeo começa em ${clock(startAt)}`}>
+          <span className="mk-label">Cortado</span>
+        </div>
+      )}
       {intro && (
         <div className="mk-intro" style={{ left: (intro.s - start) * pps, width: Math.max(4, (intro.e - intro.s) * pps) }} onPointerDown={(e) => startDrag(e, 'i', pps)} title={`Intro ${clock(intro.s)} → ${clock(intro.e)}`}>
           <span className="mk-handle l" onPointerDown={(e) => startDrag(e, 'is', pps)} />
@@ -197,8 +207,8 @@ export default function MarkersEditor({ media, siblings = [], onClose, onSaved }
   );
 
   return (
-    <Modal open size="lg" onClose={onClose} title={`Intro e créditos — ${media.name} ${epCode(media.season, media.episode)}`}
-      subtitle="Marca onde começa e acaba a intro e onde começam os créditos. No leitor aparece “Saltar intro” e “Próximo episódio”.">
+    <Modal open size="lg" onClose={onClose} title={`${isSeries ? 'Início, intro e créditos' : 'Início e créditos'} — ${media.name}${code}`}
+      subtitle={isSeries ? 'Marca onde o vídeo começa (salta publicidade), a intro e os créditos. No leitor aparece “Saltar intro” e “Próximo episódio”.' : 'Marca onde o filme começa a sério: o que está antes (publicidade, avisos) é saltado no site e nas apps. O ficheiro não é alterado.'}>
       <div className="mk">
         <div className="subsync-video">
           <video ref={video} src={streamUrl(media.id)} onLoadedMetadata={(e) => setDur(e.currentTarget.duration || 0)} onPlay={() => setPlaying(true)} onPause={() => setPlaying(false)} onClick={toggle} playsInline />
@@ -238,6 +248,18 @@ export default function MarkersEditor({ media, siblings = [], onClose, onSaved }
 
         <div className="mk-marks">
           <div className="mk-mark">
+            <div className="mk-mark-title"><span className="mk-dot cut" />Início do vídeo (cortar o que vem antes)</div>
+            <div className="mk-row">
+              <TimeInput label="começa em" value={startAt} onChange={(v) => setStartAt(v > 0.5 ? v : null)} />
+              <span className="small muted">{startAt ? `salta ${clock(startAt, false)} do início` : 'começa no 0:00'}</span>
+            </div>
+            <div className="mk-row">
+              <button className="btn btn-sm btn-ghost" onClick={markStart} title="Tecla S"><Flag size={13} />Começa aqui</button>
+              {startAt != null && <button className="btn btn-sm btn-ghost" onClick={() => { seek(startAt); video.current?.play().catch(() => {}); }}><Eye size={13} />Ver</button>}
+              {startAt != null && <button className="icon-btn" onClick={() => setStartAt(null)} title="Sem corte"><Trash2 size={14} /></button>}
+            </div>
+          </div>
+          {isSeries && <div className="mk-mark">
             <div className="mk-mark-title"><span className="mk-dot intro" />Intro</div>
             <div className="mk-row">
               <TimeInput label="começa" value={intro?.s} onChange={(v) => setIntro((x) => ({ s: v, e: Math.max(v + 2, x?.e ?? v + 60) }))} />
@@ -250,9 +272,9 @@ export default function MarkersEditor({ media, siblings = [], onClose, onSaved }
               {intro && <button className="btn btn-sm btn-ghost" onClick={() => { seek(intro.s - 3); video.current?.play().catch(() => {}); }}><Eye size={13} />Ver</button>}
               {intro && <button className="icon-btn" onClick={() => setIntro(null)} title="Tirar a intro"><Trash2 size={14} /></button>}
             </div>
-          </div>
+          </div>}
           <div className="mk-mark">
-            <div className="mk-mark-title"><span className="mk-dot credits" />Créditos (aparece “Próximo episódio”)</div>
+            <div className="mk-mark-title"><span className="mk-dot credits" />{isSeries ? 'Créditos (aparece “Próximo episódio”)' : 'Créditos (conta como visto a partir daqui)'}</div>
             <div className="mk-row">
               <TimeInput label="começam" value={credits} onChange={(v) => setCreditsLen(r1(Math.max(1, dur - v)))} />
               <span className="small muted">{creditsLen != null ? `${clock(creditsLen, false)} antes do fim` : 'sem marca: aparece nos últimos 25 s'}</span>
@@ -273,13 +295,13 @@ export default function MarkersEditor({ media, siblings = [], onClose, onSaved }
         )}
 
         <p className="small muted">
-          Arrasta as caixas na timeline (ou as bordas) para acertar. Teclas: <b>espaço</b> tocar/pausa · <b>←/→</b> 5 s (Shift = 1 s) · <b>I</b>/<b>O</b> início/fim da intro · <b>C</b> créditos.
-          Os créditos guardam-se como “tempo antes do fim”, por isso servem para episódios com durações um pouco diferentes.
+          Arrasta as caixas na timeline (ou as bordas) para acertar. Teclas: <b>espaço</b> tocar/pausa · <b>←/→</b> 5 s (Shift = 1 s) · <b>S</b> início do vídeo{isSeries && <> · <b>I</b>/<b>O</b> início/fim da intro</>} · <b>C</b> créditos.
+          {isSeries && ' Os créditos guardam-se como “tempo antes do fim”, por isso servem para episódios com durações um pouco diferentes. O início do vídeo é só deste episódio.'}
         </p>
 
         <div className="mk-save">
-          <span className="small muted">Guardar em</span>
-          <Segmented
+          {isSeries && <span className="small muted">Guardar em</span>}
+          {isSeries && <Segmented
             value={scope}
             onChange={setScope}
             options={[
@@ -287,7 +309,7 @@ export default function MarkersEditor({ media, siblings = [], onClose, onSaved }
               { value: 'season', label: `Temporada ${media.season} (${season.length || '?'})` },
               { value: 'series', label: `Série toda (${siblings.length || '?'})` },
             ]}
-          />
+          />}
           <span className="grow" />
           <button className="btn btn-primary" onClick={save} disabled={saving || !dur}>{saving ? <Spinner size={14} /> : <Save size={15} />}Guardar</button>
         </div>

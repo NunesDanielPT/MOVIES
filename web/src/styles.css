@@ -125,7 +125,7 @@ button, input, select { font: inherit; color: inherit; }
 
 /* ---------- cartões ---------- */
 .card { position: relative; flex: none; width: var(--card-w); scroll-snap-align: start; }
-.card-inner { position: relative; border-radius: 6px; overflow: hidden; cursor: pointer; transition: transform 0.3s cubic-bezier(0.2, 0.8, 0.2, 1), box-shadow 0.3s; background: var(--panel); }
+.card-inner { position: relative; border-radius: 6px; overflow: hidden; cursor: pointer; transition: transform 0.38s cubic-bezier(0.25, 0.8, 0.25, 1), box-shadow 0.38s ease; background: var(--panel); will-change: transform; backface-visibility: hidden; }
 .card:hover { z-index: 5; }
 .row-track .card:first-child .card-inner { transform-origin: left center; }
 .row-track .card:last-child .card-inner { transform-origin: right center; }
@@ -136,7 +136,7 @@ button, input, select { font: inherit; color: inherit; }
 .card-flag { position: absolute; top: 8px; left: 8px; padding: 2px 6px; font-size: 10px; font-weight: 800; letter-spacing: 1.5px; background: var(--red); border-radius: 2px; }
 .card-progress { position: absolute; left: 8px; right: 8px; bottom: 8px; height: 3px; background: rgba(120, 120, 120, 0.6); border-radius: 2px; overflow: hidden; }
 .card-progress > div { height: 100%; background: var(--red); }
-.card-hover { position: absolute; inset: auto 0 0; padding: 40px 10px 10px; background: linear-gradient(180deg, transparent, rgba(0, 0, 0, 0.92) 40%); opacity: 0; transform: translateY(8px); transition: opacity 0.25s, transform 0.25s; }
+.card-hover { position: absolute; inset: auto 0 0; padding: 40px 10px 10px; background: linear-gradient(180deg, transparent, rgba(0, 0, 0, 0.92) 40%); opacity: 0; transform: translateY(10px); transition: opacity 0.3s ease 0.06s, transform 0.35s cubic-bezier(0.25, 0.8, 0.25, 1) 0.06s; }
 .card:hover .card-hover { opacity: 1; transform: none; }
 .card:hover .card-progress { opacity: 0; }
 .card-actions { display: flex; gap: 6px; margin-bottom: 8px; }
@@ -672,6 +672,10 @@ main.page, main.home { animation: pageIn .4s ease both; }
 .ep-sk-thumb { width: 150px; aspect-ratio: 16 / 9; flex: none; }
 .ep-sk-text { flex: 1; display: grid; gap: 10px; }
 @media (prefers-reduced-motion: reduce) {
-  *, *::before, *::after { animation-duration: .01ms !important; animation-delay: 0ms !important; transition-duration: .01ms !important; }
+  /* a intro do leitor fica: é a própria apresentação (e tem botão para saltar) */
+  /* só as entradas (secções, cartões, páginas); os efeitos ao passar o rato continuam suaves */
+  main.page, main.home, .row.reveal.on .row-title, .row.reveal.on .row-track .card, .grid-in .card, .art-in { animation: none !important; }
   .row.reveal .row-title, .row.reveal .row-track .card { opacity: 1; }
 }
+
+.pc-cut { position: absolute; inset: 0 auto 0 0; z-index: 2; background: repeating-linear-gradient(135deg, rgba(0, 0, 0, .55) 0 4px, rgba(255, 255, 255, .12) 4px 8px); }

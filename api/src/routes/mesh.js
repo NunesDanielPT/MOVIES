@@ -85,7 +85,7 @@ async function editable(id) {
 
 const view = (m) => ({
   ...toPublic(m), plot: m.plot, genre: m.genre, imdbid: m.imdbid, type: m.type, season: m.season, episode: m.episode,
-  disk: m.disk, ext: m.ext, intro_start: m.intro_start ?? null, intro_end: m.intro_end ?? null, credits_len: m.credits_len ?? null,
+  disk: m.disk, ext: m.ext, intro_start: m.intro_start ?? null, intro_end: m.intro_end ?? null, credits_len: m.credits_len ?? null, start_at: m.start_at ?? null,
   has_subtitle: !!m.subtitle, has_image: !!m.image,
 });
 

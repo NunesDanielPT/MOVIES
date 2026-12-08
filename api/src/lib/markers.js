@@ -1,4 +1,4 @@
-/** Intro e créditos de um episódio (e, opcionalmente, da temporada ou da série toda) */
+/** Intro e créditos de um episódio (e, opcionalmente, da temporada ou da série toda) + início do vídeo */
 import { pool } from '../db.js';
 import { HttpError } from './util.js';
 
@@ -24,6 +24,13 @@ export async function saveMarkers(m, b = {}) {
     args = scope === 'season' ? [set, key[1], m.season] : [set, key[1]];
   }
   const [r] = await pool.query(sql, args);
+  // início do vídeo (corte da publicidade): é de cada ficheiro, nunca vai para a temporada/série
+  let start_at;
+  if (b.start_at !== undefined) {
+    start_at = val(b.start_at, 4 * 3600);
+    if (start_at === 0) start_at = null;
+    await pool.query('UPDATE media SET start_at = ? WHERE id = ?', [start_at, m.id]);
+  }
   const where = scope === 'season' ? `temporada ${m.season}` : scope === 'series' ? 'série toda' : 'este episódio';
-  return { updated: r.affectedRows, where, ...set };
+  return { updated: r.affectedRows, where, ...set, ...(start_at !== undefined ? { start_at } : {}) };
 }

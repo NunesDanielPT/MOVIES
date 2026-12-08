@@ -228,7 +228,7 @@ r.get('/admin/media/:id', asyncHandler(async (req, res) => {
   const file = resolveMediaFile(m);
   const size = file ? await fileSize(file) : null;
   if (file) fileExists = size != null || await fsp.access(file).then(() => true, () => false);
-  res.json({ ...toPublic(m), plot: m.plot, genre: m.genre, file_path: m.file_path, torrent_hash: m.torrent_hash, resolved_file: file, file_exists: fileExists, file_size: size, convert_job: activeJobFor(m.id), compat: m.compat ?? null });
+  res.json({ ...toPublic(m), plot: m.plot, genre: m.genre, file_path: m.file_path, torrent_hash: m.torrent_hash, resolved_file: file, file_exists: fileExists, file_size: size, convert_job: activeJobFor(m.id), compat: m.compat ?? null, intro_start: m.intro_start ?? null, intro_end: m.intro_end ?? null, credits_len: m.credits_len ?? null, start_at: m.start_at ?? null });
 }));
 
 r.post('/admin/media', asyncHandler(async (req, res) => {

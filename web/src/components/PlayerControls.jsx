@@ -32,8 +32,9 @@ function cueHtml(text) {
 }
 
 export default function PlayerControls({
-  video, root, idle, wake, title, next, onNext, subs, sub, onChooseSub, thumbs, thumbsUrl, onBack,
+  video, root, idle, wake, title, next, onNext, subs, sub, onChooseSub, thumbs, thumbsUrl, onBack, startAt = 0,
 }) {
+  const minT = startAt > 0 ? startAt : 0; // o vídeo "começa" aqui (início cortado no painel, ex.: publicidade)
   const [playing, setPlaying] = useState(false);
   const [cur, setCur] = useState(0);
   const [dur, setDur] = useState(0);
@@ -72,6 +73,12 @@ export default function PlayerControls({
       volumechange: () => setMuted(el.muted || el.volume === 0),
     };
     Object.entries(on).forEach(([k, f]) => el.addEventListener(k, f));
+    // os controlos podem aparecer depois de o vídeo já ter carregado (ex.: a seguir à intro)
+    if (isFinite(el.duration) && el.duration > 0) setDur(el.duration);
+    setCur(el.currentTime || 0);
+    setPlaying(!el.paused);
+    if (el.readyState >= 3) setWaiting(false);
+    on.progress();
     return () => Object.entries(on).forEach(([k, f]) => el.removeEventListener(k, f));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [video.current, dragging]);
@@ -131,7 +138,7 @@ export default function PlayerControls({
   const seekBy = useCallback((s) => {
     const el = v();
     if (!el || !isFinite(el.duration)) return;
-    el.currentTime = Math.min(el.duration - 0.5, Math.max(0, el.currentTime + s));
+    el.currentTime = Math.min(el.duration - 0.5, Math.max(minT, el.currentTime + s));
     setCur(el.currentTime);
     showFlash('seek', s < 0 ? 'left' : 'right');
   }, [video]);
@@ -165,7 +172,7 @@ export default function PlayerControls({
       else if (k === 'f') toggleFull();
       else if (k === 'c') toggleSubs();
       else if (k === 'n' && next) onNext();
-      else if (/^[0-9]$/.test(k) && isFinite(el.duration)) el.currentTime = (Number(k) / 10) * el.duration;
+      else if (/^[0-9]$/.test(k) && isFinite(el.duration)) el.currentTime = minT + (Number(k) / 10) * (el.duration - minT);
       else if (k === 'escape' && !document.fullscreenElement && !menu) onBack();
       else if (k === 'escape' && menu) setMenu(null);
       else done = false;
@@ -200,7 +207,7 @@ export default function PlayerControls({
   const timeAt = (clientX) => {
     const r = bar.current.getBoundingClientRect();
     const p = Math.min(1, Math.max(0, (clientX - r.left) / r.width));
-    return { p, t: p * (dur || 0), x: clientX - r.left, w: r.width };
+    return { p, t: Math.max(minT, p * (dur || 0)), x: clientX - r.left, w: r.width };
   };
   const onBarDown = (e) => {
     if (!dur) return;
@@ -273,6 +280,7 @@ export default function PlayerControls({
           onPointerLeave={() => !dragging && setHover(null)}
         >
           <div className="pc-track">
+            {minT > 0 && dur > 0 && <div className="pc-cut" style={{ width: `${(minT / dur) * 100}%` }} title="Cortado no painel" />}
             <div className="pc-buf" style={{ width: `${dur ? Math.min(100, (buf / dur) * 100) : 0}%` }} />
             <div className="pc-played" style={{ width: `${pct}%` }} />
             {hover && <div className="pc-hoverfill" style={{ width: `${(hover.t / (dur || 1)) * 100}%` }} />}

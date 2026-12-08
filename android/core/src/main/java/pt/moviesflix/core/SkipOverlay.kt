@@ -31,6 +31,8 @@ class SkipOverlay(
     private var introStart: Double? = null
     private var introEnd: Double? = null
     private var creditsLen: Double? = null
+    private var startAt: Double? = null      // início marcado no painel (salta publicidade do início)
+    private var startDone = false
     private var hasNext = false
 
     private var skipMode = "button"   // button | auto | off
@@ -126,6 +128,8 @@ class SkipOverlay(
         introStart = dbl(m, "intro_start")
         introEnd = dbl(m, "intro_end")
         creditsLen = dbl(m, "credits_len")
+        startAt = dbl(m, "start_at")?.takeIf { it > 0.5 }
+        startDone = false
         setNext(next)
         autoSkipped = false
         dismissed = false
@@ -143,6 +147,13 @@ class SkipOverlay(
         if (durMs <= 0) return
         val t = posMs / 1000.0
         val d = durMs / 1000.0
+
+        // início cortado no painel: na 1.ª vez salta para lá (depois pode-se voltar atrás à vontade)
+        val st = startAt
+        if (st != null && !startDone) {
+            startDone = true
+            if (t < st - 1) { onSeek((st * 1000).toLong()); return }
+        }
 
         // intro
         val s = introStart

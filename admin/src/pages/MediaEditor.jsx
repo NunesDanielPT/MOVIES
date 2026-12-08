@@ -1,11 +1,14 @@
 import { useEffect, useRef, useState } from 'react';
-import { Save, Trash2, Upload, RefreshCw, Captions, X, FileVideo, CheckCircle2, AlertTriangle, Play, Link2, Search, CloudUpload, Ban, Film, Tv, Wand2, Clock, HardDrive, Network } from 'lucide-react';
+import { Save, Trash2, Upload, RefreshCw, Captions, X, FileVideo, CheckCircle2, AlertTriangle, Play, Link2, Search, CloudUpload, Ban, Film, Tv, Wand2, Clock, HardDrive, Network, Scissors } from 'lucide-react';
 import { api, imageUrl, streamUrl, subtitleUrl, API_IS_CROSS_ORIGIN, uploadVideo, formatBytes, parseEpisodeName, epCode } from '../api.js';
 import { Modal, Field, Spinner, useToast, Poster, Progress, Segmented } from '../components/ui.jsx';
 import DeleteModal from '../components/DeleteModal.jsx';
 import ImdbPicker from '../components/ImdbPicker.jsx';
 import { ConvertBlock } from '../components/Convert.jsx';
 import SubtitleSync from '../components/SubtitleSync.jsx';
+import MarkersEditor from '../components/MarkersEditor.jsx';
+
+const fmtClock = (v) => { const t = Math.round(v); const h = Math.floor(t / 3600), mm = Math.floor((t % 3600) / 60), ss = t % 60; return `${h ? `${h}:` : ''}${String(mm).padStart(h ? 2 : 1, '0')}:${String(ss).padStart(2, '0')}`; };
 
 const EMPTY = { name: '', ext: 'mp4', imdbid: '', type: 'movies', disk: '', hits: 0, imdbrating: '', year: '', season: '', episode: '', plot: '', genre: '', file_path: '', creation_date: '' };
 
@@ -224,6 +227,7 @@ export default function MediaEditor({ id, defaultType = 'movies', onClose, onSav
 
   // sincronizar legenda (timeline): { kind: 'stored' } ou { kind: 'online', id, label }
   const [syncing, setSyncing] = useState(null);
+  const [marking, setMarking] = useState(false);
   const [subVer, setSubVer] = useState(0);
 
   async function removeSubtitle() {
@@ -317,6 +321,17 @@ export default function MediaEditor({ id, defaultType = 'movies', onClose, onSav
                 </button>
                 <input ref={subRef} type="file" accept=".srt,.vtt,.ass,.ssa" hidden onChange={(e) => { if (e.target.files[0]) uploadSubtitle(e.target.files[0]); e.target.value = ''; }} />
               </div>
+            )}
+
+            {id && m && m.file_exists && (
+              <div className="side-block">
+                <div className="section-label">Início do vídeo</div>
+                <p className="small muted">{m.start_at ? <>Começa em <b className="mono">{fmtClock(m.start_at)}</b> (o que está antes é saltado).</> : 'Alguns ficheiros trazem publicidade antes do filme: marca onde começa a sério.'}</p>
+                <button className="btn btn-sm btn-ghost" onClick={() => setMarking(true)}><Scissors size={14} />{m.type === 'series' ? 'Início, intro e créditos' : 'Cortar o início / créditos'}</button>
+              </div>
+            )}
+            {marking && m && (
+              <MarkersEditor media={{ ...m, id }} onClose={() => setMarking(false)} onSaved={() => load()} />
             )}
 
             {id && m && R && (

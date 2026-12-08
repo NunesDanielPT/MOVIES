@@ -349,6 +349,8 @@ const COLUMNS = [
   ['media', 'intro_start', 'FLOAT NULL'],
   ['media', 'intro_end', 'FLOAT NULL'],
   ['media', 'credits_len', 'FLOAT NULL'],
+  // onde o vídeo começa a sério (segundos): salta publicidade/lixo do início sem mexer no ficheiro
+  ['media', 'start_at', 'FLOAT NULL'],
 ];
 
 const q = (name) => `\`${String(name).replace(/`/g, '')}\``;
