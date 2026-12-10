@@ -549,3 +549,18 @@ export async function peerEdit(rid, method, sub = '', body = undefined, params =
 /** ids locais do dono → ids remotos (para o painel) */
 export const toRemoteId = (peerId, id) => remoteId(peerId, id);
 export const toRemoteSeriesKey = (peerId, name) => remoteSeriesKey(peerId, name);
+
+/** discos dos outros servidores (painel → Discos). Cada servidor responde em até 6 s; os que falham vêm com erro. */
+export async function peersDisks() {
+  const peers = (await listPeers({ withToken: true })).filter((p) => p.enabled);
+  return Promise.all(peers.map(async (p) => {
+    const t0 = Date.now();
+    try {
+      const { data } = await http.get(`${p.url}/mesh/disks`, { headers: peerHeaders(p), timeout: 6000 });
+      return { id: p.id, name: p.name || data.name, ok: true, latency: Date.now() - t0, disks: data.disks || [] };
+    } catch (e) {
+      const st = e.response?.status;
+      return { id: p.id, name: p.name, ok: false, disks: [], error: st === 404 ? 'Esse servidor ainda não tem a versão com discos na rede (Recreate ao movies-api lá)' : peerError(e, p) };
+    }
+  }));
+}

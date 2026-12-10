@@ -25,6 +25,7 @@ import { resolveMediaFile } from '../lib/util.js';
 import { imageUrlToDataUri } from '../lib/omdb.js';
 import { shiftVttDataUri } from '../lib/subtitles.js';
 import { saveMarkers, saveStart } from '../lib/markers.js';
+import { diskReport } from '../lib/disks.js';
 import { waveform, waveParams } from '../lib/waveform.js';
 import { writeAudit } from '../lib/audit.js';
 
@@ -33,6 +34,28 @@ r.use('/mesh', meshAuth);
 
 r.get('/mesh/info', asyncHandler(async (req, res) => {
   res.json({ ...(await localInfo()), you: req.meshToken.label, stream: req.meshToken.allowStream, edit: req.meshToken.allowEdit });
+}));
+
+// discos deste servidor para o painel dos outros (APIMesh → Discos): nomes, espaço, leitura/escrita.
+// Sem caminhos nem dispositivos de origem.
+r.get('/mesh/disks', asyncHandler(async (req, res) => {
+  const disks = await diskReport();
+  const [counts] = await pool.query(
+    `SELECT disk, SUM(type = 'movies') AS movies, SUM(type = 'series') AS episodes,
+            COUNT(DISTINCT CASE WHEN type = 'series' THEN name END) AS series FROM media GROUP BY disk`
+  );
+  const byDisk = Object.fromEntries(counts.map((c) => [c.disk, { movies: Number(c.movies), episodes: Number(c.episodes), series: Number(c.series) }]));
+  res.set('Cache-Control', 'no-store').json({
+    name: (await localInfo()).name,
+    disks: disks.map((d) => ({
+      name: d.name, online: d.online, error: d.online ? undefined : 'Indisponível',
+      total: d.total, used: d.used, free: d.free, device: d.device, fstype: d.fstype || null, ioSource: d.ioSource || null,
+      readSpeed: d.readSpeed ?? null, writeSpeed: d.writeSpeed ?? null, busy: d.busy ?? null,
+      totalRead: d.totalRead ?? null, totalWritten: d.totalWritten ?? null,
+      history: (d.history || []).slice(-45),
+      library: byDisk[d.name] || { movies: 0, episodes: 0, series: 0 },
+    })),
+  });
 }));
 
 r.get('/mesh/catalog', asyncHandler(async (req, res) => {

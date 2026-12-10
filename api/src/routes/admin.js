@@ -19,7 +19,7 @@ import { diskReport, listMounts, torrentDirReport } from '../lib/disks.js';
 import { searchSubtitles, fetchSubtitle, bestSubtitle } from '../lib/opensubs.js';
 import { detectHardware, pickBackend, OPTIONS as FFMPEG_OPTIONS } from '../lib/ffmpeg.js';
 import { titleDetails } from '../lib/imdbDetails.js';
-import { listTokens, createToken, updateToken, deleteToken, listPeers, addPeer, updatePeer, deletePeer, checkPeer, testPeer, refreshPeerCatalog, meshOverview, makeInvite, parseInvite, localInfo, networkLibrary, networkAvailability, isRemoteId, peerEdit, toRemoteId } from '../lib/mesh.js';
+import { listTokens, createToken, updateToken, deleteToken, listPeers, addPeer, updatePeer, deletePeer, checkPeer, testPeer, refreshPeerCatalog, meshOverview, makeInvite, parseInvite, localInfo, networkLibrary, networkAvailability, isRemoteId, peerEdit, toRemoteId, peersDisks } from '../lib/mesh.js';
 import { startImdbBulk, imdbBulkStatus, cancelImdbBulk } from '../lib/imdbBulk.js';
 import { DRIVERS, browseSource, sourceFields, listTargets, previewMigration, startMigration, migrationStatus, cancelMigration } from '../lib/migration/index.js';
 import { queryLogs, getLog, logStats, clearLogs } from '../lib/httplog.js';
@@ -1537,6 +1537,11 @@ r.get('/admin/disks', asyncHandler(async (req, res) => {
     disks: disks.map((d) => ({ ...d, library: byDisk[d.name] || { movies: 0, episodes: 0, series: 0 } })),
     orphan: counts.filter((c) => !S.disks[c.disk]).map((c) => ({ disk: c.disk, movies: Number(c.movies), episodes: Number(c.episodes) })),
   });
+}));
+
+// discos dos outros servidores do APIMesh
+r.get('/admin/mesh/disks', asyncHandler(async (req, res) => {
+  res.set('Cache-Control', 'no-store').json({ peers: await peersDisks() });
 }));
 
 /**

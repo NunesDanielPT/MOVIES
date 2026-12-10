@@ -1184,3 +1184,7 @@ input[type='checkbox'], input[type='radio'] { accent-color: var(--accent); width
 .mk-cut { position: absolute; top: 0; bottom: 0; z-index: 1; display: flex; align-items: center; justify-content: center; overflow: hidden; pointer-events: none; background: repeating-linear-gradient(135deg, rgba(239, 68, 68, .35) 0 6px, rgba(0, 0, 0, .35) 6px 12px); box-shadow: inset -2px 0 0 #ef4444; }
 .mk-dot.cut { background: #ef4444; }
 .mk-start-save { margin-top: 4px; } .mk-start-save select { width: auto; }
+.section-h svg { vertical-align: -2px; margin-right: 4px; }
+.mesh-disks { margin-bottom: 18px; }
+.mesh-disks-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 4px 0 10px; }
+.mesh-disks-head .err { display: inline-flex; align-items: center; gap: 4px; }

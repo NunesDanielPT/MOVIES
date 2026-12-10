@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { HardDrive, ArrowDown, ArrowUp, Activity, Plus, Trash2, Save, CheckCircle2, AlertTriangle, FolderSearch, Star, Film, Tv, Download, Link2, Copy, Settings2 } from 'lucide-react';
+import { HardDrive, ArrowDown, ArrowUp, Activity, Plus, Trash2, Save, CheckCircle2, AlertTriangle, FolderSearch, Star, Film, Tv, Download, Link2, Copy, Settings2, Network, Server } from 'lucide-react';
 import { api, formatBytes, formatSpeed } from '../api.js';
 import { Spinner, Progress, useToast, Modal } from '../components/ui.jsx';
 
@@ -10,13 +10,18 @@ export default function Disks() {
   const [editing, setEditing] = useState(false);
   const [editingTorrent, setEditingTorrent] = useState(false);
 
+  const [mesh, setMesh] = useState(null); // discos dos outros servidores (APIMesh)
+
   const load = useCallback(() => api('/admin/disks').then((d) => { setData(d); setError(''); }).catch((e) => setError(e.message)), []);
+  const loadMesh = useCallback(() => api('/admin/mesh/disks').then((d) => setMesh(d.peers)).catch(() => setMesh([])), []);
 
   useEffect(() => {
     load();
+    loadMesh();
     const id = setInterval(() => document.visibilityState === 'visible' && load(), 2000);
-    return () => clearInterval(id);
-  }, [load]);
+    const id2 = setInterval(() => document.visibilityState === 'visible' && loadMesh(), 5000);
+    return () => { clearInterval(id); clearInterval(id2); };
+  }, [load, loadMesh]);
 
   if (error && !data) return <div className="page"><div className="alert alert-error">{error}</div></div>;
   if (!data) return <div className="page"><div className="loading-block"><Spinner size={22} /></div></div>;
@@ -30,6 +35,20 @@ export default function Disks() {
     return { total: t.total + d.total, used: t.used + d.used, free: t.free + d.free, read: t.read + (d.readSpeed || 0), write: t.write + (d.writeSpeed || 0) };
   }, { total: 0, used: 0, free: 0, read: 0, write: 0 });
 
+  // rede: cada servidor conta os seus dispositivos uma vez
+  const net = (mesh || []).filter((p) => p.ok).reduce((t, p) => {
+    const seenP = new Set();
+    for (const d of p.disks.filter((x) => x.online)) {
+      if (seenP.has(d.device)) continue;
+      seenP.add(d.device);
+      t.total += d.total || 0; t.used += d.used || 0; t.free += d.free || 0; t.read += d.readSpeed || 0; t.write += d.writeSpeed || 0; t.disks++;
+    }
+    return t;
+  }, { total: 0, used: 0, free: 0, read: 0, write: 0, disks: 0 });
+  const hasNet = net.disks > 0;
+  const all = { total: totals.total + net.total, used: totals.used + net.used, free: totals.free + net.free, read: totals.read + net.read, write: totals.write + net.write };
+  const split = (a, b) => (hasNet ? `${formatBytes(a)} + ${formatBytes(b)}` : '');
+
   return (
     <div className="page">
       <div className="page-head">
@@ -41,11 +60,11 @@ export default function Disks() {
       </div>
 
       <div className="stats">
-        <Stat icon={HardDrive} label="Capacidade total" value={formatBytes(totals.total)} />
-        <Stat icon={HardDrive} label="Em uso" value={formatBytes(totals.used)} sub={totals.total ? `${Math.round((totals.used / totals.total) * 100)}%` : ''} />
-        <Stat icon={HardDrive} label="Livre" value={formatBytes(totals.free)} tone={totals.total && totals.free / totals.total < 0.1 ? 'error' : 'success'} />
-        <Stat icon={ArrowDown} label="Leitura agora" value={formatSpeed(totals.read)} tone="info" mono />
-        <Stat icon={ArrowUp} label="Escrita agora" value={formatSpeed(totals.write)} tone="accent" mono />
+        <Stat icon={hasNet ? Network : HardDrive} label={hasNet ? 'Total (aqui + rede)' : 'Capacidade total'} value={formatBytes(all.total)} sub={split(totals.total, net.total)} />
+        <Stat icon={HardDrive} label="Em uso" value={formatBytes(all.used)} sub={all.total ? `${Math.round((all.used / all.total) * 100)}%` : ''} />
+        <Stat icon={HardDrive} label="Livre" value={formatBytes(all.free)} sub={split(totals.free, net.free)} tone={all.total && all.free / all.total < 0.1 ? 'error' : 'success'} />
+        <Stat icon={ArrowDown} label="Leitura agora" value={formatSpeed(all.read)} sub={hasNet ? `aqui ${formatSpeed(totals.read)}` : ''} tone="info" mono />
+        <Stat icon={ArrowUp} label="Escrita agora" value={formatSpeed(all.write)} sub={hasNet ? `aqui ${formatSpeed(totals.write)}` : ''} tone="accent" mono />
       </div>
 
       {data.orphan.length > 0 && (
@@ -62,6 +81,25 @@ export default function Disks() {
       <div className="disk-cards">
         {data.disks.map((d) => <DiskCard key={d.name} d={d} isDefault={d.name === data.defaultDisk} />)}
       </div>
+
+      {mesh?.length > 0 && (
+        <>
+          <h2 className="section-h"><Network size={17} /> Discos da rede (APIMesh)</h2>
+          {mesh.map((p) => (
+            <div key={p.id} className="mesh-disks">
+              <div className="mesh-disks-head">
+                <Server size={16} /><b>{p.name}</b>
+                {p.ok ? (
+                  <span className="small muted">
+                    {p.disks.length} disco(s) · {formatBytes(p.disks.filter((d) => d.online).reduce((a, d) => a + (d.free || 0), 0))} livres de {formatBytes(p.disks.filter((d) => d.online).reduce((a, d) => a + (d.total || 0), 0))} · {p.latency} ms
+                  </span>
+                ) : <span className="small err"><AlertTriangle size={13} /> {p.error}</span>}
+              </div>
+              {p.ok && <div className="disk-cards">{p.disks.map((d) => <DiskCard key={d.name} d={d} remote />)}</div>}
+            </div>
+          ))}
+        </>
+      )}
 
       {editing && <DiskEditor onClose={() => setEditing(false)} onSaved={() => { setEditing(false); toast('Discos guardados'); load(); }} />}
       {editingTorrent && <TorrentEditor t={data.torrent} onClose={() => setEditingTorrent(false)} onSaved={(msg) => { setEditingTorrent(false); toast(msg); load(); }} />}
@@ -208,7 +246,7 @@ function TorrentEditor({ t, onClose, onSaved }) {
   );
 }
 
-function DiskCard({ d, isDefault }) {
+function DiskCard({ d, isDefault, remote }) {
   if (!d.online) {
     return (
       <section className="card pad disk-card offline">
@@ -218,7 +256,7 @@ function DiskCard({ d, isDefault }) {
           <span className="pill pill-error"><span className="pill-dot" />Indisponível</span>
         </div>
         <p className="small err"><AlertTriangle size={14} /> {d.error}</p>
-        <p className="small muted">Confirma que a pasta está montada no contentor <span className="mono">movies-api</span> (volumes do stack) e que o caminho é o mesmo.</p>
+        {!remote && <p className="small muted">Confirma que a pasta está montada no contentor <span className="mono">movies-api</span> (volumes do stack) e que o caminho é o mesmo.</p>}
       </section>
     );
   }
@@ -230,9 +268,10 @@ function DiskCard({ d, isDefault }) {
         <div className="disk-icon"><HardDrive size={20} /></div>
         <div className="grow">
           <h3>{d.name} {isDefault && <span className="tag tag-accent"><Star size={10} fill="currentColor" />por defeito</span>}</h3>
-          <div className="mono small muted">{d.root}</div>
+          {!remote && <div className="mono small muted">{d.root}</div>}
+          {remote && <div className="small muted">disco de outro servidor</div>}
         </div>
-        <div className="disk-device mono small" title={d.source ? `${d.fstype} · ${d.source}` : 'Dispositivo'}>{d.ioSource === 'app' ? (d.fstype || 'rede') : (d.deviceName || d.device)}</div>
+        {(!remote || d.fstype) && <div className="disk-device mono small" title={d.source ? `${d.fstype} · ${d.source}` : 'Dispositivo'}>{remote ? d.fstype : d.ioSource === 'app' ? (d.fstype || 'rede') : (d.deviceName || d.device)}</div>}
       </div>
 
       <div className="disk-space">
@@ -271,7 +310,7 @@ function DiskCard({ d, isDefault }) {
       <div className="disk-foot small muted">
         <span><Film size={13} /> {d.library.movies} filmes</span>
         <span><Tv size={13} /> {d.library.series} séries · {d.library.episodes} episódios</span>
-        {d.sharedWith.length > 0 && <span>mesmo disco físico que: {d.sharedWith.join(', ')}</span>}
+        {d.sharedWith?.length > 0 && <span>mesmo disco físico que: {d.sharedWith.join(', ')}</span>}
       </div>
     </section>
   );
