@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Save, Trash2, Upload, RefreshCw, Captions, X, FileVideo, CheckCircle2, AlertTriangle, Play, Link2, Search, CloudUpload, Ban, Film, Tv, Wand2, Clock, HardDrive, Network, Scissors } from 'lucide-react';
+import { Save, Trash2, Upload, RefreshCw, Captions, X, FileVideo, CheckCircle2, AlertTriangle, Play, Link2, Search, CloudUpload, Ban, Film, Tv, Wand2, Clock, HardDrive, Network, Scissors, AudioLines } from 'lucide-react';
 import { api, imageUrl, streamUrl, subtitleUrl, API_IS_CROSS_ORIGIN, uploadVideo, formatBytes, parseEpisodeName, epCode } from '../api.js';
 import { Modal, Field, Spinner, useToast, Poster, Progress, Segmented } from '../components/ui.jsx';
 import DeleteModal from '../components/DeleteModal.jsx';
@@ -7,6 +7,7 @@ import ImdbPicker from '../components/ImdbPicker.jsx';
 import { ConvertBlock } from '../components/Convert.jsx';
 import SubtitleSync from '../components/SubtitleSync.jsx';
 import MarkersEditor from '../components/MarkersEditor.jsx';
+import AudioTracks from '../components/AudioTracks.jsx';
 
 const fmtClock = (v) => { const t = Math.round(v); const h = Math.floor(t / 3600), mm = Math.floor((t % 3600) / 60), ss = t % 60; return `${h ? `${h}:` : ''}${String(mm).padStart(h ? 2 : 1, '0')}:${String(ss).padStart(2, '0')}`; };
 
@@ -228,6 +229,7 @@ export default function MediaEditor({ id, defaultType = 'movies', onClose, onSav
   // sincronizar legenda (timeline): { kind: 'stored' } ou { kind: 'online', id, label }
   const [syncing, setSyncing] = useState(null);
   const [marking, setMarking] = useState(false);
+  const [audioOpen, setAudioOpen] = useState(false);
   const [subVer, setSubVer] = useState(0);
 
   async function removeSubtitle() {
@@ -330,6 +332,14 @@ export default function MediaEditor({ id, defaultType = 'movies', onClose, onSav
                 <button className="btn btn-sm btn-ghost" onClick={() => setMarking(true)}><Scissors size={14} />{m.type === 'series' ? 'Início, intro e créditos' : 'Cortar o início / créditos'}</button>
               </div>
             )}
+            {id && m && !R && m.file_exists && (
+              <div className="side-block">
+                <div className="section-label">Áudio</div>
+                <p className="small muted">Línguas do ficheiro e qual toca (ex.: inglês em vez de italiano).</p>
+                <button className="btn btn-sm btn-ghost" onClick={() => setAudioOpen(true)}><AudioLines size={14} />Faixas de áudio</button>
+              </div>
+            )}
+            {audioOpen && m && <AudioTracks media={{ ...m, id }} onClose={() => setAudioOpen(false)} />}
             {marking && m && (
               <MarkersEditor media={{ ...m, id }} onClose={() => setMarking(false)} onSaved={() => load()} />
             )}

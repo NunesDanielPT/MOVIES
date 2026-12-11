@@ -29,7 +29,7 @@ import axios from 'axios';
 import { sizesFor, fileSize, forgetSize } from '../lib/sizes.js';
 import { waveform, waveParams } from '../lib/waveform.js';
 import { saveMarkers, saveStart } from '../lib/markers.js';
-import { listJobs, startFileJob, startConvertJob, probe, cancelJob, activeJobFor, startSubtitleJob, pump as pumpConvert, pumpFiles } from '../lib/jobs.js';
+import { listJobs, startFileJob, startConvertJob, probe, cancelJob, activeJobFor, startSubtitleJob, pump as pumpConvert, pumpFiles, audioTracks, startAudioJob, audioPreview } from '../lib/jobs.js';
 import { analyzeMedia, resetCompat, compatSummary, rescanAll, isFixable } from '../lib/compat.js';
 import { createUpload, writeChunk, finishUpload, cancelUpload, getUpload, CHUNK as UPLOAD_CHUNK } from '../lib/uploads.js';
 import express from 'express';
@@ -673,6 +673,68 @@ r.put('/admin/media/:id/markers', asyncHandler(async (req, res) => {
   const { where, ...out } = await saveMarkers(m, req.body);
   res.locals.audit = { entityId: m.id, entityName: m.name, summary: `Marcas de intro/créditos (${where}, ${out.updated} episódio(s))`, result: out };
   res.json(out);
+}));
+
+/* ---- faixas de áudio (ex.: série que veio com italiano em 1.º e inglês em 2.º) ---- */
+async function mediaFile(id) {
+  const m = await getMedia(id);
+  if (!m) throw new HttpError(404, 'Título não encontrado');
+  const file = resolveMediaFile(m);
+  if (!file) throw new HttpError(400, 'Sem ficheiro');
+  try { await fsp.access(file); } catch { throw new HttpError(404, 'O ficheiro não está no disco'); }
+  return { m, file };
+}
+
+r.get('/admin/media/:id/audio', asyncHandler(async (req, res) => {
+  const { file } = await mediaFile(req.params.id);
+  res.json(await audioTracks(file));
+}));
+
+r.get('/admin/media/:id/audio/:index/preview.mp3', asyncHandler(async (req, res) => {
+  const { file } = await mediaFile(req.params.id);
+  audioPreview(file, Number(req.params.index), Number(req.query.at) || 0, res);
+}));
+
+// { index, keepOthers, scope: episode|season|series } — na temporada/série procura a mesma língua em cada episódio
+r.post('/admin/media/:id/audio', asyncHandler(async (req, res) => {
+  const { m, file } = await mediaFile(req.params.id);
+  const index = Number(req.body?.index);
+  const keepOthers = req.body?.keepOthers !== false;
+  const scope = m.type === 'series' && ['season', 'series'].includes(req.body?.scope) ? req.body.scope : 'episode';
+  const base = await audioTracks(file);
+  const chosen = base.tracks.find((t) => t.index === index);
+  if (!chosen) throw new HttpError(400, 'Essa faixa não existe');
+  const lang = (chosen.language || '').toLowerCase();
+  const label = (x) => (x.type === 'series' ? `${x.name} T${x.season}:E${x.episode}` : x.name);
+
+  let targets = [{ m, file, index }];
+  const skipped = [];
+  if (scope !== 'episode') {
+    const key = m.imdbid ? ['imdbid = ?', m.imdbid] : ['name = ?', m.name];
+    const [eps] = await pool.query(`SELECT * FROM media WHERE type = 'series' AND ${key[0]}${scope === 'season' ? ' AND season <=> ?' : ''} ORDER BY season, episode`, scope === 'season' ? [key[1], m.season] : [key[1]]);
+    targets = [];
+    for (const e of eps) {
+      const f = resolveMediaFile(e);
+      try {
+        await fsp.access(f);
+        const t = e.id === m.id ? { tracks: base.tracks } : await audioTracks(f);
+        // mesma língua; sem língua marcada → a mesma posição
+        const hit = (lang && lang !== 'und' ? t.tracks.find((x) => (x.language || '').toLowerCase() === lang) : null) || (!lang || lang === 'und' ? t.tracks[chosen.n - 1] : null);
+        if (!hit) skipped.push(`${label(e)}: sem ${chosen.languageName || lang}`);
+        else if (hit.n === 1 && (keepOthers || t.tracks.length === 1)) skipped.push(`${label(e)}: já está`);
+        else targets.push({ m: e, file: f, index: hit.index });
+      } catch { skipped.push(`${label(e)}: ficheiro em falta`); }
+    }
+  } else if (chosen.n === 1 && (keepOthers || base.tracks.length === 1)) {
+    throw new HttpError(400, 'Essa já é a faixa que toca');
+  }
+  for (const t of targets) {
+    if (activeJobFor(t.m.id)) { skipped.push(`${label(t.m)}: já tem uma tarefa a correr`); continue; }
+    startAudioJob({ file: t.file, index: t.index, keepOthers, label: `Áudio: ${label(t.m)}`, mediaId: t.m.id });
+  }
+  const queued = targets.length - skipped.filter((x) => x.endsWith('tarefa a correr')).length;
+  res.locals.audit = { entityId: m.id, entityName: m.name, summary: `Áudio ${chosen.languageName || lang || `faixa ${chosen.n}`} em 1.º (${queued} ficheiro(s)${keepOthers ? '' : ', outras apagadas'})` };
+  res.json({ queued, skipped });
 }));
 
 // início do vídeo (cortar publicidade): { start_at, scope } — guardado à parte da intro/créditos

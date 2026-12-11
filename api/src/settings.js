@@ -51,6 +51,8 @@ const DEFS = {
   ffmpeg_audio_bitrate: { def: env.FFMPEG_AUDIO_BITRATE || 'auto', type: 'string' },
   ffmpeg_audio_channels: { def: env.FFMPEG_AUDIO_CHANNELS || 'original', type: 'string' },
   ffmpeg_audio_lang: { def: env.FFMPEG_AUDIO_LANG || 'first', type: 'string' },
+  // 'one' = só a faixa preferida (poupa espaço) · 'all' = todas, com a preferida em 1.º (dá para trocar depois)
+  ffmpeg_audio_tracks: { def: env.FFMPEG_AUDIO_TRACKS || 'one', type: 'string' },
   ffmpeg_threads: { def: env.FFMPEG_THREADS || '0', type: 'string' },
   ffmpeg_extract_subs: { def: env.FFMPEG_EXTRACT_SUBS ?? 'true', type: 'bool' },
   ffmpeg_hw_fallback: { def: 'true', type: 'bool' },
@@ -168,7 +170,7 @@ function rebuild() {
       hw: raw.ffmpeg_hw, videoCodec: raw.ffmpeg_video_codec, videoMode: raw.ffmpeg_video_mode, preset: raw.ffmpeg_preset, tune: raw.ffmpeg_tune,
       maxHeight: Number(raw.ffmpeg_max_height) || 0, hwDecode: cast('ffmpeg_hw_decode', raw.ffmpeg_hw_decode), gpu: raw.ffmpeg_gpu || '0',
       vaapiDevice: raw.ffmpeg_vaapi_device, audioMode: raw.ffmpeg_audio_mode, audioBitrate: raw.ffmpeg_audio_bitrate,
-      audioChannels: raw.ffmpeg_audio_channels, audioLang: raw.ffmpeg_audio_lang, threads: Number(raw.ffmpeg_threads) || 0,
+      audioChannels: raw.ffmpeg_audio_channels, audioLang: raw.ffmpeg_audio_lang, audioTracks: raw.ffmpeg_audio_tracks === 'all' ? 'all' : 'one', threads: Number(raw.ffmpeg_threads) || 0,
       extractSubs: cast('ffmpeg_extract_subs', raw.ffmpeg_extract_subs), hwFallback: cast('ffmpeg_hw_fallback', raw.ffmpeg_hw_fallback),
       localWork: cast('ffmpeg_local_work', raw.ffmpeg_local_work),
       concurrency: Math.min(8, Math.max(1, Number(raw.ffmpeg_concurrency) || 1)),

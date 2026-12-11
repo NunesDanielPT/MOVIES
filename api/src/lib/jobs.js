@@ -568,3 +568,103 @@ export function startConvertJob({ src, dest, mode = 'copy', label, onDone, media
   pump();
   return job;
 }
+
+/* ---- faixas de áudio: escolher a que toca (e, se quiser, apagar as outras) ----
+ * O browser/as apps tocam a 1.ª faixa. Isto reescreve o ficheiro com a faixa escolhida em 1.º,
+ * sem recodificar o vídeo (cópia). Só o áudio que não é AAC é convertido (para tocar no browser).
+ * Escreve ao lado (precisa de espaço ≈ tamanho do ficheiro) e só troca no fim. */
+export const LANG_PT = {
+  eng: 'Inglês', en: 'Inglês', por: 'Português', pt: 'Português', pob: 'Português (BR)', spa: 'Espanhol', es: 'Espanhol',
+  ita: 'Italiano', it: 'Italiano', deu: 'Alemão', ger: 'Alemão', de: 'Alemão', fra: 'Francês', fre: 'Francês', fr: 'Francês',
+  jpn: 'Japonês', ja: 'Japonês', kor: 'Coreano', chi: 'Chinês', zho: 'Chinês', rus: 'Russo', pol: 'Polaco', nld: 'Neerlandês', dut: 'Neerlandês',
+  hin: 'Hindi', tur: 'Turco', ara: 'Árabe', swe: 'Sueco', nor: 'Norueguês', dan: 'Dinamarquês', fin: 'Finlandês',
+};
+
+export async function audioTracks(file) {
+  const info = await probe(file);
+  return {
+    duration: info.duration,
+    tracks: info.audio.map((a, i) => ({
+      index: a.index, n: i + 1, codec: a.codec_name, channels: a.channels || null, layout: a.channel_layout || null,
+      language: a.tags?.language || null, languageName: LANG_PT[String(a.tags?.language || '').toLowerCase()] || null,
+      title: a.tags?.title || null, default: !!a.disposition?.default, bitrate: Number(a.bit_rate || a.tags?.BPS) || null,
+    })),
+  };
+}
+
+export function startAudioJob({ file, index, keepOthers = true, label, mediaId = null }) {
+  const job = {
+    id: crypto.randomUUID(), kind: 'audio', label, src: file, dest: file, mode: 'audio', state: 'queued', progress: 0, error: null, mediaId,
+    method: 'ffmpeg: faixa de áudio', createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(),
+  };
+  jobs.set(job.id, job);
+  const work = async () => {
+    const info = await probe(file);
+    const chosen = info.audio.find((a) => a.index === Number(index));
+    if (!info.video) throw new Error('Sem faixa de vídeo');
+    if (!chosen) throw new Error('Essa faixa de áudio já não existe no ficheiro');
+    const others = keepOthers ? info.audio.filter((a) => a.index !== chosen.index) : [];
+    const size = (await fsp.stat(file)).size;
+    const st = await fsp.statfs(path.dirname(file)).catch(() => null);
+    if (st && st.bavail * st.bsize < size * 1.05 + 200e6) {
+      throw new Error(`Pouco espaço no disco: precisa de ~${Math.ceil((size * 1.05) / 1e9)} GB livres ao lado do ficheiro para reescrever`);
+    }
+    const ext = path.extname(file).toLowerCase() || '.mp4';
+    const tmp = `${file}.audio.part${ext}`;
+    const args = ['-y', '-hide_banner', '-nostats', '-progress', 'pipe:1', '-i', file, '-map', '0:v:0', '-map', `0:${chosen.index}`];
+    for (const o of others) args.push('-map', `0:${o.index}`);
+    args.push('-c:v', 'copy');
+    [chosen, ...others].forEach((t, i) => {
+      if (t.codec_name === 'aac') args.push(`-c:a:${i}`, 'copy');
+      else args.push(`-c:a:${i}`, 'aac', `-b:a:${i}`, (t.channels || 2) > 2 ? '384k' : '192k');
+      args.push(`-disposition:a:${i}`, i === 0 ? 'default' : '0');
+    });
+    if (info.video.codec_name === 'hevc' && ext === '.mp4') args.push('-tag:v', 'hvc1');
+    args.push('-sn', '-max_muxing_queue_size', '4096');
+    if (ext === '.mp4' || ext === '.m4v') args.push('-movflags', '+faststart');
+    args.push(tmp);
+    job.command = `ffmpeg ${args.join(' ')}`;
+    job.phase = 'a reescrever o áudio';
+    try {
+      await new Promise((resolve, reject) => {
+        const p = S.ffmpeg?.lowPriority !== false ? spawn('nice', ['-n', '15', 'ffmpeg', ...args]) : spawn('ffmpeg', args);
+        let stopped = false;
+        stoppers.set(job.id, () => { stopped = true; try { p.kill('SIGKILL'); } catch { /* saiu */ } });
+        let err = '';
+        p.stdout.on('data', (d) => {
+          const m = /out_time_(?:us|ms)=(\d+)/.exec(String(d));
+          if (m && info.duration) job.progress = Math.min(99.9, Math.round((Number(m[1]) / 1e6 / info.duration) * 1000) / 10);
+          job.updatedAt = new Date().toISOString();
+        });
+        p.stderr.on('data', (d) => { err = (err + d).slice(-8000); });
+        p.on('error', (e) => reject(e.code === 'ENOENT' ? new Error('ffmpeg não está instalado') : e));
+        p.on('close', (code) => {
+          stoppers.delete(job.id);
+          if (stopped) return reject(new Cancelled());
+          if (code !== 0) return reject(new Error(err.split('\n').filter(Boolean).slice(-3).join(' ') || `ffmpeg terminou com o código ${code}`));
+          resolve();
+        });
+      });
+      const out = await probe(tmp);
+      if (info.duration > 60 && out.duration < info.duration * 0.97) throw new Error(`O resultado ficou com ${fmtDur(out.duration)} em vez de ${fmtDur(info.duration)} — o original foi mantido`);
+      await fsp.rename(tmp, file);
+    } catch (e) {
+      await fsp.unlink(tmp).catch(() => {});
+      throw e;
+    }
+    const lang = LANG_PT[String(chosen.tags?.language || '').toLowerCase()] || chosen.tags?.language || `faixa ${info.audio.indexOf(chosen) + 1}`;
+    update(job, { state: 'done', progress: 100, phase: null, method: `áudio: ${lang} em 1.º${keepOthers ? '' : ' (outras apagadas)'}` });
+  };
+  queue.push({ job, work });
+  pump();
+  return job;
+}
+
+/** 20 s de uma faixa de áudio em MP3 (para ouvir no painel e perceber que língua é) */
+export function audioPreview(file, index, at, res) {
+  const p = spawn('ffmpeg', ['-v', 'error', '-ss', String(Math.max(0, at)), '-i', file, '-t', '20', '-map', `0:${Number(index)}`, '-ac', '2', '-c:a', 'libmp3lame', '-b:a', '128k', '-f', 'mp3', 'pipe:1']);
+  res.set({ 'Content-Type': 'audio/mpeg', 'Cache-Control': 'private, max-age=3600' });
+  p.stdout.pipe(res);
+  p.on('error', () => { if (!res.headersSent) res.status(500).end(); else res.end(); });
+  res.on('close', () => { try { p.kill('SIGKILL'); } catch { /* saiu */ } });
+}

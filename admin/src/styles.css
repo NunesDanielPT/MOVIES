@@ -1188,3 +1188,12 @@ input[type='checkbox'], input[type='radio'] { accent-color: var(--accent); width
 .mesh-disks { margin-bottom: 18px; }
 .mesh-disks-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 4px 0 10px; }
 .mesh-disks-head .err { display: inline-flex; align-items: center; gap: 4px; }
+.audio-tracks { display: grid; gap: 8px; }
+.audio-track { display: flex; align-items: center; gap: 12px; padding: 12px 14px; border: 1px solid var(--border); border-radius: 10px; cursor: pointer; transition: border-color .15s, background .15s; }
+.audio-track:hover { border-color: var(--border-strong, #555); }
+.audio-track.on { border-color: var(--accent, #e50914); background: rgba(229, 9, 20, .06); }
+.audio-track-name { display: flex; align-items: center; gap: 8px; margin-bottom: 2px; }
+.audio-opts { display: grid; gap: 10px; margin-top: 14px; }
+.audio-opts .check { display: flex; align-items: center; gap: 8px; font-size: 14px; }
+.audio-opts select { width: auto; }
+.audio-opts p svg { vertical-align: -2px; }

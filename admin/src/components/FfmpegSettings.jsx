@@ -55,7 +55,8 @@ export default function FfmpegSettings({ s, set, Toggle }) {
         {sel('ffmpeg_crf', 'Qualidade (CRF / CQ)', 'Menor = melhor e maior')}
         {sel('ffmpeg_max_height', 'Resolução máxima', 'Reduz vídeos maiores do que isto')}
         {sel('ffmpeg_tune', 'Afinação (só CPU H.264)', 'Ajusta ao tipo de imagem')}
-        {sel('ffmpeg_audio_lang', 'Faixa de áudio', 'Qual faixa fica no MP4')}
+        {sel('ffmpeg_audio_lang', 'Faixa de áudio preferida', 'Fica em 1.º no MP4 (é a que toca)')}
+        {sel('ffmpeg_audio_tracks', 'Faixas de áudio a guardar', 'Todas = dá para trocar a língua depois (ocupa mais)')}
         {sel('ffmpeg_audio_mode', 'Áudio', 'O browser precisa de AAC')}
         {sel('ffmpeg_audio_bitrate', 'Bitrate do áudio', 'Quando converte para AAC')}
         {sel('ffmpeg_audio_channels', 'Canais de áudio', 'Estéreo é o mais compatível')}

@@ -125,6 +125,8 @@ export function buildArgs({ src, out, info, backend, force = false }) {
   }
   const chans = o.audioChannels === 'original' ? null : Number(o.audioChannels);
   const copyAudio = !force && a && o.audioMode !== 'always' && a.codec_name === 'aac' && (!chans || chans === a.channels);
+  // todas as faixas (Definições → Conversões): a preferida em 1.º, as outras a seguir
+  const extra = o.audioTracks === 'all' && a ? info.audio.filter((x) => x.index !== a.index) : [];
 
   const args = ['-y', '-hide_banner', '-nostats', '-progress', 'pipe:1'];
   if (o.threads) args.push('-threads', String(o.threads));
@@ -133,6 +135,7 @@ export function buildArgs({ src, out, info, backend, force = false }) {
   // +genpts: gera os tempos dos frames que faltam (MKV de HDTV) — sem isto o MP4 pode ficar com a duração errada
   args.push('-fflags', '+genpts', '-i', src, '-map', '0:v:0');
   if (a) args.push('-map', `0:${a.index}`);
+  for (const x of extra) args.push('-map', `0:${x.index}`);
 
   let label;
   if (copyVideo) {
@@ -163,17 +166,19 @@ export function buildArgs({ src, out, info, backend, force = false }) {
     label = `vídeo ${v.codec_name}→${label}${tooTall ? `, até ${o.maxHeight}p` : ''}`;
   }
 
-  if (a) {
-    if (copyAudio) args.push('-c:a', 'copy');
+  [a, ...extra].filter(Boolean).forEach((t, i) => {
+    const copy = !force && o.audioMode !== 'always' && t.codec_name === 'aac' && (!chans || chans === t.channels);
+    if (copy) args.push(`-c:a:${i}`, 'copy');
     else {
-      const ch = chans || a.channels || 2;
+      const ch = chans || t.channels || 2;
       const br = o.audioBitrate && o.audioBitrate !== 'auto' ? o.audioBitrate : ch > 2 ? '384k' : '192k';
-      args.push('-c:a', 'aac', '-b:a', br);
-      if (chans) args.push('-ac', String(chans));
+      args.push(`-c:a:${i}`, 'aac', `-b:a:${i}`, br);
+      if (chans) args.push(`-ac:a:${i}`, String(chans));
     }
-  }
+    args.push(`-disposition:a:${i}`, i === 0 ? 'default' : '0');
+  });
   args.push('-sn', '-max_muxing_queue_size', '4096', '-avoid_negative_ts', 'make_zero', '-movflags', '+faststart', out);
-  return { args, label: `${label}, ${a ? (copyAudio ? 'áudio copiado' : `áudio→aac${chans ? ` ${chans}ch` : ''}`) : 'sem áudio'}`, copyVideo };
+  return { args, label: `${label}, ${a ? (copyAudio ? 'áudio copiado' : `áudio→aac${chans ? ` ${chans}ch` : ''}`) : 'sem áudio'}${extra.length ? ` + ${extra.length} faixa(s) de áudio` : ''}`, copyVideo };
 }
 
 /** descrição das opções (para as listas no painel) */
@@ -188,6 +193,7 @@ export const OPTIONS = {
   ffmpeg_audio_mode: [['auto', 'Copiar quando já é AAC'], ['always', 'Converter sempre para AAC']],
   ffmpeg_audio_bitrate: [['auto', 'Automático (192k estéreo, 384k 5.1)'], ['128k', '128 kbps'], ['160k', '160 kbps'], ['192k', '192 kbps'], ['256k', '256 kbps'], ['320k', '320 kbps'], ['384k', '384 kbps']],
   ffmpeg_audio_channels: [['original', 'Manter'], ['2', 'Estéreo (2.0)'], ['6', '5.1']],
+  ffmpeg_audio_tracks: [['one', 'Só a faixa preferida (poupa espaço)'], ['all', 'Todas (a preferida em 1.º, dá para trocar depois)']],
   ffmpeg_audio_lang: [['first', 'A primeira faixa'], ['por', 'Português'], ['eng', 'Inglês'], ['spa', 'Espanhol'], ['fra', 'Francês'], ['ita', 'Italiano'], ['deu', 'Alemão'], ['jpn', 'Japonês']],
   ffmpeg_threads: [['0', 'Automático'], ['1', '1'], ['2', '2'], ['4', '4'], ['8', '8'], ['16', '16']],
 };
