@@ -16,9 +16,15 @@ import { mediaToken } from '../lib/security.js';
 import { cached, CATALOG_TTL } from '../lib/cache.js';
 import { personalRows, genrePt, genresOf } from '../lib/recs.js';
 import { who } from '../lib/profiles.js';
+import { appsInfo } from '../lib/apps.js';
 
 const r = Router();
 r.use(['/media', '/series', '/home', '/browse', '/search', '/title', '/play'], viewer);
+
+// links das apps Android (sempre a última versão) — menu do site e painel
+r.get('/apps', asyncHandler(async (req, res) => {
+  res.set('Cache-Control', 'public, max-age=600').json({ apps: await appsInfo() });
+}));
 
 const LITE_SQL = `${LITE_FIELDS.join(', ')}, image IS NOT NULL AS has_image, subtitle IS NOT NULL AS has_subtitle`;
 

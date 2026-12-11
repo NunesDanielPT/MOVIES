@@ -680,3 +680,4 @@ main.page, main.home { animation: pageIn .4s ease both; }
 
 .pc-cut { position: absolute; inset: 0 auto 0 0; z-index: 2; background: repeating-linear-gradient(135deg, rgba(0, 0, 0, .55) 0 4px, rgba(255, 255, 255, .12) 4px 8px); }
 .pc-menu.compact { width: 400px; }
+.app-dl { display: grid; line-height: 1.2; } .app-dl small { color: #8c8c8c; font-size: 11px; }

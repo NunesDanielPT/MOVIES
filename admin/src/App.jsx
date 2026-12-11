@@ -177,6 +177,7 @@ function Sidebar({ me, onLogout }) {
           <div className="speed-box-row"><ArrowUp size={13} /><span className="mono">{summary ? formatSpeed(summary.uploadSpeed) : '—'}</span></div>
         </div>
         <a className="side-link" href={SITE_URL} target="_blank" rel="noreferrer"><ExternalLink size={15} />Abrir o site</a>
+        <AppLinks />
         <Versions />
         <div className="me">
           <div className="avatar" style={{ background: me.color }}>{(me.display_name || me.username).slice(0, 1).toUpperCase()}</div>
@@ -202,4 +203,17 @@ function Versions() {
       painel <span className="mono">{web}</span> · API <span className="mono">{apiV}</span>{diff ? ' ⚠️' : ''}
     </div>
   );
+}
+
+/** APKs das apps Android (sempre a última versão publicada) */
+function AppLinks() {
+  const [apps, setApps] = useState([]);
+  useEffect(() => { api('/apps').then((r) => setApps(r.apps || [])).catch(() => {}); }, []);
+  if (!apps.length) return null;
+  return apps.map((a) => (
+    <a key={a.key} className="side-link" href={a.url} title={`Descarregar a app ${a.label}${a.date ? ` (versão de ${new Date(a.date).toLocaleString('pt-PT')})` : ''}`}>
+      <Download size={15} />APK {a.key === 'tv' ? 'Android TV' : 'telemóvel'}
+      {a.date && <span className="side-link-sub">{new Date(a.date).toLocaleDateString('pt-PT', { day: '2-digit', month: '2-digit' })}</span>}
+    </a>
+  ));
 }

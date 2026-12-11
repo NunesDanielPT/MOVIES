@@ -1,15 +1,18 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom';
-import { Search, X, ChevronDown, LogOut, Shield, Inbox, LogIn, UserCog, Activity, Users } from 'lucide-react';
+import { Search, X, ChevronDown, LogOut, Shield, Inbox, LogIn, UserCog, Activity, Users, Smartphone, Tv } from 'lucide-react';
 import { ProfileAvatar } from './Profiles.jsx';
 import AccountModal from './AccountModal.jsx';
 import Avatar from './Avatar.jsx';
 import { useStore } from '../store.jsx';
-import { ADMIN_URL } from '../api.js';
+import { ADMIN_URL, api } from '../api.js';
 
 export default function Navbar() {
   const { site, user, onLogout, profile, profiles, chooseProfile, setManaging } = useStore();
   const others = (profiles?.list || []).filter((p) => p.id !== profile?.id);
+  // links das apps Android (sempre a última versão)
+  const [apps, setApps] = useState([]);
+  useEffect(() => { if (user) api('/apps').then((r) => setApps(r.apps || [])).catch(() => {}); }, [user]);
   const navigate = useNavigate();
   const loc = useLocation();
   const [solid, setSolid] = useState(false);
@@ -88,6 +91,14 @@ export default function Navbar() {
                 <button onClick={() => { setMenu(false); setAccount(true); }}><UserCog size={16} />A minha conta</button>
                 <Link to="/pedidos" onClick={() => setMenu(false)}><Inbox size={16} />Pedir um título</Link>
                 <Link to="/rede" onClick={() => setMenu(false)}><Activity size={16} />Teste de rede</Link>
+                {apps.length > 0 && <div className="profile-menu-sep" />}
+                {apps.map((a) => (
+                  <a key={a.key} href={a.url} onClick={() => setMenu(false)} title={a.date ? `Versão de ${new Date(a.date).toLocaleDateString('pt-PT')}` : 'Última versão'}>
+                    {a.key === 'tv' ? <Tv size={16} /> : <Smartphone size={16} />}
+                    <span className="app-dl">App {a.label}<small>APK{a.date ? ` · ${new Date(a.date).toLocaleDateString('pt-PT')}` : ''}</small></span>
+                  </a>
+                ))}
+                {apps.length > 0 && <div className="profile-menu-sep" />}
                 {user.role === 'admin' && <a href={ADMIN_URL}><Shield size={16} />Administração</a>}
                 <button onClick={onLogout}><LogOut size={16} />Terminar sessão</button>
               </div>
