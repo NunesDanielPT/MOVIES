@@ -1089,6 +1089,7 @@ r.post('/admin/torrents/:hash/import', asyncHandler(async (req, res) => {
   const jobs = [];
   const errors = [];
   const wantConvert = !!b.convert; // switch "pôr na fila de conversão" (desligado por omissão)
+  let hint; // explicação do caminho (calculada uma vez)
   for (const it of items) {
     let mediaReady = null;
     let fileJob = null;
@@ -1099,7 +1100,7 @@ r.post('/admin/torrents/:hash/import', asyncHandler(async (req, res) => {
       if (file.progress < 100) throw new Error('ainda não terminou de descarregar');
       if (type === 'series' && (it.season == null || it.episode == null)) throw new Error('temporada/episódio em falta');
       const src = await locateTorrentFile(t, file);
-      if (!src) throw new Error(`a API não encontra ${path.join(mapTorrentPath(t.path), file.name)} (verifica volumes/TORRENT_PATH_MAP)`);
+      if (!src) throw new Error(`a API não encontra ${path.join(mapTorrentPath(t.path), file.name)} — ${hint ??= await torrentPathHint(t)}`);
 
       // fica com a extensão original (.mkv, .avi…); a conversão para MP4 faz-se depois na Biblioteca
       const ext = String(file.ext || path.extname(file.name) || '.mp4').replace(/^\./, '').toLowerCase() || 'mp4';
@@ -1894,18 +1895,40 @@ async function locateTorrentFile(t, file) {
     base, // torrents de 1 ficheiro: path já é o ficheiro
     path.join(path.dirname(base), file.name),
   ];
+  const parts = String(t.path || '').split(/[\\/]/).filter(Boolean);
+  const folder = parts.at(-1) || '';
   // se o caminho do uTorrent não bater certo, procura dentro da pasta dos torrents configurada
   if (S.torrentDir) {
-    const folder = String(t.path || '').split(/[\\/]/).filter(Boolean).pop() || '';
     candidates.push(path.join(S.torrentDir, folder, file.name), path.join(S.torrentDir, file.name), path.join(S.torrentDir, folder));
   }
-  for (const c of candidates) {
+  // o uTorrent gravou num disco (ex.: /media/nas1/…): procura nos discos da biblioteca — pelo nome do disco
+  // no caminho ("nas1" → disco nas1) e pelo resto do caminho dentro de cada disco
+  for (const [name, root] of Object.entries(S.disks || {})) {
+    const at = parts.indexOf(name);
+    if (at >= 0) candidates.push(path.join(root, ...parts.slice(at + 1), file.name));
+    for (let k = 1; k < Math.min(parts.length, 4); k++) candidates.push(path.join(root, ...parts.slice(k), file.name));
+  }
+  for (const c of [...new Set(candidates)]) {
     try {
       const s = await fsp.stat(c);
       if (s.isFile() && path.basename(c) === path.basename(file.name)) return c;
     } catch { /* próximo */ }
   }
   return null;
+}
+
+/** explica porque é que a API não vê o ficheiro do torrent (para o erro da importação) */
+async function torrentPathHint(t) {
+  const mapped = mapTorrentPath(t.path);
+  const parts = String(mapped || '').split('/').filter(Boolean);
+  // a pasta de topo (ex.: /media/nas1) existe dentro da API?
+  for (let k = Math.min(2, parts.length); k >= 1; k--) {
+    const top = `/${parts.slice(0, k).join('/')}`;
+    if (!(await exists(top))) {
+      return `a pasta ${top} não existe dentro da API: no stack, monta-a também no movies-api (ex.: - ${top}:${top}) ou junta-a como disco, ou define TORRENT_PATH_MAP`;
+    }
+  }
+  return 'a pasta existe na API mas o ficheiro não está lá (o uTorrent e a API veem pastas diferentes?) — verifica os volumes/TORRENT_PATH_MAP';
 }
 
 export default r;
