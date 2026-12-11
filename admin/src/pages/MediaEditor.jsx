@@ -7,7 +7,6 @@ import ImdbPicker from '../components/ImdbPicker.jsx';
 import { ConvertBlock } from '../components/Convert.jsx';
 import SubtitleSync from '../components/SubtitleSync.jsx';
 import MarkersEditor from '../components/MarkersEditor.jsx';
-import AudioTracks from '../components/AudioTracks.jsx';
 
 const fmtClock = (v) => { const t = Math.round(v); const h = Math.floor(t / 3600), mm = Math.floor((t % 3600) / 60), ss = t % 60; return `${h ? `${h}:` : ''}${String(mm).padStart(h ? 2 : 1, '0')}:${String(ss).padStart(2, '0')}`; };
 
@@ -335,11 +334,11 @@ export default function MediaEditor({ id, defaultType = 'movies', onClose, onSav
             {id && m && !R && m.file_exists && (
               <div className="side-block">
                 <div className="section-label">Áudio</div>
-                <p className="small muted">Línguas do ficheiro e qual toca (ex.: inglês em vez de italiano).</p>
+                <p className="small muted">Línguas do ficheiro na timeline: ouvir cada uma, escolher a que toca e apagar as que não queres. Também aparecem em “Sincronizar legenda”.</p>
                 <button className="btn btn-sm btn-ghost" onClick={() => setAudioOpen(true)}><AudioLines size={14} />Faixas de áudio</button>
               </div>
             )}
-            {audioOpen && m && <AudioTracks media={{ ...m, id }} onClose={() => setAudioOpen(false)} />}
+            {audioOpen && m && <SubtitleSync media={{ ...m, id }} source={{ kind: 'none' }} onClose={() => setAudioOpen(false)} />}
             {marking && m && (
               <MarkersEditor media={{ ...m, id }} onClose={() => setMarking(false)} onSaved={() => load()} />
             )}

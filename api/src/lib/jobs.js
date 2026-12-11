@@ -592,7 +592,7 @@ export async function audioTracks(file) {
   };
 }
 
-export function startAudioJob({ file, index, keepOthers = true, label, mediaId = null }) {
+export function startAudioJob({ file, index, keepOthers = true, keep = null, label, mediaId = null }) {
   const job = {
     id: crypto.randomUUID(), kind: 'audio', label, src: file, dest: file, mode: 'audio', state: 'queued', progress: 0, error: null, mediaId,
     method: 'ffmpeg: faixa de áudio', createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(),
@@ -603,7 +603,8 @@ export function startAudioJob({ file, index, keepOthers = true, label, mediaId =
     const chosen = info.audio.find((a) => a.index === Number(index));
     if (!info.video) throw new Error('Sem faixa de vídeo');
     if (!chosen) throw new Error('Essa faixa de áudio já não existe no ficheiro');
-    const others = keepOthers ? info.audio.filter((a) => a.index !== chosen.index) : [];
+    // keep: índices das faixas a manter (além da escolhida); sem keep → todas ou nenhuma (keepOthers)
+    const others = info.audio.filter((a) => a.index !== chosen.index && (keep ? keep.includes(a.index) : keepOthers));
     const size = (await fsp.stat(file)).size;
     const st = await fsp.statfs(path.dirname(file)).catch(() => null);
     if (st && st.bavail * st.bsize < size * 1.05 + 200e6) {
@@ -653,7 +654,8 @@ export function startAudioJob({ file, index, keepOthers = true, label, mediaId =
       throw e;
     }
     const lang = LANG_PT[String(chosen.tags?.language || '').toLowerCase()] || chosen.tags?.language || `faixa ${info.audio.indexOf(chosen) + 1}`;
-    update(job, { state: 'done', progress: 100, phase: null, method: `áudio: ${lang} em 1.º${keepOthers ? '' : ' (outras apagadas)'}` });
+    const gone = info.audio.length - 1 - others.length;
+    update(job, { state: 'done', progress: 100, phase: null, method: `áudio: ${lang} em 1.º${gone ? ` (${gone} faixa(s) apagada(s))` : ''}` });
   };
   queue.push({ job, work });
   pump();
@@ -661,8 +663,8 @@ export function startAudioJob({ file, index, keepOthers = true, label, mediaId =
 }
 
 /** 20 s de uma faixa de áudio em MP3 (para ouvir no painel e perceber que língua é) */
-export function audioPreview(file, index, at, res) {
-  const p = spawn('ffmpeg', ['-v', 'error', '-ss', String(Math.max(0, at)), '-i', file, '-t', '20', '-map', `0:${Number(index)}`, '-ac', '2', '-c:a', 'libmp3lame', '-b:a', '128k', '-f', 'mp3', 'pipe:1']);
+export function audioPreview(file, index, at, res, dur = 20) {
+  const p = spawn('ffmpeg', ['-v', 'error', '-ss', String(Math.max(0, at)), '-i', file, '-t', String(Math.min(3600, Math.max(5, dur))), '-map', `0:${Number(index)}`, '-ac', '2', '-c:a', 'libmp3lame', '-b:a', '128k', '-f', 'mp3', 'pipe:1']);
   res.set({ 'Content-Type': 'audio/mpeg', 'Cache-Control': 'private, max-age=3600' });
   p.stdout.pipe(res);
   p.on('error', () => { if (!res.headersSent) res.status(500).end(); else res.end(); });

@@ -11,15 +11,16 @@ export function waveParams(q) {
     from: Math.max(0, Math.floor(Number(q.from) || 0)),
     dur: Math.min(120, Math.max(5, Math.round(Number(q.dur) || 60))),
     bins: Math.min(2000, Math.max(50, Math.round(Number(q.bins) || 600))),
+    track: q.track !== undefined && q.track !== '' && Number.isInteger(Number(q.track)) ? Number(q.track) : null, // faixa de áudio (índice do stream)
   };
 }
 
-export async function waveform(file, { from, dur, bins }) {
-  const key = `${file}:${from}:${dur}:${bins}`;
+export async function waveform(file, { from, dur, bins, track = null }) {
+  const key = `${file}:${from}:${dur}:${bins}:${track ?? ''}`;
   if (cache.has(key)) return cache.get(key);
   const rate = 4000;
   const pcm = await new Promise((resolve, reject) => {
-    const p = spawn('ffmpeg', ['-v', 'error', '-nostdin', '-ss', String(from), '-t', String(dur), '-i', file, '-vn', '-ac', '1', '-ar', String(rate), '-f', 's16le', 'pipe:1']);
+    const p = spawn('ffmpeg', ['-v', 'error', '-nostdin', '-ss', String(from), '-t', String(dur), '-i', file, ...(track != null ? ['-map', `0:${track}`] : []), '-vn', '-ac', '1', '-ar', String(rate), '-f', 's16le', 'pipe:1']);
     const chunks = [];
     const t = setTimeout(() => p.kill('SIGKILL'), 60000);
     p.stdout.on('data', (d) => chunks.push(d));

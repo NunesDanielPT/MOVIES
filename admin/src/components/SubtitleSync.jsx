@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Play, Pause, RotateCcw, Save, ZoomIn, ZoomOut, SkipBack, SkipForward } from 'lucide-react';
+import { Play, Pause, RotateCcw, Save, ZoomIn, ZoomOut, SkipBack, SkipForward, Headphones, Check, AudioLines } from 'lucide-react';
 import { api, API_BASE, auth, streamUrl, subtitleUrl, API_IS_CROSS_ORIGIN } from '../api.js';
 import { Modal, Spinner, useToast } from './ui.jsx';
 
@@ -53,9 +53,57 @@ export default function SubtitleSync({ media, source, onClose, onSaved }) {
   const [width, setWidth] = useState(800);
   const [saving, setSaving] = useState(false);
   const drag = useRef(null);
+  // faixas de áudio do ficheiro (ex.: ITA + ENG): ouvir cada uma com o vídeo, escolher a principal e o que fica
+  const [tracks, setTracks] = useState(null);
+  const [listen, setListen] = useState(null); // faixa que se ouve agora
+  const [main, setMain] = useState(null);     // faixa que vai ficar em 1.º (a que toca no site/apps)
+  const [keep, setKeep] = useState(() => new Set()); // faixas que ficam no ficheiro
+  const [scope, setScope] = useState('episode');
+  const [applying, setApplying] = useState(false);
+  const aud = useRef();
+  const audStart = useRef(0);
+  const multi = tracks?.length > 1;
+  const firstIdx = tracks?.[0]?.index;
+  const external = multi && listen != null && listen !== firstIdx; // a ouvir uma faixa que não é a 1.ª → áudio à parte
 
+  useEffect(() => {
+    if (media.remote) return;
+    api(`/admin/media/${media.id}/audio`).then((d) => {
+      setTracks(d.tracks);
+      const f = d.tracks[0]?.index ?? null;
+      setListen(f); setMain(f); setKeep(new Set(d.tracks.map((x) => x.index)));
+    }).catch(() => setTracks([]));
+  }, [media.id, media.remote]);
+
+  // a faixa escolhida toca num <audio> ao lado, acertado com o vídeo (o browser só toca a 1.ª faixa do vídeo)
+  const startAud = useCallback(() => {
+    const v = video.current, a = aud.current;
+    if (!v || !a || listen == null) return;
+    const at = Math.max(0, v.currentTime);
+    audStart.current = at;
+    a.src = `${API_BASE}/admin/media/${media.id}/audio/${listen}/preview.mp3?at=${at.toFixed(2)}&dur=1800&t=${encodeURIComponent(auth.token || '')}`;
+    if (!v.paused) a.play().catch(() => {});
+  }, [listen, media.id]);
+  useEffect(() => {
+    const v = video.current, a = aud.current;
+    if (!v || !a) return undefined;
+    v.muted = !!external;
+    if (!external) { a.pause(); a.removeAttribute('src'); return undefined; }
+    const onPlay = () => startAud();
+    const onPause = () => a.pause();
+    const onSeek = () => { if (!v.paused) startAud(); };
+    v.addEventListener('play', onPlay); v.addEventListener('pause', onPause); v.addEventListener('seeked', onSeek);
+    if (!v.paused) startAud();
+    const drift = setInterval(() => {
+      if (!v.paused && a.readyState >= 2 && Math.abs(audStart.current + a.currentTime - v.currentTime) > 0.35) startAud();
+    }, 1000);
+    return () => { clearInterval(drift); v.removeEventListener('play', onPlay); v.removeEventListener('pause', onPause); v.removeEventListener('seeked', onSeek); };
+  }, [external, startAud, cues]);
+
+  const audioOnly = source.kind === 'none'; // aberto em "Faixas de áudio": só a timeline do som
   // carrega a legenda
   useEffect(() => {
+    if (audioOnly) { setCues([]); return; }
     const url = source.kind === 'stored'
       ? subtitleUrl(media.id)
       : `${API_BASE}/media/${media.id}/subtitles/${encodeURIComponent(source.id)}.vtt?t=${encodeURIComponent(auth.token || '')}`;
@@ -84,42 +132,65 @@ export default function SubtitleSync({ media, source, onClose, onSaved }) {
   const view0 = Math.max(0, t - zoom / 2); // início da janela visível
   const pps = width / zoom;                 // píxeis por segundo
 
-  // onda do som dos blocos visíveis
+  // onda do som dos blocos visíveis (por faixa: chave "faixa:início"; "" = a 1.ª faixa)
+  const waveTracks = multi ? tracks.map((x) => x.index) : [''];
   useEffect(() => {
-    if (!dur) return;
+    if (!dur || tracks === null) return;
     const first = Math.floor(view0 / WAVE_WIN) * WAVE_WIN;
-    for (let w = first; w < view0 + zoom && w < dur; w += WAVE_WIN) {
-      if (waves[w] !== undefined) continue;
-      setWaves((x) => ({ ...x, [w]: null }));
-      api(`/admin/media/${media.id}/waveform?from=${w}&dur=${WAVE_WIN}&bins=1200`)
-        .then((r) => setWaves((x) => ({ ...x, [w]: r.peaks })))
-        .catch(() => setWaves((x) => ({ ...x, [w]: [] })));
+    for (const trk of waveTracks) {
+      for (let w = first; w < view0 + zoom && w < dur; w += WAVE_WIN) {
+        const k = `${trk}:${w}`;
+        if (waves[k] !== undefined) continue;
+        setWaves((x) => ({ ...x, [k]: null }));
+        api(`/admin/media/${media.id}/waveform?from=${w}&dur=${WAVE_WIN}&bins=1200${trk !== '' ? `&track=${trk}` : ''}`)
+          .then((r) => setWaves((x) => ({ ...x, [k]: r.peaks })))
+          .catch(() => setWaves((x) => ({ ...x, [k]: [] })));
+      }
     }
     // eslint-disable-next-line
-  }, [Math.floor(view0 / 5), zoom, dur, media.id]);
+  }, [Math.floor(view0 / 5), zoom, dur, media.id, tracks]);
 
-  // desenha a onda
-  const canvas = useRef();
-  useEffect(() => {
-    const c = canvas.current;
+  // desenha uma onda num canvas
+  const draw = (c, trk, h, color) => {
     if (!c) return;
     const dpr = window.devicePixelRatio || 1;
-    const h = 70;
     c.width = Math.round(width * dpr); c.height = h * dpr;
     const g = c.getContext('2d');
     g.scale(dpr, dpr);
     g.clearRect(0, 0, width, h);
-    g.fillStyle = 'rgba(96, 165, 250, 0.55)';
+    g.fillStyle = color;
     for (let x = 0; x < width; x += 2) {
       const sec = view0 + x / pps;
       const w = Math.floor(sec / WAVE_WIN) * WAVE_WIN;
-      const pk = waves[w];
+      const pk = waves[`${trk}:${w}`];
       if (!pk || !pk.length) continue;
       const v = pk[Math.min(pk.length - 1, Math.floor(((sec - w) / WAVE_WIN) * pk.length))] || 0;
       const bh = Math.max(1, v * (h - 6));
       g.fillRect(x, (h - bh) / 2, 1.5, bh);
     }
-  }, [waves, view0, pps, width]);
+  };
+  const canvas = useRef();
+  const trackCanvas = useRef({});
+  useEffect(() => {
+    // na faixa das legendas mostra a onda da faixa que se está a ouvir
+    draw(canvas.current, multi ? listen : '', 70, 'rgba(96, 165, 250, 0.55)');
+    if (multi) for (const x of tracks) draw(trackCanvas.current[x.index], x.index, 44, x.index === listen ? 'rgba(52, 211, 153, 0.75)' : keep.has(x.index) ? 'rgba(148, 163, 184, 0.55)' : 'rgba(239, 68, 68, 0.35)');
+    // eslint-disable-next-line
+  }, [waves, view0, pps, width, listen, keep, tracks]);
+
+  const trackName = (x) => x.languageName || (x.language && x.language !== 'und' ? x.language : `Faixa ${x.n}`);
+  const chosenMain = tracks?.find((x) => x.index === main);
+  const drops = multi ? tracks.filter((x) => x.index !== main && !keep.has(x.index)) : [];
+  const audioChanged = multi && (main !== firstIdx || drops.length > 0);
+  async function applyAudio() {
+    if (!audioChanged) return;
+    setApplying(true);
+    try {
+      const r = await api(`/admin/media/${media.id}/audio`, { method: 'POST', body: { index: main, keep: [...keep].filter((i) => i !== main), scope } });
+      toast(`Áudio: ${trackName(chosenMain)} em 1.º${drops.length ? `, ${drops.map(trackName).join(', ')} apagado(s)` : ''} — ${r.queued} ficheiro(s) na fila (Tarefas)`);
+      if (r.skipped?.length) toast(r.skipped.slice(0, 5).join(' · '), 'info');
+    } catch (e) { toast(e.message, 'error'); } finally { setApplying(false); }
+  }
 
   const seek = (sec) => { if (video.current) video.current.currentTime = Math.max(0, Math.min(dur || sec, sec)); };
   const toggle = () => { const v = video.current; if (!v) return; if (v.paused) v.play().catch(() => {}); else v.pause(); };
@@ -190,8 +261,8 @@ export default function SubtitleSync({ media, source, onClose, onSaved }) {
   }
 
   return (
-    <Modal open size="lg" onClose={onClose} title={`Sincronizar legenda — ${media.name}${media.season != null ? ` T${media.season}E${media.episode}` : ''}`}
-      subtitle={source.kind === 'stored' ? 'Legenda da biblioteca · arrasta os blocos na timeline até baterem com a fala' : `OpenSubtitles: ${source.label} · ajusta e guarda na biblioteca`}>
+    <Modal open size="lg" onClose={onClose} title={`${audioOnly ? 'Faixas de áudio' : 'Sincronizar legenda'} — ${media.name}${media.season != null ? ` T${media.season}E${media.episode}` : ''}`}
+      subtitle={audioOnly ? 'Ouve cada língua com o vídeo, escolhe a principal (a que toca no site e nas apps) e as que ficam no ficheiro' : source.kind === 'stored' ? 'Legenda da biblioteca · arrasta os blocos na timeline até baterem com a fala' : `OpenSubtitles: ${source.label} · ajusta e guarda na biblioteca`}>
       {err ? <div className="alert alert-error">{err}</div> : !cues ? <div className="loading-block"><Spinner size={22} /></div> : (
         <div className="subsync">
           <div className="subsync-video">
@@ -214,8 +285,8 @@ export default function SubtitleSync({ media, source, onClose, onSaved }) {
             <button className="btn btn-sm btn-ghost" onClick={() => seek(t + 5)} title="+5 s"><SkipForward size={14} /></button>
             <span className="mono small">{clock(t)} / {clock(dur)}</span>
             <span className="grow" />
-            <button className="btn btn-sm btn-ghost" onClick={() => prevCue && seek(prevCue.s + offset - 0.3)} disabled={!prevCue}>‹ frase anterior</button>
-            <button className="btn btn-sm btn-ghost" onClick={() => nextCue && seek(nextCue.s + offset - 0.3)} disabled={!nextCue}>próxima frase ›</button>
+            {!audioOnly && <button className="btn btn-sm btn-ghost" onClick={() => prevCue && seek(prevCue.s + offset - 0.3)} disabled={!prevCue}>‹ frase anterior</button>}
+            {!audioOnly && <button className="btn btn-sm btn-ghost" onClick={() => nextCue && seek(nextCue.s + offset - 0.3)} disabled={!nextCue}>próxima frase ›</button>}
             <button className="btn btn-sm btn-ghost" onClick={() => setZoom(ZOOMS[Math.max(0, ZOOMS.indexOf(zoom) - 1)])} disabled={zoom === ZOOMS[0]} title="Aproximar"><ZoomIn size={14} /></button>
             <button className="btn btn-sm btn-ghost" onClick={() => setZoom(ZOOMS[Math.min(ZOOMS.length - 1, ZOOMS.indexOf(zoom) + 1)])} disabled={zoom === ZOOMS[ZOOMS.length - 1]} title="Afastar"><ZoomOut size={14} /></button>
           </div>
@@ -236,14 +307,65 @@ export default function SubtitleSync({ media, source, onClose, onSaved }) {
               ))}
               <div className="subsync-playhead" style={{ left: (t - view0) * pps }} />
             </div>
+            {multi && tracks.map((x) => (
+              <div key={x.index} className={`ss-track ${listen === x.index ? 'listening' : ''} ${!keep.has(x.index) && x.index !== main ? 'dropped' : ''}`}>
+                <div className="ss-track-head">
+                  <button className={`btn btn-sm ${listen === x.index ? 'btn-primary' : 'btn-ghost'}`} onClick={() => setListen(x.index)} title="Ouvir esta faixa com o vídeo">
+                    <Headphones size={13} />{listen === x.index ? 'A ouvir' : 'Ouvir'}
+                  </button>
+                  <b>{trackName(x)}</b>
+                  <span className="small muted mono">{[x.codec?.toUpperCase(), x.channels === 6 ? '5.1' : x.channels === 8 ? '7.1' : x.channels === 2 ? 'estéreo' : x.channels === 1 ? 'mono' : null, x.title].filter(Boolean).join(' · ')}</span>
+                  {x.index === firstIdx && <span className="tag">toca agora</span>}
+                  <span className="grow" />
+                  <label className="ss-opt" title="Fica em 1.º: é a que toca no site e nas apps">
+                    <input type="radio" name="ss-main" checked={main === x.index} onChange={() => { setMain(x.index); setKeep((k) => new Set([...k, x.index])); }} />principal
+                  </label>
+                  <label className="ss-opt" title="Desmarca para apagar esta faixa do ficheiro">
+                    <input type="checkbox" checked={keep.has(x.index) || main === x.index} disabled={main === x.index} onChange={(e) => setKeep((k) => { const n = new Set(k); if (e.target.checked) n.add(x.index); else n.delete(x.index); return n; })} />manter
+                  </label>
+                </div>
+                <div className="ss-track-lane" onPointerDown={onScrub}>
+                  <canvas ref={(el) => { trackCanvas.current[x.index] = el; }} style={{ width: '100%', height: 44 }} />
+                  <div className="subsync-playhead" style={{ left: (t - view0) * pps }} />
+                  {!keep.has(x.index) && x.index !== main && <span className="ss-drop-label">vai ser apagada</span>}
+                </div>
+              </div>
+            ))}
           </div>
-          <p className="small muted">
+          <audio ref={aud} hidden preload="auto" />
+          {multi && (
+            <div className="ss-audio-actions">
+              <AudioLines size={15} />
+              <span className="small">
+                {audioChanged
+                  ? <><b>{trackName(chosenMain)}</b> fica a tocar{drops.length ? <> · apagar: <b className="err">{drops.map(trackName).join(', ')}</b></> : ''}</>
+                  : <span className="muted">Escolhe a faixa <b>principal</b> e desmarca <b>manter</b> nas que queres apagar.</span>}
+              </span>
+              <span className="grow" />
+              {media.type === 'series' && (
+                <select className="input input-sm" value={scope} onChange={(e) => setScope(e.target.value)} title="Nos outros episódios procura as mesmas línguas">
+                  <option value="episode">Este episódio</option>
+                  <option value="season">Temporada {media.season}</option>
+                  <option value="series">Série toda</option>
+                </select>
+              )}
+              <button className="btn btn-sm btn-primary" onClick={applyAudio} disabled={!audioChanged || applying}>
+                {applying ? <Spinner size={13} /> : <Check size={14} />}Aplicar áudio
+              </button>
+            </div>
+          )}
+          {audioOnly && tracks && tracks.length <= 1 && (
+            <div className="alert alert-warn small">
+              Este ficheiro só tem {tracks.length ? 'uma faixa' : 'nenhuma faixa'} de áudio. Se o original tinha mais (ex.: “ENG.ITA” no nome), a conversão para MP4 ficou só com uma — volta a descarregar e, antes, em <b>Definições → Conversões</b> escolhe “Faixas de áudio a guardar: Todas” ou a língua preferida.
+            </div>
+          )}
+          {!audioOnly && <p className="small muted">
             <b>Como acertar:</b> encontra uma fala (vê a onda do som a azul), e <b>arrasta os blocos das legendas</b> até começarem onde a fala começa.
             Também podes usar os botões abaixo ou as teclas <b>G</b> (mais cedo) e <b>H</b> (mais tarde); <b>espaço</b> põe a tocar ou em pausa.
             Clicar na régua ou na onda salta para esse ponto.
-          </p>
+          </p>}
 
-          <div className="subsync-offset">
+          {!audioOnly && <div className="subsync-offset">
             <span className="small muted">Desvio</span>
             <button className="btn btn-sm btn-ghost" onClick={() => nudge(-1)}>−1 s</button>
             <button className="btn btn-sm btn-ghost" onClick={() => nudge(-0.1)}>−0,1</button>
@@ -256,7 +378,7 @@ export default function SubtitleSync({ media, source, onClose, onSaved }) {
             <button className="btn btn-primary" onClick={save} disabled={saving || (source.kind === 'stored' && !offset)}>
               {saving ? <Spinner size={14} /> : <Save size={15} />}{source.kind === 'stored' ? 'Guardar para todos' : 'Guardar na biblioteca'}
             </button>
-          </div>
+          </div>}
         </div>
       )}
     </Modal>

@@ -692,7 +692,7 @@ r.get('/admin/media/:id/audio', asyncHandler(async (req, res) => {
 
 r.get('/admin/media/:id/audio/:index/preview.mp3', asyncHandler(async (req, res) => {
   const { file } = await mediaFile(req.params.id);
-  audioPreview(file, Number(req.params.index), Number(req.query.at) || 0, res);
+  audioPreview(file, Number(req.params.index), Number(req.query.at) || 0, res, Number(req.query.dur) || 20);
 }));
 
 // { index, keepOthers, scope: episode|season|series } — na temporada/série procura a mesma língua em cada episódio
@@ -700,14 +700,19 @@ r.post('/admin/media/:id/audio', asyncHandler(async (req, res) => {
   const { m, file } = await mediaFile(req.params.id);
   const index = Number(req.body?.index);
   const keepOthers = req.body?.keepOthers !== false;
+  // keep: faixas a manter (índices deste ficheiro); nos outros episódios usa as mesmas línguas
+  const keepIdx = Array.isArray(req.body?.keep) ? req.body.keep.map(Number) : null;
   const scope = m.type === 'series' && ['season', 'series'].includes(req.body?.scope) ? req.body.scope : 'episode';
   const base = await audioTracks(file);
   const chosen = base.tracks.find((t) => t.index === index);
   if (!chosen) throw new HttpError(400, 'Essa faixa não existe');
   const lang = (chosen.language || '').toLowerCase();
+  const keepLangs = keepIdx ? base.tracks.filter((t) => keepIdx.includes(t.index)).map((t) => (t.language || '').toLowerCase()) : null;
+  const keepFor = (tracks, hitIdx) => (keepIdx ? tracks.filter((x) => x.index !== hitIdx && (keepLangs.includes((x.language || '').toLowerCase()) && x.language && x.language !== 'und')).map((x) => x.index) : null);
+  const willDrop = (tracks, hitIdx) => (keepIdx ? tracks.length - 1 - keepFor(tracks, hitIdx).length : keepOthers ? 0 : tracks.length - 1);
   const label = (x) => (x.type === 'series' ? `${x.name} T${x.season}:E${x.episode}` : x.name);
 
-  let targets = [{ m, file, index }];
+  let targets = [{ m, file, index, keep: keepIdx ? keepIdx.filter((i) => i !== index) : null }];
   const skipped = [];
   if (scope !== 'episode') {
     const key = m.imdbid ? ['imdbid = ?', m.imdbid] : ['name = ?', m.name];
@@ -721,16 +726,16 @@ r.post('/admin/media/:id/audio', asyncHandler(async (req, res) => {
         // mesma língua; sem língua marcada → a mesma posição
         const hit = (lang && lang !== 'und' ? t.tracks.find((x) => (x.language || '').toLowerCase() === lang) : null) || (!lang || lang === 'und' ? t.tracks[chosen.n - 1] : null);
         if (!hit) skipped.push(`${label(e)}: sem ${chosen.languageName || lang}`);
-        else if (hit.n === 1 && (keepOthers || t.tracks.length === 1)) skipped.push(`${label(e)}: já está`);
-        else targets.push({ m: e, file: f, index: hit.index });
+        else if (hit.n === 1 && !willDrop(t.tracks, hit.index)) skipped.push(`${label(e)}: já está`);
+        else targets.push({ m: e, file: f, index: hit.index, keep: e.id === m.id && keepIdx ? keepIdx.filter((i) => i !== hit.index) : keepFor(t.tracks, hit.index) });
       } catch { skipped.push(`${label(e)}: ficheiro em falta`); }
     }
-  } else if (chosen.n === 1 && (keepOthers || base.tracks.length === 1)) {
-    throw new HttpError(400, 'Essa já é a faixa que toca');
+  } else if (chosen.n === 1 && !willDrop(base.tracks, index)) {
+    throw new HttpError(400, 'Não há nada para mudar: essa já é a faixa que toca e nenhuma é apagada');
   }
   for (const t of targets) {
     if (activeJobFor(t.m.id)) { skipped.push(`${label(t.m)}: já tem uma tarefa a correr`); continue; }
-    startAudioJob({ file: t.file, index: t.index, keepOthers, label: `Áudio: ${label(t.m)}`, mediaId: t.m.id });
+    startAudioJob({ file: t.file, index: t.index, keepOthers, keep: t.keep, label: `Áudio: ${label(t.m)}`, mediaId: t.m.id });
   }
   const queued = targets.length - skipped.filter((x) => x.endsWith('tarefa a correr')).length;
   res.locals.audit = { entityId: m.id, entityName: m.name, summary: `Áudio ${chosen.languageName || lang || `faixa ${chosen.n}`} em 1.º (${queued} ficheiro(s)${keepOthers ? '' : ', outras apagadas'})` };

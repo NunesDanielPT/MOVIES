@@ -1197,3 +1197,12 @@ input[type='checkbox'], input[type='radio'] { accent-color: var(--accent); width
 .audio-opts .check { display: flex; align-items: center; gap: 8px; font-size: 14px; }
 .audio-opts select { width: auto; }
 .audio-opts p svg { vertical-align: -2px; }
+.ss-track { margin-top: 8px; }
+.ss-track-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 4px; }
+.ss-track-lane { position: relative; height: 44px; border-radius: 8px; background: var(--bg-2, #0f1115); border: 1px solid var(--border); overflow: hidden; cursor: pointer; }
+.ss-track.listening .ss-track-lane { border-color: rgba(52, 211, 153, .6); }
+.ss-track.dropped .ss-track-lane { background: repeating-linear-gradient(135deg, rgba(239, 68, 68, .08) 0 8px, transparent 8px 16px); }
+.ss-drop-label { position: absolute; right: 8px; top: 50%; transform: translateY(-50%); font-size: 12px; color: #f87171; font-weight: 600; }
+.ss-opt { display: inline-flex; align-items: center; gap: 5px; font-size: 13px; cursor: pointer; }
+.ss-audio-actions { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin: 10px 0 4px; padding: 10px 12px; border-radius: 10px; border: 1px solid var(--border); }
+.ss-audio-actions select { width: auto; }
