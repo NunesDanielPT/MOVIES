@@ -16,7 +16,7 @@ import { testTmdb } from '../lib/tmdb.js';
 import { searchTitles, getTitle, imdbSuggest, imdbTrending } from '../lib/imdb.js';
 import { ytsSearch, torznabSearch, torrentsForTitle, mapLimit, ytsConfigured, torznabConfigured, torznabKey, jackettAutoKey } from '../lib/providers.js';
 import { diskReport, listMounts, torrentDirReport } from '../lib/disks.js';
-import { searchSubtitles, fetchSubtitle, bestSubtitle } from '../lib/opensubs.js';
+import { searchSubtitles, fetchSubtitle, bestSubtitle, bestSubtitleFor, langName, releaseTokens } from '../lib/opensubs.js';
 import { detectHardware, pickBackend, OPTIONS as FFMPEG_OPTIONS } from '../lib/ffmpeg.js';
 import { titleDetails } from '../lib/imdbDetails.js';
 import { listTokens, createToken, updateToken, deleteToken, listPeers, addPeer, updatePeer, deletePeer, checkPeer, testPeer, refreshPeerCatalog, meshOverview, makeInvite, parseInvite, localInfo, networkLibrary, networkAvailability, isRemoteId, peerEdit, toRemoteId, peersDisks } from '../lib/mesh.js';
@@ -29,7 +29,7 @@ import axios from 'axios';
 import { sizesFor, fileSize, forgetSize } from '../lib/sizes.js';
 import { waveform, waveParams } from '../lib/waveform.js';
 import { saveMarkers, saveStart } from '../lib/markers.js';
-import { listJobs, startFileJob, startConvertJob, probe, cancelJob, activeJobFor, startSubtitleJob, pump as pumpConvert, pumpFiles, audioTracks, startAudioJob, audioPreview } from '../lib/jobs.js';
+import { listJobs, startFileJob, startConvertJob, probe, cancelJob, activeJobFor, startSubtitleJob, pump as pumpConvert, pumpFiles, audioTracks, startAudioJob, audioPreview, startSubsTask } from '../lib/jobs.js';
 import { analyzeMedia, resetCompat, compatSummary, rescanAll, isFixable } from '../lib/compat.js';
 import { createUpload, writeChunk, finishUpload, cancelUpload, getUpload, CHUNK as UPLOAD_CHUNK } from '../lib/uploads.js';
 import express from 'express';
@@ -639,6 +639,53 @@ r.post('/admin/media/:id/opensubtitles/:subId', asyncHandler(async (req, res) =>
 }));
 
 // procura legendas automaticamente para todos os títulos sem legenda (com IMDb)
+const releaseTokensEq = (a, b) => {
+  const x = releaseTokens(a), y = releaseTokens(b);
+  let n = 0; for (const w of x) if (y.has(w)) n++;
+  return n >= Math.max(2, Math.min(x.size, y.size) * 0.6);
+};
+
+// legendas online para os episódios de uma série (temporada ou toda): { lang, season?, overwrite }
+// corre em segundo plano (Tarefas) e tenta o mesmo release em todos os episódios (tempos iguais)
+r.post('/admin/series/:key/subtitles', asyncHandler(async (req, res) => {
+  const s = await getSeries(req.params.key);
+  if (!s) throw new HttpError(404, 'Série não encontrada');
+  const lang = /^[a-z]{3}$/.test(String(req.body?.lang || '')) ? req.body.lang : S.subtitleLanguages[0] || 'por';
+  const season = req.body?.season != null && req.body.season !== '' ? Number(req.body.season) : null;
+  const overwrite = !!req.body?.overwrite;
+  const eps = s.seasons.filter((x) => season == null || Number(x.season) === season).flatMap((x) => x.episodes)
+    .filter((e) => overwrite || !e.has_subtitle);
+  if (!eps.length) throw new HttpError(400, overwrite ? 'Não há episódios' : 'Todos os episódios já têm legenda');
+  const imdbid = eps.find((e) => e.imdbid)?.imdbid || s.imdbid;
+  if (!imdbid) throw new HttpError(400, 'A série não tem IMDb ID (preciso dele para procurar legendas)');
+  const name = langName(lang);
+  const label = `Legendas (${name}): ${s.name}${season != null ? ` T${season}` : ''} — ${eps.length} episódio(s)`;
+  startSubsTask({
+    label,
+    run: async ({ progress, stopped, done }) => {
+      let like = req.body?.like || null; // release de referência (o 1.º que se encontrar)
+      let added = 0, same = 0;
+      const missing = [];
+      for (let i = 0; i < eps.length && !stopped(); i++) {
+        const e = eps[i];
+        progress((i / eps.length) * 100, `T${e.season}:E${e.episode}`);
+        try {
+          const best = await bestSubtitleFor({ imdbid, season: e.season, episode: e.episode, lang, like });
+          if (!best) { missing.push(`T${e.season}E${e.episode}`); continue; }
+          await updateMedia(e.id, { subtitle: best.dataUri });
+          if (like && releaseTokensEq(like, best.item.release || best.item.name)) same++;
+          like ||= best.item.release || best.item.name;
+          added++;
+        } catch { missing.push(`T${e.season}E${e.episode}`); }
+        await new Promise((r) => setTimeout(r, 400)); // sem martelar o OpenSubtitles
+      }
+      done(`${added} legenda(s) em ${name}${like ? ` · release ${String(like).slice(0, 60)} (${same + (added ? 1 : 0)}/${added} iguais)` : ''}${missing.length ? ` · sem legenda: ${missing.slice(0, 8).join(', ')}${missing.length > 8 ? '…' : ''}` : ''}`);
+    },
+  });
+  res.locals.audit = { entityId: req.params.key, entityName: s.name, summary: `Legendas ${name} automáticas (${eps.length} episódio(s)${season != null ? `, T${season}` : ''})` };
+  res.status(202).json({ queued: eps.length, lang, language: name });
+}));
+
 r.post('/admin/subtitles/auto', asyncHandler(async (req, res) => {
   const [rows] = await pool.query('SELECT id, imdbid, type, season, episode FROM media WHERE subtitle IS NULL AND imdbid IS NOT NULL LIMIT 200');
   let done = 0;

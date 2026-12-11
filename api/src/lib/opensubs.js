@@ -49,8 +49,8 @@ function buildUrl({ imdbid, season, episode, lang }) {
 }
 
 /** pesquisa legendas; devolve lista ordenada (línguas preferidas primeiro, depois mais descarregadas) */
-export async function searchSubtitles({ imdbid, season, episode }) {
-  const url = buildUrl({ imdbid, season, episode });
+export async function searchSubtitles({ imdbid, season, episode, lang = null }) {
+  const url = buildUrl({ imdbid, season, episode, lang });
   const hit = cache.get(url);
   if (hit && Date.now() - hit.at < CACHE_MS) return hit.items;
 
@@ -69,7 +69,7 @@ export async function searchSubtitles({ imdbid, season, episode }) {
   const rank = (l) => { const i = prefs.indexOf(l); return i < 0 ? 999 : i; };
   const items = data
     .filter((x) => x.SubDownloadLink || x.ZipDownloadLink)
-    .filter((x) => !prefs.length || S.subtitleAllLanguages || prefs.includes(x.SubLanguageID))
+    .filter((x) => lang ? x.SubLanguageID === lang : (!prefs.length || S.subtitleAllLanguages || prefs.includes(x.SubLanguageID)))
     .map((x) => ({
       id: String(x.IDSubtitleFile || x.IDSubtitle),
       lang: x.SubLanguageID,
@@ -127,5 +127,30 @@ export async function bestSubtitle({ imdbid, season, episode }) {
   const list = await searchSubtitles({ imdbid, season, episode });
   const pick = list.find((x) => !x.hearingImpaired) || list[0];
   if (!pick) return null;
+  return { item: pick, ...(await fetchSubtitle(pick)) };
+}
+
+/** palavras de um nome de release (para preferir legendas do mesmo release em todos os episódios) */
+const SKIP = new Set(['s01', 'e01', 'the', 'and', 'of', 'a', 'srt', 'pt', 'por', 'eng']);
+export function releaseTokens(name) {
+  return new Set(String(name || '').toLowerCase().replace(/\.(srt|sub|ass|vtt)$/, '').split(/[^a-z0-9]+/)
+    .filter((w) => w.length > 1 && !/^s\d+e\d+$|^s\d+$|^e\d+$|^\d{3,4}$/.test(w) && !SKIP.has(w)));
+}
+
+/**
+ * A melhor legenda numa língua: sem "para surdos" primeiro, depois a mais parecida com o release de
+ * referência (o mesmo release = tempos iguais nos episódios), depois as mais descarregadas.
+ */
+export async function bestSubtitleFor({ imdbid, season, episode, lang, like }) {
+  const list = (await searchSubtitles({ imdbid, season, episode, lang })).filter((x) => !lang || x.lang === lang);
+  if (!list.length) return null;
+  const ref = like ? releaseTokens(like) : null;
+  const score = (x) => {
+    let n = 0;
+    if (ref?.size) { const t = releaseTokens(x.release || x.name); for (const w of t) if (ref.has(w)) n += 3; }
+    if (!x.hearingImpaired) n += 2;
+    return n + Math.log10(1 + x.downloads) / 3;
+  };
+  const pick = list.slice().sort((a, b) => score(b) - score(a))[0];
   return { item: pick, ...(await fetchSubtitle(pick)) };
 }

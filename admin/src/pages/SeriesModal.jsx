@@ -213,6 +213,7 @@ export default function SeriesModal({ name, onClose, onChanged }) {
                 </div>
               </div>
             )}
+            {!R && <AutoSubs s={s} season={season} onStarted={() => setTimeout(load, 15000)} />}
             {!R && seasonMp4.length > 1 && (
               <div className="reconvert reconvert-season">
                 <button className="btn btn-sm btn-ghost" onClick={() => convert(seasonMp4, true)} title="Volta a codificar com as definições atuais do ffmpeg"><RefreshCw size={14} />Reconverter temporada {season} ({seasonMp4.length})</button>
@@ -287,5 +288,64 @@ export default function SeriesModal({ name, onClose, onChanged }) {
       )}
       <DeleteModal open={deleting} title="Apagar série" name={`${name} (todos os episódios)`} onClose={() => setDeleting(false)} onConfirm={removeSeries} />
     </Modal>
+  );
+}
+
+const SUB_LANGS = [['por', 'Português'], ['pob', 'Português (BR)'], ['eng', 'Inglês'], ['spa', 'Espanhol'], ['fre', 'Francês'], ['ita', 'Italiano'], ['ger', 'Alemão']];
+
+/** legendas online para os episódios sem legenda (temporada ou série), com o mesmo release em todos */
+function AutoSubs({ s, season, onStarted }) {
+  const toast = useToast();
+  const [open, setOpen] = useState(false);
+  const [lang, setLang] = useState(() => localStorage.getItem('admin.autoSubsLang') || 'por');
+  const [scope, setScope] = useState('season');
+  const [overwrite, setOverwrite] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const eps = s.seasons.filter((x) => scope === 'series' || x.season === season).flatMap((x) => x.episodes);
+  const without = eps.filter((e) => !e.has_subtitle).length;
+  const n = overwrite ? eps.length : without;
+  const totalWithout = s.seasons.flatMap((x) => x.episodes).filter((e) => !e.has_subtitle).length;
+
+  async function go() {
+    setBusy(true);
+    try {
+      localStorage.setItem('admin.autoSubsLang', lang);
+      const r = await api(`/admin/series/${encodeURIComponent(s.imdbid || s.name)}/subtitles`, {
+        method: 'POST', body: { lang, season: scope === 'season' ? season : null, overwrite },
+      });
+      toast(`A procurar legendas em ${r.language} para ${r.queued} episódio(s) — vê o progresso em Tarefas`);
+      setOpen(false);
+      onStarted?.();
+    } catch (e) { toast(e.message, 'error'); } finally { setBusy(false); }
+  }
+
+  if (!open) {
+    return (
+      <div className="reconvert reconvert-season">
+        <button className="btn btn-sm btn-ghost" onClick={() => setOpen(true)} title="Procura no OpenSubtitles a legenda de cada episódio, na língua que escolheres">
+          <Captions size={14} />Legendas automáticas{totalWithout ? ` (${totalWithout} sem legenda)` : ''}
+        </button>
+      </div>
+    );
+  }
+  return (
+    <div className="convert-block autosubs">
+      <div className="autosubs-row">
+        <Captions size={15} />
+        <b className="small">Legendas automáticas</b>
+        <select className="input input-sm" value={lang} onChange={(e) => setLang(e.target.value)}>
+          {SUB_LANGS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+        </select>
+        <select className="input input-sm" value={scope} onChange={(e) => setScope(e.target.value)}>
+          <option value="season">Temporada {season}</option>
+          <option value="series">Série toda</option>
+        </select>
+        <label className="small autosubs-check"><input type="checkbox" checked={overwrite} onChange={(e) => setOverwrite(e.target.checked)} />substituir as que já têm</label>
+        <span className="grow" />
+        <button className="btn btn-sm btn-ghost" onClick={() => setOpen(false)}>Cancelar</button>
+        <button className="btn btn-sm btn-primary" onClick={go} disabled={busy || !n}>{busy ? <Spinner size={13} /> : <Wand2 size={14} />}Procurar ({n})</button>
+      </div>
+      <p className="small muted">Usa a legenda mais descarregada de cada episódio e tenta que sejam todas do <b>mesmo release</b> (ex.: WEB-DL do mesmo grupo), para os tempos baterem certo. Depois de acertares um episódio em “Sincronizar legenda”, os outros costumam estar iguais.</p>
+    </div>
   );
 }

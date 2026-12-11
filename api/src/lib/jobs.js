@@ -332,6 +332,30 @@ export function startSubtitleJob({ src, label, forMedia = null, onVtt }) {
   return job;
 }
 
+/** tarefa de legendas genérica (ex.: legendas online para uma temporada) — corre na fila das legendas */
+export function startSubsTask({ label, run }) {
+  const job = {
+    id: crypto.randomUUID(), kind: 'subs', label, mode: 'subs', state: 'queued', progress: 0, error: null,
+    createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(),
+  };
+  jobs.set(job.id, job);
+  subQueue.push({
+    job,
+    work: async () => {
+      let stop = false;
+      stoppers.set(job.id, () => { stop = true; });
+      await run({
+        progress: (p, phase) => update(job, { progress: Math.round(p * 10) / 10, phase: phase || null }),
+        stopped: () => stop,
+        done: (method) => update(job, { method }),
+      });
+      if (stop) { const e = new Error('Cancelada'); e.cancelled = true; throw e; }
+    },
+  });
+  pumpSubs();
+  return job;
+}
+
 /* ---- fila: as conversões correm N de cada vez (Definições → Conversões; por omissão 1) ---- */
 const queue = []; // { job, work }
 let running = 0;
