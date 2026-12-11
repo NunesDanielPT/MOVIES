@@ -385,9 +385,15 @@ function TorrentRow({ t, selected, onSelect, expanded, onExpand, busy, onAct, on
       <td className="w-actions">
         <div className="row-actions">
           {t.state === 'error' ? (
-            <button className="btn btn-sm btn-warn" disabled={!!busy} onClick={() => onAct(t.hash, 'resume', 'A retomar…')} title="Parar → verificar → iniciar">
-              {busy ? <Spinner size={14} /> : <Zap size={14} />} Retomar
-            </button>
+            /can.?t open \.?torrent|torrent file|no such file/i.test(t.status || '') ? (
+              <button className="btn btn-sm btn-warn" disabled={!!busy} onClick={() => onAct(t.hash, 'readd', 'A voltar a pôr no uTorrent e a verificar os ficheiros…')} title="O uTorrent perdeu o .torrent: volta a pô-lo na mesma pasta e verifica o que já está descarregado (não descarrega outra vez)">
+                {busy ? <Spinner size={14} /> : <Zap size={14} />} Recuperar
+              </button>
+            ) : (
+              <button className="btn btn-sm btn-warn" disabled={!!busy} onClick={() => onAct(t.hash, 'resume', 'A retomar…')} title="Parar → verificar → iniciar">
+                {busy ? <Spinner size={14} /> : <Zap size={14} />} Retomar
+              </button>
+            )
           ) : running ? (
             <button className="icon-btn" disabled={!!busy} onClick={() => onAct(t.hash, 'pause')} title="Pausar">{busy ? <Spinner size={15} /> : <Pause size={16} />}</button>
           ) : (

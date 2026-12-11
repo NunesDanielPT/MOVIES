@@ -284,6 +284,46 @@ export class uTorrent {
   forceStart(hash) { return this.request({ action: 'forcestart', hash }); }
   recheck(hash) { return this.request({ action: 'recheck', hash }); }
 
+  /**
+   * O uTorrent perdeu o .torrent ("Can't open .torrent file"): tira-o da lista (sem apagar os ficheiros)
+   * e volta a pô-lo na MESMA pasta, a partir do magnet/.torrent guardado (ou de um magnet com o hash e os
+   * trackers). Depois verifica o que já está no disco e continua — não descarrega de novo o que já tem.
+   * source: { kind: 'magnet'|'file', data } ou null
+   */
+  async readd(hash, source = null) {
+    hash = String(hash).toUpperCase();
+    const t = (await this.getTorrents()).find((x) => String(x.hash).toUpperCase() === hash);
+    if (!t) throw new UTorrentError('Torrent não encontrado no uTorrent', 404);
+    let trackers = [];
+    try { trackers = String((await this.getProperties(hash))?.trackers || '').split(/\r?\n/).map((x) => x.trim()).filter(Boolean); } catch { /* sem props */ }
+    // pasta: multi-ficheiro → caminho é <pasta>/<nome>; um ficheiro → caminho é a própria pasta
+    const p = String(t.path || '').replace(/\/+$/, '');
+    const base = p.split('/').pop() === t.name ? p.slice(0, p.length - t.name.length - 1) : p;
+    const dirs = await this.getDownloadDirs().catch(() => []);
+    const dir = dirs.filter((d) => base === d.path.replace(/\/+$/, '') || base.startsWith(`${d.path.replace(/\/+$/, '')}/`)).sort((a, b) => b.path.length - a.path.length)[0];
+    const opts = dir ? { dirId: dir.id, subPath: base.slice(dir.path.replace(/\/+$/, '').length).replace(/^\/+/, '') || undefined } : {};
+    await this.remove(hash, { data: false, torrent: true });
+    await new Promise((r) => setTimeout(r, 1200));
+    if (source?.kind === 'file') await this.addFile(Buffer.from(source.data, 'base64'), `${t.name}.torrent`, opts);
+    else {
+      const mag = source?.kind === 'magnet' ? source.data
+        : `magnet:?xt=urn:btih:${hash}&dn=${encodeURIComponent(t.name)}${trackers.slice(0, 8).map((x) => `&tr=${encodeURIComponent(x)}`).join('')}`;
+      await this.addUrl(mag, opts);
+    }
+    // espera que apareça e verifica os ficheiros que já estão no disco
+    for (let i = 0; i < 10; i++) {
+      await new Promise((r) => setTimeout(r, 1000));
+      const back = (await this.getTorrents()).find((x) => String(x.hash).toUpperCase() === hash);
+      if (back) {
+        if (t.label) await this.setProperties(hash, { label: t.label }).catch(() => {});
+        await this.recheck(hash).catch(() => {});
+        await this.start(hash).catch(() => {});
+        return { readded: true, path: base, from: source?.kind || 'hash' };
+      }
+    }
+    return { readded: true, path: base, from: source?.kind || 'hash', pending: true };
+  }
+
   /** "Retomar" robusto para o estado "Invalid download state, try resuming": stop → recheck → start */
   async resume(hash) {
     await this.stop(hash);
@@ -337,7 +377,9 @@ export class uTorrent {
       }
     }
     if (lastErr) throw lastErr;
-    return { added: true, hash: uTorrent.hashFromMagnet(url) };
+    const hash = uTorrent.hashFromMagnet(url);
+    if (isMagnet && hash) uTorrent.onSource?.(hash, 'magnet', url);
+    return { added: true, hash };
   }
 
   /** magnet só com o hash (xt), o nome (dn) e os primeiros `maxTrackers` trackers */
@@ -404,7 +446,9 @@ export class uTorrent {
       { action: 'add-file', download_dir: dirId, path: subPath },
       { method: 'post', data: payload, headers: form.getHeaders() }
     );
-    return { added: true };
+    const hash = uTorrent.infoHash(buffer);
+    if (hash) uTorrent.onSource?.(hash, 'file', buffer.toString('base64'));
+    return { added: true, hash };
   }
 
   // compatibilidade com o nome antigo

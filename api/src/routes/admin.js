@@ -927,14 +927,31 @@ r.post('/admin/torrents/add-file', upload.array('files', 20), asyncHandler(async
   res.status(201).json({ added: req.files.length });
 }));
 
+// o uTorrent perdeu o .torrent → volta a pô-lo (mesma pasta, verifica o que já está descarregado)
+const LOST_TORRENT = /can.?t open \.?torrent|torrent file|no such file/i;
+async function readdTorrent(hash) {
+  const [[src]] = await pool.query('SELECT kind, data FROM torrent_sources WHERE hash = ?', [String(hash).toUpperCase()]);
+  return ut().readd(hash, src || null);
+}
+async function smartResume(hashes) {
+  const list = [].concat(hashes);
+  const all = await ut().getTorrents().catch(() => []);
+  for (const h of list) {
+    const t = all.find((x) => String(x.hash).toUpperCase() === String(h).toUpperCase());
+    if (t && t.state === 'error' && LOST_TORRENT.test(t.status || '')) await readdTorrent(h);
+    else await ut().resume(h);
+  }
+}
+
 const ACTIONS = {
+  readd: (h) => Promise.all([].concat(h).map(readdTorrent)),
   start: (h) => ut().start(h),
   stop: (h) => ut().stop(h),
   pause: (h) => ut().pause(h),
   unpause: (h) => ut().unpause(h),
   forcestart: (h) => ut().forceStart(h),
   recheck: (h) => ut().recheck(h),
-  resume: (h) => ut().resume(h),
+  resume: (h) => smartResume(h),
 };
 
 // { action, hashes: [] }
@@ -947,7 +964,7 @@ r.post('/admin/torrents/bulk', asyncHandler(async (req, res) => {
   res.json({ ok: true });
 }));
 
-r.post('/admin/torrents/:hash/:action(start|stop|pause|unpause|forcestart|recheck|resume)', asyncHandler(async (req, res) => {
+r.post('/admin/torrents/:hash/:action(start|stop|pause|unpause|forcestart|recheck|resume|readd)', asyncHandler(async (req, res) => {
   const fn = ACTIONS[req.params.action];
   await fn(req.params.hash);
   res.json({ ok: true });

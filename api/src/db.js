@@ -277,6 +277,14 @@ const TABLES = [
   ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
 
   // metadados de torrents adicionados a partir da pesquisa (para pré-preencher a importação)
+  // de onde veio cada torrent (magnet ou o próprio .torrent): para o voltar a pôr no uTorrent se ele o perder
+  // ("Can't open .torrent file"), sem descarregar outra vez
+  `CREATE TABLE IF NOT EXISTS torrent_sources (
+    hash       CHAR(40)     NOT NULL PRIMARY KEY,
+    kind       VARCHAR(10)  NOT NULL,
+    data       MEDIUMTEXT   NOT NULL,
+    created_at DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP
+  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
   `CREATE TABLE IF NOT EXISTS torrent_meta (
     hash       CHAR(40)     NOT NULL PRIMARY KEY,
     type       VARCHAR(20)  NOT NULL DEFAULT 'movies',
