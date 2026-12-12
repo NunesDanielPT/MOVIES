@@ -1218,3 +1218,5 @@ input[type='checkbox'], input[type='radio'] { accent-color: var(--accent); width
 .sub-add { display: flex; align-items: center; gap: 6px; min-width: 0; }
 .sub-add .btn { flex: none; }
 .side-block { min-width: 0; grid-template-columns: minmax(0, 1fr); }
+.os-head { display: flex; align-items: center; gap: 8px; margin-bottom: 12px; }
+.os-head select { width: auto; }

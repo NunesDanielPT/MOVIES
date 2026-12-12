@@ -652,7 +652,9 @@ r.get('/admin/media/:id/subtitles/:sid.vtt', asyncHandler(async (req, res) => {
 r.get('/admin/media/:id/opensubtitles', asyncHandler(async (req, res) => {
   const m = await getMedia(req.params.id);
   if (!m) throw new HttpError(404, 'Não encontrado');
-  const list = await searchSubtitles({ imdbid: m.imdbid, season: m.type === 'series' ? m.season : null, episode: m.type === 'series' ? m.episode : null });
+  // ?lang=por → só essa língua (senão as línguas das Definições)
+  const lang = /^[a-z]{3}$/.test(String(req.query.lang || '')) ? req.query.lang : null;
+  const list = await searchSubtitles({ imdbid: m.imdbid, season: m.type === 'series' ? m.season : null, episode: m.type === 'series' ? m.episode : null, lang });
   res.json(list.map(({ link: _l, ...x }) => x));
 }));
 
@@ -660,7 +662,9 @@ r.get('/admin/media/:id/opensubtitles', asyncHandler(async (req, res) => {
 r.post('/admin/media/:id/opensubtitles/:subId', asyncHandler(async (req, res) => {
   const m = await getMedia(req.params.id);
   if (!m) throw new HttpError(404, 'Não encontrado');
-  const list = await searchSubtitles({ imdbid: m.imdbid, season: m.type === 'series' ? m.season : null, episode: m.type === 'series' ? m.episode : null });
+  const lang = /^[a-z]{3}$/.test(String(req.body?.lang || req.query.lang || '')) ? (req.body?.lang || req.query.lang) : null;
+  let list = await searchSubtitles({ imdbid: m.imdbid, season: m.type === 'series' ? m.season : null, episode: m.type === 'series' ? m.episode : null, lang });
+  if (!list.some((x) => x.id === req.params.subId) && lang) list = await searchSubtitles({ imdbid: m.imdbid, season: m.type === 'series' ? m.season : null, episode: m.type === 'series' ? m.episode : null });
   const item = list.find((x) => x.id === req.params.subId);
   if (!item) throw new HttpError(404, 'Legenda não encontrada');
   const { dataUri } = await fetchSubtitle(item);

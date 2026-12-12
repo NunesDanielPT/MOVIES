@@ -281,7 +281,8 @@ r.get('/media/:id/subtitles/:subId.vtt', asyncHandler(async (req, res) => {
   if (isRemoteId(req.params.id)) m = await remoteMediaInfo(req.params.id);
   else [[m]] = await pool.query('SELECT imdbid, type, season, episode FROM media WHERE id = ?', [req.params.id]);
   if (!m?.imdbid) throw new HttpError(404, 'Não encontrado');
-  const list = await searchSubtitles({ imdbid: m.imdbid, season: m.type === 'series' ? m.season : null, episode: m.type === 'series' ? m.episode : null });
+  const lang = /^[a-z]{3}$/.test(String(req.query.lang || '')) ? req.query.lang : null;
+  const list = await searchSubtitles({ imdbid: m.imdbid, season: m.type === 'series' ? m.season : null, episode: m.type === 'series' ? m.episode : null, lang });
   const item = list.find((x) => x.id === req.params.subId);
   if (!item) throw new HttpError(404, 'Legenda não encontrada');
   const { vtt } = await fetchSubtitle(item);

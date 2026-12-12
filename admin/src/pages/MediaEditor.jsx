@@ -229,15 +229,18 @@ export default function MediaEditor({ id, defaultType = 'movies', onClose, onSav
     } catch (e) { toast(e.message, 'error'); }
   }
 
-  async function searchOpenSubs() {
+  const [osLang, setOsLang] = useState(() => localStorage.getItem('admin.osLang') || 'por');
+  async function searchOpenSubs(lang = osLang) {
     setOsLoading(true);
-    try { setOsList(await api(`/admin/media/${id}/opensubtitles`)); } catch (e) { toast(e.message, 'error'); } finally { setOsLoading(false); }
+    setOsLang(lang);
+    try { localStorage.setItem('admin.osLang', lang); } catch { /* */ }
+    try { setOsList(await api(`/admin/media/${id}/opensubtitles${lang ? `?lang=${lang}` : ''}`)); } catch (e) { toast(e.message, 'error'); } finally { setOsLoading(false); }
   }
 
   async function useOpenSub(x, asExtra = false) {
     setOsSaving(x.id);
     try {
-      await api(`/admin/media/${id}/opensubtitles/${x.id}`, { method: 'POST', body: asExtra ? { as: 'extra' } : {} });
+      await api(`/admin/media/${id}/opensubtitles/${x.id}`, { method: 'POST', body: { lang: osLang || undefined, ...(asExtra ? { as: 'extra' } : {}) } });
       toast(asExtra ? `Legenda em ${x.language} acrescentada` : `Legenda (${x.language}) guardada como padrão`);
       setOsList(null);
       await load();
@@ -362,10 +365,11 @@ export default function MediaEditor({ id, defaultType = 'movies', onClose, onSav
                     <input ref={addRef} type="file" accept=".srt,.vtt,.ass,.ssa" hidden onChange={(e) => { if (e.target.files[0]) addTrackFile(e.target.files[0]); e.target.value = ''; }} />
                   </div>
                 )}
-                <button className="btn btn-sm btn-ghost" disabled={!form.imdbid || osLoading} onClick={searchOpenSubs} title={form.imdbid ? '' : 'Precisa de IMDb ID'}>
+                <button className="btn btn-sm btn-ghost" disabled={!form.imdbid || osLoading} onClick={() => searchOpenSubs()} title={form.imdbid ? 'Escolhes a língua e a legenda na janela que abre' : 'Precisa de IMDb ID'}>
                   {osLoading ? <Spinner size={13} /> : <Search size={14} />}Procurar no OpenSubtitles
                 </button>
                 <input ref={subRef} type="file" accept=".srt,.vtt,.ass,.ssa" hidden onChange={(e) => { if (e.target.files[0]) uploadSubtitle(e.target.files[0]); e.target.value = ''; }} />
+                {tracks?.main && <p className="small muted">A língua ao lado de “padrão” só diz em que língua a legenda está (não traduz). Para outra legenda usa o OpenSubtitles ou carrega um ficheiro.</p>}
               </div>
             )}
             {id && R && (
@@ -471,9 +475,17 @@ export default function MediaEditor({ id, defaultType = 'movies', onClose, onSav
               </div>
             )}
             {osList && (
-              <div className="card pad mb">
-                <div className="card-head"><h3><Captions size={16} /> OpenSubtitles</h3><button className="icon-btn" onClick={() => setOsList(null)}><X size={15} /></button></div>
-                {osList.length === 0 ? <p className="small muted">Nenhuma legenda encontrada nas línguas configuradas.</p> : (
+              <Modal open size="lg" onClose={() => setOsList(null)} title="Legendas do OpenSubtitles" subtitle={form.name}>
+                <div className="os-head">
+                  <span className="small muted">Língua</span>
+                  <select className="input input-sm" value={osLang} onChange={(e) => searchOpenSubs(e.target.value)}>
+                    {SUB_LANGS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+                    <option value="">Todas (as das Definições)</option>
+                  </select>
+                  {osLoading && <Spinner size={14} />}
+                  <span className="small muted ml-auto">{osList.length} resultado(s)</span>
+                </div>
+                {osList.length === 0 ? <p className="small muted">Não há legendas nesta língua para este título. Experimenta outra (ex.: Português (BR)).</p> : (
                   <div className="os-list">
                     {osList.map((x) => (
                       <div key={x.id} className="os-item">
@@ -481,14 +493,14 @@ export default function MediaEditor({ id, defaultType = 'movies', onClose, onSav
                         <span className="grow ellipsis small" title={x.name}>{x.release || x.name}</span>
                         {x.hearingImpaired && <span className="tag" title="Para surdos">HI</span>}
                         <span className="small muted mono">{x.downloads}↓</span>
-                        {m?.file_exists && <button className="btn btn-sm btn-ghost" onClick={() => setSyncing({ kind: 'online', id: x.id, label: `${x.language} · ${x.release || x.name}` })} title="Ver com o vídeo e acertar antes de guardar">Testar</button>}
-                        <button className="btn btn-sm btn-ghost" disabled={!!osSaving} onClick={() => useOpenSub(x)} title="Fica como legenda padrão (ligada sozinha)">{osSaving === x.id ? <Spinner size={13} /> : 'Usar'}</button>
-                        {!R && m?.subtitle && <button className="btn btn-sm btn-ghost" disabled={!!osSaving} onClick={() => useOpenSub(x, true)} title="Junta como outra língua (a padrão fica)"><Plus size={13} />Língua</button>}
+                        {m?.file_exists && <button className="btn btn-sm btn-ghost" onClick={() => { setSyncing({ kind: 'online', id: x.id, lang: x.lang, label: `${x.language} · ${x.release || x.name}` }); }} title="Ver com o vídeo e acertar antes de guardar">Testar</button>}
+                        <button className="btn btn-sm btn-primary" disabled={!!osSaving} onClick={() => useOpenSub(x)} title="Fica como legenda padrão (ligada sozinha)">{osSaving === x.id ? <Spinner size={13} /> : 'Usar como padrão'}</button>
+                        {!R && m?.subtitle && <button className="btn btn-sm btn-ghost" disabled={!!osSaving} onClick={() => useOpenSub(x, true)} title="Junta como outra língua (a padrão fica)"><Plus size={13} />Outra língua</button>}
                       </div>
                     ))}
                   </div>
                 )}
-              </div>
+              </Modal>
             )}
             {syncing && m && (
               <SubtitleSync

@@ -106,7 +106,7 @@ export default function SubtitleSync({ media, source, onClose, onSaved }) {
     if (audioOnly) { setCues([]); return; }
     const url = source.kind === 'stored'
       ? subtitleUrl(media.id)
-      : `${API_BASE}/media/${media.id}/subtitles/${encodeURIComponent(source.id)}.vtt?t=${encodeURIComponent(auth.token || '')}`;
+      : `${API_BASE}/media/${media.id}/subtitles/${encodeURIComponent(source.id)}.vtt?t=${encodeURIComponent(auth.token || '')}${source.lang ? `&lang=${source.lang}` : ''}`;
     fetch(url).then((r) => (r.ok ? r.text() : Promise.reject(new Error(`Erro ${r.status} ao carregar a legenda`))))
       .then((txt) => { const c = parseVtt(txt); if (!c.length) throw new Error('A legenda está vazia ou num formato desconhecido'); setCues(c); })
       .catch((e) => setErr(e.message));
@@ -253,7 +253,7 @@ export default function SubtitleSync({ media, source, onClose, onSaved }) {
     setSaving(true);
     try {
       if (source.kind === 'stored') await api(`/admin/media/${media.id}/subtitle/shift`, { method: 'POST', body: { seconds: offset } });
-      else await api(`/admin/media/${media.id}/opensubtitles/${source.id}`, { method: 'POST', body: { shift: offset } });
+      else await api(`/admin/media/${media.id}/opensubtitles/${source.id}`, { method: 'POST', body: { shift: offset, lang: source.lang || undefined, as: source.as || undefined } });
       toast(source.kind === 'stored' ? `Legenda corrigida (${fmtOff(offset)}) para toda a gente` : `Legenda guardada${offset ? ` com ${fmtOff(offset)}` : ''}`);
       onSaved?.();
       onClose();
