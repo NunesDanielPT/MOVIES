@@ -17,6 +17,7 @@ import { cached, CATALOG_TTL } from '../lib/cache.js';
 import { personalRows, genrePt, genresOf } from '../lib/recs.js';
 import { who } from '../lib/profiles.js';
 import { appsInfo } from '../lib/apps.js';
+import { publicTracks, trackData } from '../lib/subtracks.js';
 
 const r = Router();
 r.use(['/media', '/series', '/home', '/browse', '/search', '/title', '/play'], viewer);
@@ -217,7 +218,8 @@ r.get('/media/:id', asyncHandler(async (req, res) => {
   if (req.query.lite) {
     const m = await getMediaLite(req.params.id);
     if (!m) throw new HttpError(404, 'Não encontrado');
-    return res.json(m);
+    // faixas de legenda (padrão + outras línguas), para o menu do leitor
+    return res.json({ ...m, subtitles: await publicTracks(m.id) });
   }
   const m = await getMedia(req.params.id);
   if (!m) throw new HttpError(404, 'Não encontrado');
@@ -232,6 +234,14 @@ r.get('/media/:id/image', asyncHandler(async (req, res) => {
 r.get('/media/:id/subtitle.vtt', asyncHandler(async (req, res) => {
   if (isRemoteId(req.params.id)) return remoteSubtitle(req.params.id, req, res);
   await serveSubtitle(req.params.id, res);
+}));
+
+// legenda noutra língua (as que estão além da padrão)
+r.get('/media/:id/subtitle/:sid.vtt', asyncHandler(async (req, res) => {
+  if (isRemoteId(req.params.id)) throw new HttpError(404, 'Sem legenda');
+  const d = await trackData(req.params.id, req.params.sid);
+  if (!d) throw new HttpError(404, 'Sem legenda');
+  res.set('Cache-Control', 'private, max-age=300').type('text/vtt; charset=utf-8').send(Buffer.from(String(d).split(',')[1] || '', 'base64'));
 }));
 
 // miniaturas da barra de tempo do leitor (geradas na 1.ª vez, em segundo plano)

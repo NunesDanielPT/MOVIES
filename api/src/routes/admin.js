@@ -29,6 +29,7 @@ import axios from 'axios';
 import { sizesFor, fileSize, forgetSize } from '../lib/sizes.js';
 import { waveform, waveParams } from '../lib/waveform.js';
 import { saveMarkers, saveStart } from '../lib/markers.js';
+import { listTracks, addTrack, setMainLang, setTrackLang, makeDefault, removeTrack, trackData } from '../lib/subtracks.js';
 import { listJobs, startFileJob, startConvertJob, probe, cancelJob, activeJobFor, startSubtitleJob, pump as pumpConvert, pumpFiles, audioTracks, startAudioJob, audioPreview, startSubsTask } from '../lib/jobs.js';
 import { analyzeMedia, resetCompat, compatSummary, rescanAll, isFixable } from '../lib/compat.js';
 import { createUpload, writeChunk, finishUpload, cancelUpload, getUpload, CHUNK as UPLOAD_CHUNK } from '../lib/uploads.js';
@@ -609,11 +610,42 @@ r.delete('/admin/media/:id', asyncHandler(async (req, res) => {
   res.json({ ok: true });
 }));
 
+// língua pelo nome do ficheiro (ex.: Filme.por.srt, x.en.srt, "Português.srt")
+const LANG_GUESS = [[/\b(por|pt-?pt|pt|portugu[eê]s)\b/i, 'por'], [/\b(pob|pt-?br|brazil|brasil)\b/i, 'pob'], [/\b(eng|en|english|ingl[eê]s)\b/i, 'eng'], [/\b(spa|es|spanish|espanhol)\b/i, 'spa'], [/\b(fre|fra|fr|french|franc[eê]s)\b/i, 'fre'], [/\b(ita|it|italian|italiano)\b/i, 'ita'], [/\b(ger|deu|de|german|alem[aã]o)\b/i, 'ger']];
+function guessLang(name) {
+  const n = String(name || '').replace(/\.[a-z0-9]+$/i, '');
+  // pt-BR primeiro (senão "pt" ganhava)
+  for (const [re, code] of [LANG_GUESS[1], LANG_GUESS[0], ...LANG_GUESS.slice(2)]) if (re.test(n.replace(/[._]/g, ' '))) return code;
+  return null;
+}
+
 // legenda: multipart "file" (.srt/.vtt/.ass) → data:text/vtt;base64
 r.post('/admin/media/:id/subtitle', upload.single('file'), asyncHandler(async (req, res) => {
   if (!req.file) throw new HttpError(400, 'Ficheiro em falta');
   const subtitle = toVttDataUri(req.file.buffer, req.file.originalname);
-  res.json(toPublic(await updateMedia(req.params.id, { subtitle })));
+  const lang = req.body?.lang || guessLang(req.file.originalname);
+  res.json(toPublic(await updateMedia(req.params.id, { subtitle, ...(lang ? { subtitle_lang: lang } : {}) })));
+}));
+
+/* ---- legendas em várias línguas: a padrão (aparece ligada) + outras ---- */
+r.get('/admin/media/:id/subtitles', asyncHandler(async (req, res) => res.json(await listTracks(req.params.id))));
+// acrescentar uma língua: multipart "file" + lang (sem legenda nenhuma → fica a padrão)
+r.post('/admin/media/:id/subtitles', upload.single('file'), asyncHandler(async (req, res) => {
+  if (!req.file) throw new HttpError(400, 'Ficheiro em falta');
+  const lang = req.body?.lang || guessLang(req.file.originalname);
+  const out = await addTrack(req.params.id, toVttDataUri(req.file.buffer, req.file.originalname), lang);
+  res.locals.audit = { entityId: req.params.id, summary: `Legenda ${langName(lang || '') || ''} ${out.main ? '(padrão)' : '(outra língua)'}` };
+  res.json(out);
+}));
+r.put('/admin/media/:id/subtitles/:sid', asyncHandler(async (req, res) => {
+  res.json(req.params.sid === 'main' ? await setMainLang(req.params.id, req.body?.lang) : await setTrackLang(req.params.id, req.params.sid, req.body?.lang));
+}));
+r.post('/admin/media/:id/subtitles/:sid/default', asyncHandler(async (req, res) => res.json(await makeDefault(req.params.id, req.params.sid))));
+r.delete('/admin/media/:id/subtitles/:sid', asyncHandler(async (req, res) => res.json(await removeTrack(req.params.id, req.params.sid))));
+r.get('/admin/media/:id/subtitles/:sid.vtt', asyncHandler(async (req, res) => {
+  const d = req.params.sid === 'main' ? (await getMedia(req.params.id))?.subtitle : await trackData(req.params.id, req.params.sid);
+  if (!d) throw new HttpError(404, 'Sem legenda');
+  res.type('text/vtt; charset=utf-8').send(Buffer.from(String(d).split(',')[1] || '', 'base64'));
 }));
 
 // legendas online para o editor
@@ -634,7 +666,13 @@ r.post('/admin/media/:id/opensubtitles/:subId', asyncHandler(async (req, res) =>
   const { dataUri } = await fetchSubtitle(item);
   // { shift } opcional: guarda já com a sincronização corrigida
   const shift = Number(req.body?.shift) || 0;
-  await updateMedia(m.id, { subtitle: shift ? shiftVttDataUri(dataUri, shift) : dataUri });
+  const data = shift ? shiftVttDataUri(dataUri, shift) : dataUri;
+  // { as: 'extra' } → junta como outra língua; por omissão substitui a padrão
+  if (req.body?.as === 'extra') {
+    const out = await addTrack(m.id, data, item.lang);
+    return res.json({ ok: true, language: item.language, shift, track: out });
+  }
+  await updateMedia(m.id, { subtitle: data, subtitle_lang: item.lang || null });
   res.json({ ok: true, language: item.language, shift });
 }));
 
@@ -672,7 +710,7 @@ r.post('/admin/series/:key/subtitles', asyncHandler(async (req, res) => {
         try {
           const best = await bestSubtitleFor({ imdbid, season: e.season, episode: e.episode, lang, like });
           if (!best) { missing.push(`T${e.season}E${e.episode}`); continue; }
-          await updateMedia(e.id, { subtitle: best.dataUri });
+          await updateMedia(e.id, { subtitle: best.dataUri, subtitle_lang: lang });
           if (like && releaseTokensEq(like, best.item.release || best.item.name)) same++;
           like ||= best.item.release || best.item.name;
           added++;
@@ -693,7 +731,7 @@ r.post('/admin/subtitles/auto', asyncHandler(async (req, res) => {
   for (const m of rows) {
     try {
       const best = await bestSubtitle({ imdbid: m.imdbid, season: m.type === 'series' ? m.season : null, episode: m.type === 'series' ? m.episode : null });
-      if (best) { await updateMedia(m.id, { subtitle: best.dataUri }); done++; }
+      if (best) { await updateMedia(m.id, { subtitle: best.dataUri, subtitle_lang: best.item?.lang || null }); done++; }
     } catch (e) { errors.push(e.message); if (errors.length > 5) break; }
   }
   res.json({ checked: rows.length, added: done, errors: [...new Set(errors)] });
@@ -812,7 +850,8 @@ r.post('/admin/media/:id/subtitle/shift', asyncHandler(async (req, res) => {
 }));
 
 r.delete('/admin/media/:id/subtitle', asyncHandler(async (req, res) => {
-  res.json(toPublic(await updateMedia(req.params.id, { subtitle: null })));
+  await removeTrack(req.params.id, 'main');
+  res.json(toPublic(await getMedia(req.params.id)));
 }));
 
 // imagem: multipart "file" ou JSON { url }
@@ -1132,16 +1171,19 @@ r.post('/admin/torrents/:hash/import', asyncHandler(async (req, res) => {
       jobs.push(fileJob);
 
       let subtitle = null;
+      let subtitleLang = null;
       const subIdx = it.subtitleFileIndex ?? (type === 'series' ? matchSubtitle(t.files, season, episode) : null);
       if (subIdx !== null && subIdx !== undefined && subIdx !== '') {
         const sf = t.files[subIdx];
         const subSrc = sf && (await locateTorrentFile(t, sf));
-        if (subSrc) subtitle = toVttDataUri(await fsp.readFile(subSrc), sf.name);
+        if (subSrc) { subtitle = toVttDataUri(await fsp.readFile(subSrc), sf.name); subtitleLang = guessLang(sf.name); }
       }
 
       // sem legenda no torrent → tenta o OpenSubtitles (se ligado nas definições)
       if (!subtitle && S.subtitleAuto) {
-        subtitle = (await bestSubtitle({ imdbid, season, episode }).catch(() => null))?.dataUri || null;
+        const best = await bestSubtitle({ imdbid, season, episode }).catch(() => null);
+        subtitle = best?.dataUri || null;
+        subtitleLang = best?.item?.lang || null;
       }
 
       const media = await createMedia({
@@ -1151,7 +1193,7 @@ r.post('/admin/torrents/:hash/import', asyncHandler(async (req, res) => {
         plot: b.plot || null,
         genre: b.genre || null,
         year: b.year || parseReleaseName(t.name).year || null,
-        image, subtitle,
+        image, subtitle, subtitle_lang: subtitleLang,
         file_path: filePath,
         torrent_hash: t.hash,
       });

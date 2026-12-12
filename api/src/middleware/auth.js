@@ -64,7 +64,7 @@ async function resolveAuth(req) {
 }
 
 // link assinado → só serve para o recurso para que foi criado
-const SCOPED_PATH = /\/media\/([^/]+)\/(image|stream|thumbs\.jpg|subtitle\.vtt|subtitles\/[^/]+\.vtt)$/;
+const SCOPED_PATH = /\/media\/([^/]+)\/(image|stream|thumbs\.jpg|subtitle\.vtt|subtitle\/[^/]+\.vtt|subtitles\/[^/]+\.vtt)$/;
 
 async function resolveScoped(req, tok) {
   const p = verifyScoped(tok);

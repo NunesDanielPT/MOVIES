@@ -3,8 +3,8 @@ import { newId } from './util.js';
 import { invalidateCatalog } from './cache.js';
 
 export const PUBLIC_FIELDS = ['id', 'name', 'ext', 'imdbid', 'image', 'type', 'disk', 'hits', 'imdbrating', 'creation_date', 'year', 'subtitle', 'season', 'episode'];
-export const LITE_FIELDS = ['id', 'name', 'ext', 'imdbid', 'type', 'disk', 'hits', 'imdbrating', 'creation_date', 'year', 'season', 'episode', 'plot', 'genre', 'compat', 'intro_start', 'intro_end', 'credits_len', 'start_at'];
-const EDITABLE = ['name', 'ext', 'imdbid', 'image', 'type', 'disk', 'hits', 'imdbrating', 'creation_date', 'year', 'subtitle', 'season', 'episode', 'plot', 'genre', 'file_path', 'torrent_hash'];
+export const LITE_FIELDS = ['id', 'name', 'ext', 'imdbid', 'type', 'disk', 'hits', 'imdbrating', 'creation_date', 'year', 'season', 'episode', 'plot', 'genre', 'compat', 'intro_start', 'intro_end', 'credits_len', 'start_at', 'subtitle_lang'];
+const EDITABLE = ['name', 'ext', 'imdbid', 'image', 'type', 'disk', 'hits', 'imdbrating', 'creation_date', 'year', 'subtitle', 'season', 'episode', 'plot', 'genre', 'file_path', 'torrent_hash', 'subtitle_lang'];
 
 /** devolve exatamente o formato pedido (ordem incluída) */
 export function toPublic(row) {
@@ -91,6 +91,7 @@ export async function deleteMedia(id) {
   const job = activeJobFor(id);
   if (job) cancelJob(job.id);
   const [r] = await pool.query('DELETE FROM media WHERE id = ?', [id]);
+  await pool.query('DELETE FROM media_subtitles WHERE media_id = ?', [id]).catch(() => {});
   if (r.affectedRows) invalidateCatalog();
   return r.affectedRows > 0;
 }

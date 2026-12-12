@@ -99,12 +99,15 @@ export default function PlayerControls({
         t.mode = 'hidden';
         if (tr !== t) { tr?.removeEventListener('cuechange', onCue); tr = t; t.addEventListener('cuechange', onCue); }
       }
+      onCue(); // a frase que já está a ser mostrada (o cuechange só vem na próxima)
     };
     attach();
     const t1 = setTimeout(attach, 300);
+    const t2 = setTimeout(attach, 1500); // a faixa pode acabar de carregar depois
     el.textTracks.addEventListener?.('addtrack', attach);
     return () => {
       clearTimeout(t1);
+      clearTimeout(t2);
       el.textTracks.removeEventListener?.('addtrack', attach);
       tr?.removeEventListener('cuechange', onCue);
     };
@@ -152,7 +155,10 @@ export default function PlayerControls({
   const toggleMute = () => { const el = v(); if (el) { el.muted = !el.muted; if (!el.muted && el.volume === 0) setVolume(0.5); } };
   const toggleSubs = () => {
     if (sub !== 'off') onChooseSub('off');
-    else onChooseSub(subs.stored ? 'stored' : subs.online[0]?.id || 'off');
+    else {
+      const t = (subs.tracks || [])[0];
+      onChooseSub(t ? (t.id === 'main' ? 'stored' : `x:${t.id}`) : subs.online?.[0]?.id || 'off');
+    }
   };
 
   /* ---- teclado ---- */
@@ -330,9 +336,17 @@ export default function PlayerControls({
                   <div className="pc-menu-col">
                     <div className="sub-menu-title">Legendas</div>
                     <button className={sub === 'off' ? 'active' : ''} onClick={() => onChooseSub('off')}>{sub === 'off' && <Check size={15} />}Desligadas</button>
-                    {subs.stored && <button className={sub === 'stored' ? 'active' : ''} onClick={() => onChooseSub('stored')}>{sub === 'stored' && <Check size={15} />}Legenda da biblioteca</button>}
+                    {(subs.tracks || []).map((t) => {
+                      const v = t.id === 'main' ? 'stored' : `x:${t.id}`;
+                      const many = (subs.tracks || []).length > 1;
+                      return (
+                        <button key={t.id} className={sub === v ? 'active' : ''} onClick={() => onChooseSub(v)}>
+                          {sub === v && <Check size={15} />}{many || t.lang ? (t.name || 'Legenda') : 'Legenda da biblioteca'}
+                        </button>
+                      );
+                    })}
                     {subs.loading && <div className="sub-menu-note">A procurar no OpenSubtitles…</div>}
-                    {!subs.loading && subs.clientOnly && !subs.stored && <div className="sub-menu-note">Este título ainda não tem legenda.</div>}
+                    {!subs.loading && subs.clientOnly && !(subs.tracks || []).length && <div className="sub-menu-note">Este título ainda não tem legenda.</div>}
                     {!subs.loading && !subs.clientOnly && subs.online.length === 0 && <div className="sub-menu-note">{subs.error || 'Sem legendas online para este título.'}</div>}
                     {subs.online.length > 0 && <div className="sub-menu-title small">OpenSubtitles (só o administrador vê)</div>}
                     <div className="sub-menu-list">

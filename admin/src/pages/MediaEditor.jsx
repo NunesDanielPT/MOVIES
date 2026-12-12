@@ -1,12 +1,14 @@
 import { useEffect, useRef, useState } from 'react';
-import { Save, Trash2, Upload, RefreshCw, Captions, X, FileVideo, CheckCircle2, AlertTriangle, Play, Link2, Search, CloudUpload, Ban, Film, Tv, Wand2, Clock, HardDrive, Network, Scissors, AudioLines } from 'lucide-react';
-import { api, imageUrl, streamUrl, subtitleUrl, API_IS_CROSS_ORIGIN, uploadVideo, formatBytes, parseEpisodeName, epCode } from '../api.js';
+import { Save, Trash2, Upload, RefreshCw, Captions, X, FileVideo, CheckCircle2, AlertTriangle, Play, Link2, Search, CloudUpload, Ban, Film, Tv, Wand2, Clock, HardDrive, Network, Scissors, AudioLines, Plus, Star } from 'lucide-react';
+import { api, API_BASE, auth, imageUrl, streamUrl, subtitleUrl, API_IS_CROSS_ORIGIN, uploadVideo, formatBytes, parseEpisodeName, epCode } from '../api.js';
 import { Modal, Field, Spinner, useToast, Poster, Progress, Segmented } from '../components/ui.jsx';
 import DeleteModal from '../components/DeleteModal.jsx';
 import ImdbPicker from '../components/ImdbPicker.jsx';
 import { ConvertBlock } from '../components/Convert.jsx';
 import SubtitleSync from '../components/SubtitleSync.jsx';
 import MarkersEditor from '../components/MarkersEditor.jsx';
+
+const SUB_LANGS = [['por', 'Português'], ['pob', 'Português (BR)'], ['eng', 'Inglês'], ['spa', 'Espanhol'], ['fre', 'Francês'], ['ita', 'Italiano'], ['ger', 'Alemão'], ['dut', 'Neerlandês'], ['jpn', 'Japonês']];
 
 const fmtClock = (v) => { const t = Math.round(v); const h = Math.floor(t / 3600), mm = Math.floor((t % 3600) / 60), ss = t % 60; return `${h ? `${h}:` : ''}${String(mm).padStart(h ? 2 : 1, '0')}:${String(ss).padStart(2, '0')}`; };
 
@@ -200,6 +202,23 @@ export default function MediaEditor({ id, defaultType = 'movies', onClose, onSav
     }
   }
 
+  // legendas: a padrão (aparece ligada no site/apps) + outras línguas
+  const [tracks, setTracks] = useState(null);
+  const [addLang, setAddLang] = useState('eng');
+  const addRef = useRef();
+  const loadTracks = () => { if (id && !m?.remote) api(`/admin/media/${id}/subtitles`).then(setTracks).catch(() => setTracks(null)); };
+  useEffect(loadTracks, [id, m?.subtitle, m?.remote]); // eslint-disable-line react-hooks/exhaustive-deps
+  const trackUrl = (sid) => `${API_BASE}/admin/media/${id}/subtitles/${sid}.vtt?t=${encodeURIComponent(auth.token || '')}`;
+  async function trackAct(fn, msg) {
+    try { await fn(); if (msg) toast(msg); await load(); loadTracks(); } catch (e) { toast(e.message, 'error'); }
+  }
+  async function addTrackFile(file) {
+    const fd = new FormData();
+    fd.append('file', file);
+    fd.append('lang', addLang);
+    await trackAct(() => api(`/admin/media/${id}/subtitles`, { method: 'POST', form: fd }), `Legenda em ${SUB_LANGS.find((x) => x[0] === addLang)?.[1] || addLang} acrescentada`);
+  }
+
   async function uploadSubtitle(file) {
     const fd = new FormData();
     fd.append('file', file);
@@ -215,13 +234,14 @@ export default function MediaEditor({ id, defaultType = 'movies', onClose, onSav
     try { setOsList(await api(`/admin/media/${id}/opensubtitles`)); } catch (e) { toast(e.message, 'error'); } finally { setOsLoading(false); }
   }
 
-  async function useOpenSub(x) {
+  async function useOpenSub(x, asExtra = false) {
     setOsSaving(x.id);
     try {
-      await api(`/admin/media/${id}/opensubtitles/${x.id}`, { method: 'POST' });
-      toast(`Legenda (${x.language}) guardada`);
+      await api(`/admin/media/${id}/opensubtitles/${x.id}`, { method: 'POST', body: asExtra ? { as: 'extra' } : {} });
+      toast(asExtra ? `Legenda em ${x.language} acrescentada` : `Legenda (${x.language}) guardada como padrão`);
       setOsList(null);
       await load();
+      loadTracks();
     } catch (e) { toast(e.message, 'error'); } finally { setOsSaving(null); }
   }
 
@@ -301,7 +321,54 @@ export default function MediaEditor({ id, defaultType = 'movies', onClose, onSav
               {id && form.imdbid && <button className="btn btn-sm btn-ghost" onClick={refreshImdb}><RefreshCw size={14} />Atualizar do IMDb</button>}
             </div>
 
-            {id && (
+            {id && !R && (
+              <div className="side-block">
+                <div className="section-label">Legendas</div>
+                {!m?.subtitle && <p className="small muted">Sem legenda.</p>}
+                {tracks?.main && (
+                  <div className="sub-track">
+                    <span className="tag tag-accent" title="Aparece ligada sozinha no site e nas apps">padrão</span>
+                    <select className="input input-sm" value={tracks.main.lang || ''} onChange={(e) => trackAct(() => api(`/admin/media/${id}/subtitles/main`, { method: 'PUT', body: { lang: e.target.value } }))} title="Língua da legenda padrão">
+                      <option value="">Língua?</option>
+                      {SUB_LANGS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+                    </select>
+                    <a className="link small" href={trackUrl('main')} target="_blank" rel="noreferrer">ver</a>
+                    <button className="icon-btn danger ml-auto" onClick={removeSubtitle} title="Remover (a 1.ª das outras línguas passa a padrão)"><X size={14} /></button>
+                  </div>
+                )}
+                {tracks?.extra.map((t) => (
+                  <div key={t.id} className="sub-track">
+                    <select className="input input-sm" value={t.lang || ''} onChange={(e) => trackAct(() => api(`/admin/media/${id}/subtitles/${t.id}`, { method: 'PUT', body: { lang: e.target.value } }))}>
+                      <option value="">Língua?</option>
+                      {SUB_LANGS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+                    </select>
+                    <a className="link small" href={trackUrl(t.id)} target="_blank" rel="noreferrer">ver</a>
+                    <button className="icon-btn ml-auto" onClick={() => trackAct(() => api(`/admin/media/${id}/subtitles/${t.id}/default`, { method: 'POST' }), `${t.name} passa a ser a padrão`)} title="Tornar padrão (passa a ser a que aparece ligada)"><Star size={14} /></button>
+                    <button className="icon-btn danger" onClick={() => trackAct(() => api(`/admin/media/${id}/subtitles/${t.id}`, { method: 'DELETE' }), 'Legenda removida')} title="Remover"><X size={14} /></button>
+                  </div>
+                ))}
+                {m?.subtitle && m.file_exists && (
+                  <button className="btn btn-sm btn-primary" onClick={() => setSyncing({ kind: 'stored' })} title="Pré-visualizar o vídeo e acertar a legenda padrão numa timeline">
+                    <Captions size={14} />Sincronizar legenda
+                  </button>
+                )}
+                <button className="btn btn-sm btn-ghost" onClick={() => subRef.current.click()}><Captions size={14} />{m?.subtitle ? 'Substituir a padrão' : 'Carregar'} .srt / .vtt / .ass</button>
+                {m?.subtitle && (
+                  <div className="sub-add">
+                    <select className="input input-sm" value={addLang} onChange={(e) => setAddLang(e.target.value)} title="Língua da legenda a acrescentar">
+                      {SUB_LANGS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+                    </select>
+                    <button className="btn btn-sm btn-ghost" onClick={() => addRef.current.click()}><Plus size={14} />Outra língua</button>
+                    <input ref={addRef} type="file" accept=".srt,.vtt,.ass,.ssa" hidden onChange={(e) => { if (e.target.files[0]) addTrackFile(e.target.files[0]); e.target.value = ''; }} />
+                  </div>
+                )}
+                <button className="btn btn-sm btn-ghost" disabled={!form.imdbid || osLoading} onClick={searchOpenSubs} title={form.imdbid ? '' : 'Precisa de IMDb ID'}>
+                  {osLoading ? <Spinner size={13} /> : <Search size={14} />}Procurar no OpenSubtitles
+                </button>
+                <input ref={subRef} type="file" accept=".srt,.vtt,.ass,.ssa" hidden onChange={(e) => { if (e.target.files[0]) uploadSubtitle(e.target.files[0]); e.target.value = ''; }} />
+              </div>
+            )}
+            {id && R && (
               <div className="side-block">
                 <div className="section-label">Legenda</div>
                 {m?.subtitle ? (
@@ -415,7 +482,8 @@ export default function MediaEditor({ id, defaultType = 'movies', onClose, onSav
                         {x.hearingImpaired && <span className="tag" title="Para surdos">HI</span>}
                         <span className="small muted mono">{x.downloads}↓</span>
                         {m?.file_exists && <button className="btn btn-sm btn-ghost" onClick={() => setSyncing({ kind: 'online', id: x.id, label: `${x.language} · ${x.release || x.name}` })} title="Ver com o vídeo e acertar antes de guardar">Testar</button>}
-                        <button className="btn btn-sm btn-ghost" disabled={!!osSaving} onClick={() => useOpenSub(x)}>{osSaving === x.id ? <Spinner size={13} /> : 'Usar'}</button>
+                        <button className="btn btn-sm btn-ghost" disabled={!!osSaving} onClick={() => useOpenSub(x)} title="Fica como legenda padrão (ligada sozinha)">{osSaving === x.id ? <Spinner size={13} /> : 'Usar'}</button>
+                        {!R && m?.subtitle && <button className="btn btn-sm btn-ghost" disabled={!!osSaving} onClick={() => useOpenSub(x, true)} title="Junta como outra língua (a padrão fica)"><Plus size={13} />Língua</button>}
                       </div>
                     ))}
                   </div>

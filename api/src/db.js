@@ -279,6 +279,15 @@ const TABLES = [
   // metadados de torrents adicionados a partir da pesquisa (para pré-preencher a importação)
   // de onde veio cada torrent (magnet ou o próprio .torrent): para o voltar a pôr no uTorrent se ele o perder
   // ("Can't open .torrent file"), sem descarregar outra vez
+  // legendas noutras línguas (a padrão fica em media.subtitle, que é a que as apps usam)
+  `CREATE TABLE IF NOT EXISTS media_subtitles (
+    id         CHAR(24)     NOT NULL PRIMARY KEY,
+    media_id   CHAR(24)     NOT NULL,
+    lang       VARCHAR(8)   NULL,
+    data       MEDIUMTEXT   NOT NULL,
+    created_at DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    KEY idx_media (media_id)
+  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
   `CREATE TABLE IF NOT EXISTS torrent_sources (
     hash       CHAR(40)     NOT NULL PRIMARY KEY,
     kind       VARCHAR(10)  NOT NULL,
@@ -359,6 +368,8 @@ const COLUMNS = [
   ['media', 'credits_len', 'FLOAT NULL'],
   // onde o vídeo começa a sério (segundos): salta publicidade/lixo do início sem mexer no ficheiro
   ['media', 'start_at', 'FLOAT NULL'],
+  // língua da legenda padrão (a de media.subtitle), ex.: por, eng
+  ['media', 'subtitle_lang', 'VARCHAR(8) NULL'],
 ];
 
 const q = (name) => `\`${String(name).replace(/`/g, '')}\``;

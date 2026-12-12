@@ -92,6 +92,7 @@ export const imageUrl = (id) => (id ? `${BASE}/media/${id}/image${mediaKey ? `?k
 export const streamUrl = (id, q) => `${BASE}/media/${id}/stream${mq(q)}`;
 export const thumbsUrl = (id, q) => `${BASE}/media/${id}/thumbs.jpg${mq(q)}`;
 export const subtitleUrl = (id, q) => `${BASE}/media/${id}/subtitle.vtt${mq(q)}`;
+export const trackSubtitleUrl = (id, sid, q) => `${BASE}/media/${id}/subtitle/${sid}.vtt${mq(q)}`;
 export const onlineSubtitleUrl = (id, subId, q) => `${BASE}/media/${id}/subtitles/${subId}.vtt${mq(q)}`;
 
 export const pad2 = (n) => String(n ?? 0).padStart(2, '0');

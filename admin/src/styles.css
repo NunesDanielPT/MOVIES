@@ -1211,3 +1211,7 @@ input[type='checkbox'], input[type='radio'] { accent-color: var(--accent); width
 .autosubs-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .autosubs-row select { width: auto; }
 .autosubs-check { display: inline-flex; align-items: center; gap: 5px; }
+.sub-track { display: flex; align-items: center; gap: 8px; padding: 6px 0; border-bottom: 1px dashed var(--border); }
+.sub-track select { width: auto; min-width: 0; flex: 1; max-width: 160px; }
+.sub-add { display: flex; align-items: center; gap: 6px; }
+.sub-add select { width: auto; }

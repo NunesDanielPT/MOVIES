@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useLocation, useNavigate, useParams } from 'react-router-dom';
 import { ArrowLeft, SkipForward, AlertTriangle, Activity } from 'lucide-react';
-import { api, streamUrl, subtitleUrl, onlineSubtitleUrl, thumbsUrl, API_IS_CROSS_ORIGIN } from '../api.js';
+import { api, streamUrl, subtitleUrl, onlineSubtitleUrl, trackSubtitleUrl, thumbsUrl, API_IS_CROSS_ORIGIN } from '../api.js';
 import PlayerControls from '../components/PlayerControls.jsx';
 import { useStore } from '../store.jsx';
 import Intro, { shouldShowIntro, markIntroSeen } from '../components/Intro.jsx';
@@ -48,19 +48,27 @@ export default function Watch() {
         // entre episódios seguidos (próximo episódio automático) não repete a intro
         const key = m.imdbid || m.name;
         setIntro(!loc.state?.fromNext && shouldShowIntro(site?.intro, key));
-        // legendas: guardada na BD + OpenSubtitles
-        setSubs({ stored: m.has_subtitle, online: [], loading: true });
-        const pref = localStorage.getItem('movies.subLang');
-        setSub(pref === 'off' ? 'off' : m.has_subtitle ? 'stored' : 'off');
-        // legendas online só para o administrador (os clientes usam a da biblioteca)
-        if (user?.role !== 'admin') { setSubs({ stored: m.has_subtitle, online: [], loading: false, clientOnly: true }); }
-        else api(`/media/${id}/subtitles`).then((r) => {
-          setSubs({ ...r, loading: false });
-          if (!m.has_subtitle && pref !== 'off') {
-            const first = r.online.find((x) => (pref ? x.lang === pref : true));
-            if (first) setSub(first.id);
-          }
-        }).catch(() => setSubs((x) => ({ ...x, loading: false })));
+        // legendas: a padrão (ligada sozinha) + outras línguas da biblioteca; OpenSubtitles só para o administrador
+        const tracks = Array.isArray(m.subtitles) && m.subtitles.length ? m.subtitles : (m.has_subtitle ? [{ id: 'main', lang: m.subtitle_lang, name: 'Legenda', default: true }] : []);
+        if (localStorage.getItem('movies.subLang') === 'off') localStorage.removeItem('movies.subLang'); // antigo: "desligadas" valia para tudo
+        const lang = localStorage.getItem('movies.subLang'); // última língua escolhida (ex.: eng)
+        const mine = localStorage.getItem(`movies.sub.${id}`); // escolha feita NESTE título
+        const val = (t) => (t.id === 'main' ? 'stored' : `x:${t.id}`);
+        let first = 'off';
+        if (mine === 'off') first = 'off';
+        else if (mine && (mine === 'stored' ? tracks.some((t) => t.id === 'main') : tracks.some((t) => val(t) === mine))) first = mine;
+        else if (tracks.length) first = val((lang && tracks.find((t) => t.lang === lang)) || tracks[0]);
+        setSub(first);
+        setSubs({ stored: m.has_subtitle, tracks, online: [], loading: user?.role === 'admin', clientOnly: user?.role !== 'admin' });
+        if (user?.role === 'admin') {
+          api(`/media/${id}/subtitles`).then((r) => {
+            setSubs((x) => ({ ...x, ...r, tracks, loading: false }));
+            if (!tracks.length && !mine) {
+              const o = r.online.find((x) => (lang ? x.lang === lang : true));
+              if (o) setSub(o.id);
+            }
+          }).catch(() => setSubs((x) => ({ ...x, loading: false })));
+        }
         if (m.type === 'series') {
           const s = await api(`/series/${encodeURIComponent(m.series_key || m.name)}`);
           const eps = s.seasons.flatMap((x) => x.episodes);
@@ -193,8 +201,11 @@ export default function Watch() {
 
   function choose(v) {
     setSub(v);
-    const lang = v === 'off' ? 'off' : v === 'stored' ? null : subs.online.find((x) => x.id === v)?.lang;
-    if (lang) localStorage.setItem('movies.subLang', lang); else if (v === 'stored') localStorage.removeItem('movies.subLang');
+    // fica lembrado só para este título; a língua escolhida passa a ser a preferida nos outros
+    try { localStorage.setItem(`movies.sub.${id}`, v); } catch { /* */ }
+    const t = (subs.tracks || []).find((x) => (x.id === 'main' ? 'stored' : `x:${x.id}`) === v);
+    const lang = t?.lang || subs.online?.find((x) => x.id === v)?.lang;
+    if (v !== 'off' && lang) localStorage.setItem('movies.subLang', lang);
   }
 
 
@@ -240,9 +251,9 @@ export default function Watch() {
             <track
               key={sub}
               kind="subtitles"
-              src={sub === 'stored' ? subtitleUrl(id, playQ) : onlineSubtitleUrl(id, sub, playQ)}
-              srcLang={sub === 'stored' ? 'pt' : (subs.online.find((x) => x.id === sub)?.iso || 'und')}
-              label={sub === 'stored' ? 'Legenda' : (subs.online.find((x) => x.id === sub)?.language || 'Legenda')}
+              src={sub === 'stored' ? subtitleUrl(id, playQ) : sub.startsWith('x:') ? trackSubtitleUrl(id, sub.slice(2), playQ) : onlineSubtitleUrl(id, sub, playQ)}
+              srcLang={sub === 'stored' || sub.startsWith('x:') ? 'pt' : (subs.online.find((x) => x.id === sub)?.iso || 'und')}
+              label={sub === 'stored' || sub.startsWith('x:') ? 'Legenda' : (subs.online.find((x) => x.id === sub)?.language || 'Legenda')}
               default
               onLoad={(e) => { if (e.target.track) e.target.track.mode = 'hidden'; }}
             />
