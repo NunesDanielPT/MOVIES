@@ -352,7 +352,7 @@ export default function MediaEditor({ id, defaultType = 'movies', onClose, onSav
                     <Captions size={14} />Sincronizar legenda
                   </button>
                 )}
-                <button className="btn btn-sm btn-ghost" onClick={() => subRef.current.click()}><Captions size={14} />{m?.subtitle ? 'Substituir a padrão' : 'Carregar'} .srt / .vtt / .ass</button>
+                <button className="btn btn-sm btn-ghost" onClick={() => subRef.current.click()}><Captions size={14} />{m?.subtitle ? 'Substituir a padrão' : 'Carregar .srt / .vtt / .ass'}</button>
                 {m?.subtitle && (
                   <div className="sub-add">
                     <select className="input input-sm" value={addLang} onChange={(e) => setAddLang(e.target.value)} title="Língua da legenda a acrescentar">
