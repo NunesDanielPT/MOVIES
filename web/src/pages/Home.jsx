@@ -64,11 +64,13 @@ function Hero({ items }) {
   const { openDetail, listKeys, toggleList } = useStore();
   const play = usePlay();
   const [i, setI] = useState(0);
+  const [prev, setPrev] = useState(-1);
   const item = items[i];
+  const go = (n) => setI((x) => { const v = typeof n === 'function' ? n(x) : n; if (v !== x) setPrev(x); return v; });
 
   useEffect(() => {
     if (items.length < 2) return;
-    const id = setInterval(() => setI((x) => (x + 1) % items.length), 9000);
+    const id = setInterval(() => go((x) => (x + 1) % items.length), 9000);
     return () => clearInterval(id);
   }, [items.length]);
 
@@ -76,7 +78,8 @@ function Hero({ items }) {
 
   return (
     <section className="hero">
-      {items.map((it, j) => (
+      {/* só a imagem atual e a anterior (para o fade): todas desfocadas de uma vez rebentam a memória do iPhone */}
+      {items.map((it, j) => (j === i || j === prev) && (
         <div key={it.key} className={`hero-bg ${j === i ? 'on' : ''}`} style={{ backgroundImage: `url(${imageUrl(it.image_id)})` }} />
       ))}
       <div className="hero-shade" />
@@ -99,7 +102,7 @@ function Hero({ items }) {
       <img className="hero-poster" src={imageUrl(item.image_id)} alt="" key={`p-${item.key}`} />
       {items.length > 1 && (
         <div className="hero-dots">
-          {items.map((it, j) => <button key={it.key} className={j === i ? 'on' : ''} onClick={() => setI(j)} aria-label={it.title} />)}
+          {items.map((it, j) => <button key={it.key} className={j === i ? 'on' : ''} onClick={() => go(j)} aria-label={it.title} />)}
         </div>
       )}
     </section>
