@@ -227,7 +227,7 @@ export function startFileJob({ src, dest, mode = 'hardlink', label, mediaId = nu
 /* ------------------------------------------------------------------ */
 import { spawn } from 'node:child_process';
 import { S } from '../settings.js';
-import { buildArgs, pickBackend } from './ffmpeg.js';
+import { buildArgs, pickBackend, aacLayoutFilter } from './ffmpeg.js';
 import { writeLog } from './httplog.js';
 import { forgetSize } from './sizes.js';
 import os from 'node:os';
@@ -641,7 +641,7 @@ export function startAudioJob({ file, index, keepOthers = true, keep = null, lab
     args.push('-c:v', 'copy');
     [chosen, ...others].forEach((t, i) => {
       if (t.codec_name === 'aac') args.push(`-c:a:${i}`, 'copy');
-      else args.push(`-c:a:${i}`, 'aac', `-b:a:${i}`, (t.channels || 2) > 2 ? '384k' : '192k');
+      else args.push(`-c:a:${i}`, 'aac', `-b:a:${i}`, (t.channels || 2) > 2 ? '384k' : '192k', `-filter:a:${i}`, aacLayoutFilter(t.channels));
       args.push(`-disposition:a:${i}`, i === 0 ? 'default' : '0');
     });
     if (info.video.codec_name === 'hevc' && ext === '.mp4') args.push('-tag:v', 'hvc1');

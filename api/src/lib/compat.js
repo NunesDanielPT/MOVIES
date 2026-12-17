@@ -28,7 +28,7 @@ const VIDEO_OK = new Set(['h264', 'vp9', 'av1']);
  */
 function quickProbe(file, timeoutMs = 60 * 1000) {
   return new Promise((resolve, reject) => {
-    const p = spawn('ffprobe', ['-v', 'error', '-print_format', 'json', '-show_entries', 'stream=index,codec_type,codec_name,pix_fmt,channels:stream_disposition=attached_pic', file]);
+    const p = spawn('ffprobe', ['-v', 'error', '-print_format', 'json', '-show_entries', 'stream=index,codec_type,codec_name,codec_tag_string,pix_fmt,channels:stream_disposition=attached_pic', file]);
     let out = '';
     let err = '';
     const t = setTimeout(() => { try { p.kill('SIGKILL'); } catch { /* já saiu */ } reject(new Error('ffprobe demorou demasiado')); }, timeoutMs);
@@ -59,6 +59,9 @@ export function compatFromInfo(info, ext) {
     const tenBit = /10|12/.test(v.pix_fmt || '');
     const ok = (VIDEO_OK.has(v.codec_name) && !tenBit) || v.codec_name === 'hevc';
     if (!ok) issues.push(`video:${v.codec_name}${tenBit ? '-10bit' : ''}`);
+    // HEVC marcado "hev1": o Chrome toca, mas o iPhone/Safari recusa ("formato não suportado").
+    // Corrige-se só a mudar a etiqueta para hvc1 (cópia, sem reconverter).
+    else if (v.codec_name === 'hevc' && v.codec_tag_string && v.codec_tag_string !== 'hvc1' && e === 'mp4') issues.push('video:hev1');
   }
   // o browser toca a primeira faixa de áudio
   const a = info?.audio?.[0];
@@ -171,8 +174,19 @@ export async function rescanAll() {
   kick();
 }
 
+// sobe quando as regras mudam: os títulos dados como "ok" voltam a ser analisados uma vez
+const RULES_VERSION = '2'; // 2 = HEVC hev1 (iPhone)
+async function upgradeRules() {
+  const [[row]] = await pool.query("SELECT v FROM settings WHERE k = 'compat_rules'");
+  if (row?.v === RULES_VERSION) return;
+  await pool.query("UPDATE media SET compat = NULL WHERE compat = ''");
+  await pool.query("INSERT INTO settings (k, v) VALUES ('compat_rules', ?) ON DUPLICATE KEY UPDATE v = VALUES(v)", [RULES_VERSION]);
+  console.log('[compat] regras novas — a rever os títulos já analisados');
+}
+
 export function startCompatScanner() {
   if (scanner.timer) return;
+  upgradeRules().catch((e) => console.warn('[compat]', e.message));
   schedule(5 * 1000); // logo depois do arranque
   console.log('[compat] análise automática ligada');
 }

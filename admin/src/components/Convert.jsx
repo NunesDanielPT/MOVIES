@@ -20,7 +20,8 @@ export const needsFix = (compat) => compatIssues(compat).some((x) => ['audio', '
 /** frase curta a explicar o problema */
 export function compatText(compat) {
   const parts = compatIssues(compat).map((x) => (
-    x.type === 'audio' ? `áudio ${codecName(x.codec)} — o browser toca o vídeo sem som`
+    x.type === 'video' && x.codec === 'hev1' ? 'HEVC marcado hev1 — o iPhone/Safari não o abre (corrige-se em segundos, sem reconverter)'
+    : x.type === 'audio' ? `áudio ${codecName(x.codec)} — o browser toca o vídeo sem som`
       : x.type === 'video' ? `vídeo ${codecName(x.codec)} — o browser pode não o mostrar`
         : x.type === 'container' ? `ficheiro .${x.codec} — não é MP4`
           : 'não foi possível ler o ficheiro'

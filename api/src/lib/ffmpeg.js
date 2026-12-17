@@ -105,6 +105,18 @@ const NV_PRESET = { ultrafast: 'p1', superfast: 'p1', veryfast: 'p2', faster: 'p
 const BROWSER_VIDEO = new Set(['h264', 'vp9', 'av1']);
 
 /**
+ * Filtro para o encoder aac: o do ffmpeg 5 só aceita alguns layouts ("5.1(side)" ou "6 canais"
+ * sem nome falham com "Error initializing output stream … Qavg: nan").
+ * 1.º dá nome aos canais (channelmap aceita "6 canais" sem layout), depois converte se for preciso.
+ */
+export function aacLayoutFilter(srcChannels, want) {
+  const named = { 1: 'mono', 2: 'stereo', 6: '5.1', 8: '7.1' }[srcChannels];
+  const ch = want || srcChannels || 2;
+  const target = ch >= 6 ? '5.1' : ch === 1 ? 'mono' : 'stereo';
+  return [named && `channelmap=channel_layout=${named}`, (!named || named !== target) && `aformat=channel_layouts=${target}`].filter(Boolean).join(',');
+}
+
+/**
  * Decide o que fazer com vídeo e áudio e devolve os argumentos do ffmpeg.
  * info: resultado do ffprobe ({ video, audio[], subs[], duration })
  */
@@ -170,10 +182,11 @@ export function buildArgs({ src, out, info, backend, force = false }) {
     const copy = !force && o.audioMode !== 'always' && t.codec_name === 'aac' && (!chans || chans === t.channels);
     if (copy) args.push(`-c:a:${i}`, 'copy');
     else {
-      const ch = chans || t.channels || 2;
+      const ch = chans || t.channels || 2; // 3–5 canais → estéreo; 6+ → 5.1
       const br = o.audioBitrate && o.audioBitrate !== 'auto' ? o.audioBitrate : ch > 2 ? '384k' : '192k';
       args.push(`-c:a:${i}`, 'aac', `-b:a:${i}`, br);
-      if (chans) args.push(`-ac:a:${i}`, String(chans));
+      // 1.º dá nome aos canais (channelmap aceita "6 canais" sem layout), depois converte se for preciso
+      args.push(`-filter:a:${i}`, aacLayoutFilter(t.channels, ch));
     }
     args.push(`-disposition:a:${i}`, i === 0 ? 'default' : '0');
   });
