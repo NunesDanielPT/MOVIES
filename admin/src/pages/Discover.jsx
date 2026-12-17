@@ -5,6 +5,7 @@ import {
 } from 'lucide-react';
 import TorrentGroups from '../components/TorrentGroups.jsx';
 import SeasonBrowser from '../components/SeasonBrowser.jsx';
+import { useDownloadTarget } from '../components/DownloadTarget.jsx';
 import { AvailabilityTags, existsFor } from '../components/Availability.jsx';
 import { api, timeAgo } from '../api.js';
 import { Segmented, Spinner, Empty, useToast, useConfirm, Poster, Modal } from '../components/ui.jsx';
@@ -16,6 +17,7 @@ import { Segmented, Spinner, Empty, useToast, useConfirm, Poster, Modal } from '
  */
 export default function Discover() {
   const toast = useToast();
+  const pickTarget = useDownloadTarget();
   const confirm = useConfirm();
   const [q, setQ] = useState('');
   const [type, setType] = useState('all');
@@ -50,13 +52,17 @@ export default function Discover() {
 
   const patch = (imdbid, p) => setData((d) => (d ? { ...d, results: d.results.map((r) => (r.imdbid === imdbid ? { ...r, ...p } : r)) } : d));
 
-  async function download(item, t, season, { quiet = false } = {}) {
+  async function download(item, t, season, { quiet = false, target } = {}) {
     const dup = quiet ? null : existsFor(item, t);
     if (dup && !(await confirm({ title: 'Já existe', message: `${dup} Descarregar na mesma?`, confirmLabel: 'Descarregar na mesma' }))) return false;
+    // noutra máquina da rede? (só pergunta se algum servidor do APIMesh deixar)
+    const peer = target !== undefined ? target : await pickTarget({ title: `${item.title}${t.quality ? ` · ${t.quality}` : ''}` });
+    if (peer === null) return false;
     try {
-      await api('/admin/discover/download', {
+      const r = await api('/admin/discover/download', {
         method: 'POST',
         body: {
+          peer: peer || undefined,
           magnet: t.magnet || undefined,
           url: t.magnet ? undefined : t.download,
           label: item.type === 'series' ? 'Séries' : 'Filmes',
@@ -67,7 +73,7 @@ export default function Discover() {
           },
         },
       });
-      if (!quiet) toast(`${item.title}${t.quality ? ` (${t.quality})` : ''} enviado para o uTorrent`);
+      if (!quiet) toast(`${item.title}${t.quality ? ` (${t.quality})` : ''} enviado para o uTorrent${r.peer ? ` de ${r.peer}` : ''}`);
       return true;
     } catch (err) { toast(err.message, 'error'); return false; }
   }

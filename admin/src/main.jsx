@@ -11,6 +11,7 @@ import ReactDOM from 'react-dom/client';
 import { BrowserRouter } from 'react-router-dom';
 import App from './App.jsx';
 import { ToastProvider, ConfirmProvider } from './components/ui.jsx';
+import { DownloadTargetProvider } from './components/DownloadTarget.jsx';
 import './styles.css';
 
 ReactDOM.createRoot(document.getElementById('root')).render(
@@ -18,7 +19,9 @@ ReactDOM.createRoot(document.getElementById('root')).render(
     <BrowserRouter basename="/admin">
       <ToastProvider>
         <ConfirmProvider>
-          <App />
+          <DownloadTargetProvider>
+            <App />
+          </DownloadTargetProvider>
         </ConfirmProvider>
       </ToastProvider>
     </BrowserRouter>

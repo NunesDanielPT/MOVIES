@@ -5,6 +5,7 @@ import TorrentGroups from '../components/TorrentGroups.jsx';
 import { existsFor } from '../components/Availability.jsx';
 import { api, timeAgo } from '../api.js';
 import { Segmented, Spinner, Empty, useToast, useConfirm, Poster } from '../components/ui.jsx';
+import { useDownloadTarget } from '../components/DownloadTarget.jsx';
 
 const STATUS = {
   pending: { label: 'Pendente', tone: 'warn' },
@@ -15,6 +16,7 @@ const STATUS = {
 
 export default function Requests() {
   const toast = useToast();
+  const pickTarget = useDownloadTarget();
   const confirm = useConfirm();
   const [filter, setFilter] = useState('pending');
   const [items, setItems] = useState(null);
@@ -50,16 +52,19 @@ export default function Requests() {
   async function download(rq, t) {
     const dup = existsFor({ type: rq.type, inLibrary: rq.in_library, network: (rq.in_network || []).map((server) => ({ server, seasons: {} })) }, t);
     if (dup && rq.type !== 'series' && !(await confirm({ title: 'Já existe', message: `${dup} Descarregar na mesma?`, confirmLabel: 'Descarregar na mesma' }))) return;
+    const peer = await pickTarget({ title: `${rq.title}${t.quality ? ` · ${t.quality}` : ''}` });
+    if (peer === null) return;
     try {
-      await api('/admin/discover/download', {
+      const res = await api('/admin/discover/download', {
         method: 'POST',
         body: {
+          peer: peer || undefined,
           magnet: t.magnet || undefined, url: t.magnet ? undefined : t.download,
           label: rq.type === 'series' ? 'Séries' : 'Filmes', requestId: rq.id,
           meta: { type: rq.type, imdbid: rq.imdbid, title: rq.title, year: rq.year, poster: rq.poster, ...(checks[rq.id]?.meta || {}) },
         },
       });
-      toast(`${rq.title}${t.quality ? ` (${t.quality})` : ''} enviado para o uTorrent — pedido aprovado`);
+      toast(`${rq.title}${t.quality ? ` (${t.quality})` : ''} enviado para o uTorrent${res.peer ? ` de ${res.peer}` : ''} — pedido aprovado`);
       setChecks((c) => ({ ...c, [rq.id]: { ...c[rq.id], torrents: c[rq.id].torrents.map((x) => (x === t ? { ...x, inClient: true } : x)) } }));
       setItems((l) => l.map((x) => (x.id === rq.id && x.status === 'pending' ? { ...x, status: 'approved' } : x)));
     } catch (e) { toast(e.message, 'error'); }

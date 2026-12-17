@@ -12,6 +12,9 @@
  *   PUT     /api/mesh/edit/media/:id/markers          → intro e créditos (episódio/temporada/série)
  *   GET     /api/mesh/edit/media/:id/waveform         → onda do som (timelines)
  *   GET/PUT /api/mesh/edit/series/:name               → série (episódios; informação e capa de todos)
+ *
+ * Download (só se o token tiver "Pode descarregar"):
+ *   POST    /api/mesh/download                        → põe um magnet/URL no uTorrent deste servidor
  */
 import { Router } from 'express';
 import { asyncHandler, HttpError } from '../lib/util.js';
@@ -28,12 +31,30 @@ import { saveMarkers, saveStart } from '../lib/markers.js';
 import { diskReport } from '../lib/disks.js';
 import { waveform, waveParams } from '../lib/waveform.js';
 import { writeAudit } from '../lib/audit.js';
+import { addDownload } from '../lib/downloads.js';
 
 const r = Router();
 r.use('/mesh', meshAuth);
 
 r.get('/mesh/info', asyncHandler(async (req, res) => {
-  res.json({ ...(await localInfo()), you: req.meshToken.label, stream: req.meshToken.allowStream, edit: req.meshToken.allowEdit });
+  res.json({ ...(await localInfo()), you: req.meshToken.label, stream: req.meshToken.allowStream, edit: req.meshToken.allowEdit, download: req.meshToken.allowDownload });
+}));
+
+// download no meu uTorrent, pedido por outro servidor (só com "Pode descarregar")
+r.post('/mesh/download', asyncHandler(async (req, res) => {
+  if (!req.meshToken.allowDownload) return res.status(403).json({ error: 'Este token não pode descarregar aqui', code: 'mesh_download_denied' });
+  const { magnet, url, label, meta } = req.body || {};
+  const m = meta && typeof meta === 'object' ? {
+    type: meta.type, imdbid: /^tt\d+$/.test(meta.imdbid || '') ? meta.imdbid : null, title: String(meta.title || '').slice(0, 255) || null,
+    year: meta.year || null, imdbrating: meta.imdbrating || null, poster: meta.poster || null, genre: meta.genre || null, plot: meta.plot || null,
+    season: meta.season || null,
+  } : null;
+  const { hash } = await addDownload({ magnet, url, label: ['Filmes', 'Séries'].includes(label) ? label : undefined, meta: m });
+  await audit(req, {
+    action: 'mesh.download', label: 'Descarregou pelo APIMesh', entityType: 'torrent', entityId: hash || null, entityName: m?.title || null,
+    summary: `Download pedido por "${req.meshToken.label}"${m?.imdbid ? ` · ${m.imdbid}` : ''}`,
+  });
+  res.status(201).json({ ok: true, hash });
 }));
 
 // discos deste servidor para o painel dos outros (APIMesh → Discos): nomes, espaço, leitura/escrita.

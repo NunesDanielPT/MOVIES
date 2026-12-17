@@ -19,7 +19,8 @@ import { diskReport, listMounts, torrentDirReport } from '../lib/disks.js';
 import { searchSubtitles, fetchSubtitle, bestSubtitle, bestSubtitleFor, langName, releaseTokens } from '../lib/opensubs.js';
 import { detectHardware, pickBackend, OPTIONS as FFMPEG_OPTIONS } from '../lib/ffmpeg.js';
 import { titleDetails } from '../lib/imdbDetails.js';
-import { listTokens, createToken, updateToken, deleteToken, listPeers, addPeer, updatePeer, deletePeer, checkPeer, testPeer, refreshPeerCatalog, meshOverview, makeInvite, parseInvite, localInfo, networkLibrary, networkAvailability, isRemoteId, peerEdit, toRemoteId, peersDisks } from '../lib/mesh.js';
+import { listTokens, createToken, updateToken, deleteToken, listPeers, addPeer, updatePeer, deletePeer, checkPeer, testPeer, refreshPeerCatalog, meshOverview, makeInvite, parseInvite, localInfo, networkLibrary, networkAvailability, isRemoteId, peerEdit, peerDownload, toRemoteId, peersDisks } from '../lib/mesh.js';
+import { addDownload } from '../lib/downloads.js';
 import { startImdbBulk, imdbBulkStatus, cancelImdbBulk } from '../lib/imdbBulk.js';
 import { DRIVERS, browseSource, sourceFields, listTargets, previewMigration, startMigration, migrationStatus, cancelMigration } from '../lib/migration/index.js';
 import { queryLogs, getLog, logStats, clearLogs } from '../lib/httplog.js';
@@ -1665,25 +1666,16 @@ r.post('/admin/requests/check', asyncHandler(async (req, res) => {
  * body: { magnet?, url?, label?, meta?: { type, imdbid, title, year, imdbrating, poster, genre, plot, season } }
  */
 r.post('/admin/discover/download', asyncHandler(async (req, res) => {
-  const { magnet, url, label, meta, requestId } = req.body || {};
-  const link = magnet || url;
-  if (!link) throw new HttpError(400, 'Sem magnet/URL');
-  const added = await ut().addLink(link);
-  const hash = added.hash;
+  const { magnet, url, label, meta, requestId, peer } = req.body || {};
+  // noutra máquina da rede (APIMesh, se o dono deixar)
+  if (peer) {
+    const r2 = await peerDownload(peer, { magnet, url, label, meta });
+    if (requestId) await pool.query("UPDATE requests SET status = 'approved' WHERE id = ? AND status = 'pending'", [requestId]);
+    res.locals.audit = { entityId: r2.hash || null, entityName: meta?.title || null, summary: `em ${r2.peer} (APIMesh) · ${meta?.type || ''} ${meta?.imdbid || ''}${requestId ? ' · a partir de um pedido' : ''}` };
+    return res.status(201).json({ ok: true, hash: r2.hash, peer: r2.peer });
+  }
+  const { hash } = await addDownload({ magnet, url, label, meta, requestId });
   res.locals.audit = { entityId: hash, entityName: meta?.title || null, summary: `${meta?.type || ''} ${meta?.imdbid || ''}${requestId ? ' · a partir de um pedido' : ''}` };
-  if (hash && meta) {
-    await pool.query(
-      `REPLACE INTO torrent_meta (hash, type, imdbid, title, year, imdbrating, poster, genre, plot, season)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      [hash, meta.type === 'series' ? 'series' : 'movies', meta.imdbid || null, meta.title || null, meta.year || null,
-        meta.imdbrating || null, meta.poster || null, meta.genre || null, meta.plot || null, meta.season || null]
-    );
-  }
-  if (hash && label) {
-    setTimeout(() => ut().setProperties(hash, { label }).catch(() => {}), 1500);
-  }
-  // descarregado a partir de um pedido → passa a "aprovado"
-  if (requestId) await pool.query("UPDATE requests SET status = 'approved' WHERE id = ? AND status = 'pending'", [requestId]);
   res.status(201).json({ ok: true, hash });
 }));
 
@@ -1790,6 +1782,12 @@ const migJob = (b = {}) => ({
 });
 
 /* ---------------- APIMesh ---------------- */
+// servidores da rede onde posso descarregar (o dono deu "Pode descarregar")
+r.get('/admin/mesh/download-targets', asyncHandler(async (req, res) => {
+  const peers = (await listPeers()).filter((p) => p.enabled && p.can_download);
+  res.json({ me: S.mesh?.name || S.siteName, peers: peers.map((p) => ({ id: p.id, name: p.name, status: p.status, last_error: p.last_error ? true : undefined })) });
+}));
+
 r.get('/admin/mesh', asyncHandler(async (req, res) => {
   res.json({
     settings: { enabled: S.mesh.enabled, name: S.mesh.name, showRemote: S.mesh.showRemote },
@@ -1805,7 +1803,7 @@ r.get('/admin/mesh/library', asyncHandler(async (req, res) => {
 
 r.post('/admin/mesh/tokens', asyncHandler(async (req, res) => {
   const b = req.body || {};
-  const t = await createToken({ label: b.label, allowStream: b.allowStream !== false, allowEdit: !!b.allowEdit, by: req.user?.username });
+  const t = await createToken({ label: b.label, allowStream: b.allowStream !== false, allowEdit: !!b.allowEdit, allowDownload: !!b.allowDownload, by: req.user?.username });
   const url = String(b.myUrl || '').trim();
   res.locals.audit = { entityId: t.id, entityName: t.label, summary: `Token criado para "${t.label}"${b.allowStream === false ? ' (só catálogo)' : ''}` };
   res.status(201).json({ ...t, invite: url ? makeInvite({ url, token: t.token, name: S.mesh.name || S.siteName }) : null });
@@ -1813,7 +1811,7 @@ r.post('/admin/mesh/tokens', asyncHandler(async (req, res) => {
 r.put('/admin/mesh/tokens/:id', asyncHandler(async (req, res) => {
   await updateToken(req.params.id, req.body || {});
   const b = req.body || {};
-  res.locals.audit = { entityId: req.params.id, summary: b.revoked === true ? 'Token revogado' : b.revoked === false ? 'Token reativado' : b.allowEdit === true ? 'Pode editar os meus títulos' : b.allowEdit === false ? 'Deixou de poder editar' : 'Token alterado' };
+  res.locals.audit = { entityId: req.params.id, summary: b.revoked === true ? 'Token revogado' : b.revoked === false ? 'Token reativado' : b.allowEdit === true ? 'Pode editar os meus títulos' : b.allowEdit === false ? 'Deixou de poder editar' : b.allowDownload === true ? 'Pode descarregar no meu uTorrent' : b.allowDownload === false ? 'Deixou de poder descarregar' : 'Token alterado' };
   res.json({ ok: true });
 }));
 r.delete('/admin/mesh/tokens/:id', asyncHandler(async (req, res) => {

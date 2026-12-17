@@ -393,9 +393,11 @@ const USER_COLUMNS = [
 
 // APIMesh: tokens que dou a outros servidores e servidores a que estou ligado
 const MESH_TOKEN_COLUMNS = [
+  ['mesh_tokens', 'allow_download', 'TINYINT(1) NOT NULL DEFAULT 0'], // quem tem este token pode pôr downloads no meu uTorrent
   ['mesh_tokens', 'allow_edit', 'TINYINT(1) NOT NULL DEFAULT 0'], // quem tem este token pode editar informação/capa/legendas/intro (nunca ficheiros)
 ];
 const MESH_PEER_COLUMNS = [
+  ['mesh_peers', 'can_download', 'TINYINT(1) NOT NULL DEFAULT 0'], // o dono deixa-me pôr downloads no uTorrent dele
   ['mesh_peers', 'can_edit', 'TINYINT(1) NOT NULL DEFAULT 0'],    // o dono deu-me permissão para editar os títulos dele
 ];
 const REQUEST_COLUMNS = [

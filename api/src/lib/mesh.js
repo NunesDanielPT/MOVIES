@@ -45,24 +45,25 @@ const parseRemote = (rid) => {
 /* ================= tokens (quem pode ver o meu catálogo) ================= */
 
 export async function listTokens() {
-  const [rows] = await pool.query('SELECT id, label, token_prefix, allow_stream, allow_edit, created_by, created_at, last_used_at, last_ip, last_server, uses, revoked FROM mesh_tokens ORDER BY created_at DESC');
-  return rows.map((r) => ({ ...r, allow_stream: !!r.allow_stream, allow_edit: !!r.allow_edit, revoked: !!r.revoked }));
+  const [rows] = await pool.query('SELECT id, label, token_prefix, allow_stream, allow_edit, allow_download, created_by, created_at, last_used_at, last_ip, last_server, uses, revoked FROM mesh_tokens ORDER BY created_at DESC');
+  return rows.map((r) => ({ ...r, allow_stream: !!r.allow_stream, allow_edit: !!r.allow_edit, allow_download: !!r.allow_download, revoked: !!r.revoked }));
 }
 
-export async function createToken({ label, allowStream = true, allowEdit = false, by }) {
+export async function createToken({ label, allowStream = true, allowEdit = false, allowDownload = false, by }) {
   const name = String(label || '').trim().slice(0, 120);
   if (!name) throw new HttpError(400, 'Dá um nome ao token (ex.: o nome da pessoa ou do servidor)');
   const token = `mfx_${crypto.randomBytes(24).toString('hex')}`;
   const id = crypto.randomBytes(12).toString('hex');
-  await pool.query('INSERT INTO mesh_tokens (id, label, token_hash, token_prefix, allow_stream, allow_edit, created_by) VALUES (?, ?, ?, ?, ?, ?, ?)',
-    [id, name, sha(token), token.slice(0, 12), allowStream ? 1 : 0, allowEdit ? 1 : 0, by || null]);
+  await pool.query('INSERT INTO mesh_tokens (id, label, token_hash, token_prefix, allow_stream, allow_edit, allow_download, created_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+    [id, name, sha(token), token.slice(0, 12), allowStream ? 1 : 0, allowEdit ? 1 : 0, allowDownload ? 1 : 0, by || null]);
   return { id, label: name, token };
 }
 
-export async function updateToken(id, { revoked, allowStream, allowEdit, label }) {
+export async function updateToken(id, { revoked, allowStream, allowEdit, allowDownload, label }) {
   const sets = [];
   const args = [];
   if (allowEdit !== undefined) { sets.push('allow_edit = ?'); args.push(allowEdit ? 1 : 0); }
+  if (allowDownload !== undefined) { sets.push('allow_download = ?'); args.push(allowDownload ? 1 : 0); }
   if (revoked !== undefined) { sets.push('revoked = ?'); args.push(revoked ? 1 : 0); }
   if (allowStream !== undefined) { sets.push('allow_stream = ?'); args.push(allowStream ? 1 : 0); }
   if (label) { sets.push('label = ?'); args.push(String(label).slice(0, 120)); }
@@ -84,9 +85,9 @@ export async function meshAuth(req, res, next) {
     const h = req.headers.authorization || '';
     const token = (h.startsWith('Bearer ') ? h.slice(7) : '') || req.headers['x-mesh-token'] || req.query.mt;
     if (!token || !String(token).startsWith('mfx_')) throw new HttpError(401, 'Token do APIMesh em falta');
-    const [[row]] = await pool.query('SELECT id, label, allow_stream, allow_edit, revoked FROM mesh_tokens WHERE token_hash = ?', [sha(token)]);
+    const [[row]] = await pool.query('SELECT id, label, allow_stream, allow_edit, allow_download, revoked FROM mesh_tokens WHERE token_hash = ?', [sha(token)]);
     if (!row || row.revoked) throw new HttpError(401, 'Token do APIMesh inválido ou revogado');
-    req.meshToken = { id: row.id, label: row.label, allowStream: !!row.allow_stream, allowEdit: !!row.allow_edit };
+    req.meshToken = { id: row.id, label: row.label, allowStream: !!row.allow_stream, allowEdit: !!row.allow_edit, allowDownload: !!row.allow_download };
     // regista o uso (no máximo uma vez por minuto por token, para não escrever a cada pedaço de vídeo)
     if (Date.now() - (lastTouch.get(row.id) || 0) > 60000) {
       lastTouch.set(row.id, Date.now());
@@ -165,7 +166,7 @@ export async function testPeer({ url, token }) {
 
 export async function listPeers({ withToken = false } = {}) {
   const [rows] = await pool.query('SELECT * FROM mesh_peers ORDER BY created_at');
-  return rows.map((p) => ({ ...p, enabled: !!p.enabled, can_edit: !!p.can_edit, token: withToken ? p.token : `${p.token.slice(0, 12)}…` }));
+  return rows.map((p) => ({ ...p, enabled: !!p.enabled, can_edit: !!p.can_edit, can_download: !!p.can_download, token: withToken ? p.token : `${p.token.slice(0, 12)}…` }));
 }
 
 async function getPeer(id) {
@@ -215,8 +216,8 @@ export async function checkPeer(id) {
   const p = await getPeer(id);
   if (!p) throw new HttpError(404, 'Servidor não encontrado');
   const t = await testPeer(p);
-  await pool.query('UPDATE mesh_peers SET status = ?, last_error = ?, last_checked = NOW(), latency_ms = ?, remote_name = COALESCE(?, remote_name), remote_version = COALESCE(?, remote_version), movies = COALESCE(?, movies), series = COALESCE(?, series), episodes = COALESCE(?, episodes), can_edit = COALESCE(?, can_edit) WHERE id = ?',
-    [t.ok ? 'ok' : 'error', t.ok ? null : String(t.error).slice(0, 1000), t.latency, t.info?.name || null, t.info ? String(t.info.mesh) : null, t.info?.movies ?? null, t.info?.series ?? null, t.info?.episodes ?? null, t.info ? (t.info.edit ? 1 : 0) : null, id]);
+  await pool.query('UPDATE mesh_peers SET status = ?, last_error = ?, last_checked = NOW(), latency_ms = ?, remote_name = COALESCE(?, remote_name), remote_version = COALESCE(?, remote_version), movies = COALESCE(?, movies), series = COALESCE(?, series), episodes = COALESCE(?, episodes), can_edit = COALESCE(?, can_edit), can_download = COALESCE(?, can_download) WHERE id = ?',
+    [t.ok ? 'ok' : 'error', t.ok ? null : String(t.error).slice(0, 1000), t.latency, t.info?.name || null, t.info ? String(t.info.mesh) : null, t.info?.movies ?? null, t.info?.series ?? null, t.info?.episodes ?? null, t.info ? (t.info.edit ? 1 : 0) : null, t.info ? (t.info.download ? 1 : 0) : null, id]);
   if (t.ok) cache.delete(id);
   return { ...t, peer: await getPeer(id) };
 }
@@ -541,6 +542,26 @@ export async function peerEdit(rid, method, sub = '', body = undefined, params =
     if (st === 403 && e.response?.data?.code === 'mesh_edit_denied') {
       pool.query('UPDATE mesh_peers SET can_edit = 0 WHERE id = ?', [peer.id]).catch(() => {});
       throw new HttpError(403, `"${peer.name}" não te deu permissão para editar os títulos dele (no APIMesh dele: "Pode editar" no token que te deu).`);
+    }
+    throw new HttpError(st && st < 500 ? st : 502, `${peer.name}: ${e.response?.data?.error || peerError(e, peer)}`);
+  }
+}
+
+/**
+ * Download no uTorrent de outro servidor (/api/mesh/download). O dono decide ("Pode descarregar"
+ * no token que me deu); o torrent fica lá e é importado para a biblioteca dele.
+ */
+export async function peerDownload(peerId, body) {
+  const peer = (await listPeers({ withToken: true })).find((p) => p.id === peerId);
+  if (!peer || !peer.enabled) throw new HttpError(404, 'Servidor da rede não encontrado');
+  try {
+    const { data } = await http.post(`${peer.url}/mesh/download`, body, { headers: peerHeaders(peer), timeout: 45000 });
+    return { ...data, peer: peer.name };
+  } catch (e) {
+    const st = e.response?.status;
+    if (st === 403 && e.response?.data?.code === 'mesh_download_denied') {
+      pool.query('UPDATE mesh_peers SET can_download = 0 WHERE id = ?', [peer.id]).catch(() => {});
+      throw new HttpError(403, `"${peer.name}" não te deu permissão para descarregar lá (no APIMesh dele: "Pode descarregar" no token que te deu).`);
     }
     throw new HttpError(st && st < 500 ? st : 502, `${peer.name}: ${e.response?.data?.error || peerError(e, peer)}`);
   }

@@ -1243,3 +1243,11 @@ input[type='checkbox'], input[type='radio'] { accent-color: var(--accent); width
 .side-block { min-width: 0; grid-template-columns: minmax(0, 1fr); }
 .os-head { display: flex; align-items: center; gap: 8px; margin-bottom: 12px; }
 .os-head select { width: auto; }
+
+/* ---------- descarregar onde? (APIMesh) ---------- */
+.target-list { display: grid; gap: 8px; }
+.target-opt { display: flex; align-items: center; gap: 12px; width: 100%; padding: 12px 14px; border-radius: var(--radius-sm); border: 1px solid var(--border-2); background: var(--panel-2); color: var(--text); text-align: left; cursor: pointer; font: inherit; }
+.target-opt:hover { border-color: var(--accent); background: var(--hover); }
+.target-opt.last { border-color: rgba(229, 9, 20, 0.5); }
+.target-opt .grow { display: grid; gap: 2px; }
+.target-opt svg { color: var(--accent-2); flex: none; }

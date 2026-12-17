@@ -4,6 +4,7 @@ import { api } from '../api.js';
 import { Spinner, useToast } from './ui.jsx';
 import TorrentGroups from './TorrentGroups.jsx';
 import { parseEpisode, existsFor } from './Availability.jsx';
+import { useDownloadTarget } from './DownloadTarget.jsx';
 
 const pad = (n) => String(n).padStart(2, '0');
 const code = (s, e) => `S${pad(s)}E${pad(e)}`;
@@ -36,6 +37,7 @@ async function fetchTorrents(item, season, episode) {
  * pesquisa do pack da temporada, pesquisa por episódio e "procurar todos os episódios em falta".
  */
 export default function SeasonBrowser({ item, onDownload }) {
+  const pickTarget = useDownloadTarget();
   const toast = useToast();
   const [data, setData] = useState(null);
   const [error, setError] = useState('');
@@ -123,11 +125,13 @@ export default function SeasonBrowser({ item, onDownload }) {
   async function sendMissing() {
     const chosen = missing.rows.filter((r) => r.checked && r.candidates?.length).map((r) => ({ r, t: r.candidates[r.pick] }));
     if (!chosen.length) return;
+    const target = await pickTarget({ title: `${item.title} · T${missing.season} · ${chosen.length} episódio(s)` }); // uma pergunta para todos
+    if (target === null) return;
     setSending(true);
     let ok = 0;
     for (const { r, t } of chosen) {
       // eslint-disable-next-line no-await-in-loop
-      const sent = await onDownload(item, t, missing.season, { quiet: true });
+      const sent = await onDownload(item, t, missing.season, { quiet: true, target });
       if (sent) {
         ok++;
         setMissing((m) => ({ ...m, rows: m.rows.map((x) => (x.episode === r.episode ? { ...x, checked: false, sent: true } : x)) }));
