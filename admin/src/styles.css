@@ -1021,6 +1021,29 @@ input[type='checkbox'], input[type='radio'] { accent-color: var(--accent); width
   .disk-row { grid-template-columns: 1fr; }
   .editor-poster { width: 110px; }
   .w-num { width: 64px; }
+  /* qualquer tabela desliza dentro do seu contentor (não empurra a página para o lado) */
+  *:has(> .table) { overflow-x: auto; -webkit-overflow-scrolling: touch; max-width: 100%; }
+  .grow, .side-block, .editor-main { min-width: 0; }
+
+  /* editor: blocos da coluna lateral a toda a largura */
+  .editor-side { flex-direction: row; flex-wrap: wrap; align-items: flex-start; }
+  .editor-side > .editor-poster { flex: 0 0 110px; }
+  .editor-side > .btn-col { flex: 1 1 150px; }
+  .editor-side > :not(.editor-poster):not(.btn-col) { flex: 1 1 100%; min-width: 0; }
+
+  /* pedidos: poster + texto, botões por baixo */
+  .request { flex-wrap: wrap; align-items: flex-start; gap: 12px; padding: 12px; }
+  .request > .grow { flex: 1 1 calc(100% - 80px); }
+  .request .row-actions { flex: 1 1 100%; display: flex; flex-wrap: wrap; gap: 6px; justify-content: flex-start; }
+  .request .row-actions .btn { flex: 1 1 auto; justify-content: center; }
+
+  /* erros mais frequentes (logs) */
+  .top-error { flex-wrap: wrap; gap: 6px 8px; }
+  .top-error .grow.ellipsis { flex: 1 1 100%; order: 5; white-space: normal; word-break: break-word; }
+
+  /* cabeçalhos de cartões com texto ao lado */
+  .card-head { flex-wrap: wrap; gap: 8px; }
+  .row-actions { flex-wrap: wrap; }
 }
 
 /* ---------- conversões ---------- */
