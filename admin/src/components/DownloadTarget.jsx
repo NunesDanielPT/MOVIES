@@ -9,7 +9,7 @@
 import { createContext, useCallback, useContext, useRef, useState } from 'react';
 import { Server, HardDrive } from 'lucide-react';
 import { api } from '../api.js';
-import { Modal } from './ui.jsx';
+import { Modal, useToast } from './ui.jsx';
 
 const Ctx = createContext(async () => '');
 export const useDownloadTarget = () => useContext(Ctx);
@@ -18,10 +18,16 @@ const LAST = 'admin.downloadTarget';
 let cached = { at: 0, list: null };
 
 async function loadTargets() {
-  if (cached.list && Date.now() - cached.at < 60 * 1000) return cached.list;
-  const d = await api('/admin/mesh/download-targets').catch(() => ({ peers: [] }));
-  cached = { at: Date.now(), list: d };
-  return d;
+  if (cached.list && Date.now() - cached.at < 15 * 1000) return cached.list;
+  try {
+    const d = await api('/admin/mesh/download-targets');
+    cached = { at: Date.now(), list: d };
+    return d;
+  } catch (e) {
+    // não guarda o erro: na próxima tenta outra vez (e avisa, em vez de descarregar aqui calado)
+    console.warn('[descarregar onde?]', e);
+    return { peers: [], error: e.message };
+  }
 }
 /** depois de mudar permissões no APIMesh */
 export const forgetTargets = () => { cached = { at: 0, list: null }; };
@@ -29,9 +35,11 @@ export const forgetTargets = () => { cached = { at: 0, list: null }; };
 export function DownloadTargetProvider({ children }) {
   const [state, setState] = useState(null);
   const resolver = useRef();
+  const toast = useToast();
 
   const pick = useCallback(async ({ title } = {}) => {
     const d = await loadTargets();
+    if (d.error) toast(`Não consegui ver as máquinas da rede (${d.error}) — vai para este servidor`, 'error');
     if (!d.peers?.length) return '';
     return new Promise((resolve) => {
       resolver.current = resolve;
