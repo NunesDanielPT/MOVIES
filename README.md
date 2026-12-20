@@ -153,6 +153,17 @@ Os botões **Saltar intro** e **Próximo episódio** usam as marcas de cada epis
 
  `http://rest.opensubtitles.org/search/imdbid-{imdbid}` por defeito — o URL, o User-Agent e as línguas mudam-se em **Definições → Legendas**. Ao importar, se o torrent não trouxer legenda, a melhor na língua preferida é guardada automaticamente; no editor de cada título podes escolher outra; há um botão para preencher todos os títulos sem legenda.
 
+### ⏱️ Legendas acertadas automaticamente (filmes e séries)
+
+Legendas com atraso ou adiantamento corrigem-se sozinhas (`api/src/lib/subalign.js`, sem dependências novas):
+
+- O som do vídeo é lido inteiro e transformado num sinal de "há voz?" de 0,1 em 0,1 s. A legenda dá o mesmo sinal ("há fala?"), sem as linhas que não são diálogo (`[música]`, `♪`). Os dois são comparados por correlação cruzada, até ±10 min, com uma precisão de cerca de 0,1 s.
+- Também corrige a **velocidade**: uma legenda feita para 25 fps num vídeo a 23,976 fps começa certa e vai-se atrasando. Testam-se as conversões típicas entre 23,976, 24 e 25 fps.
+- O resultado tem uma **nota**. Só se grava quando a nota é segura. Se o desvio muda a meio do filme (cortes, versão estendida), a legenda fica marcada como "parece ser de outra versão" e não é alterada.
+- **No editor de sincronização** (*Sincronizar legenda* ou *Testar* no OpenSubtitles), o botão **Acertar automaticamente** põe o atraso e a velocidade na timeline, para confirmares antes de guardar.
+- **Na janela da série**, *Acertar legendas* corrige a temporada inteira.
+- **Sozinho**: cada legenda guardada é verificada uma vez, em Tarefas, um título de cada vez e com prioridade baixa (Definições → *Acertar o atraso das legendas sozinho*, ou `SUBTITLE_AUTO_SYNC=false`). As legendas acertadas à mão nunca são alteradas; uma legenda nova volta a ser verificada.
+
 ### 🎬 IMDb
 
  a pesquisa usa o endpoint público `https://v3.sg.media-imdb.com/suggestion/x/{search}.json?includeVideos=0` (título, ano, poster — sem chave). Com uma chave OMDb opcional também preenche rating, sinopse e géneros; nos filmes vindos da API YTS esses dados já vêm incluídos.

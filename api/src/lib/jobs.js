@@ -312,6 +312,9 @@ function pumpSubs() {
     .finally(() => { stoppers.delete(next.job.id); subRunning = false; pumpSubs(); });
 }
 
+/** há tarefas de legendas a correr ou em fila? (a verificação automática espera que acabem) */
+export const subsBusy = () => subRunning || subQueue.length > 0;
+
 /**
  * Extrai a legenda embutida de um ficheiro, na fila (uma de cada vez).
  * onVtt(vtt) é chamado se encontrar legenda.
@@ -350,6 +353,7 @@ export function startSubsTask({ label, run }) {
         progress: (p, phase) => update(job, { progress: Math.round(p * 10) / 10, phase: phase || null }),
         stopped: () => stop,
         done: (method) => update(job, { method }),
+        set: (patch) => update(job, patch), // ex.: { result } para o painel ler no fim
       });
       if (stop) { const e = new Error('Cancelada'); e.cancelled = true; throw e; }
     },

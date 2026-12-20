@@ -54,6 +54,22 @@ export default function SeriesModal({ name, onClose, onChanged }) {
     } catch (e) { toast(e.message, 'error'); }
   }
 
+  // acertar o atraso/velocidade das legendas da temporada (fila das legendas); recarrega quando acabar
+  async function alignSeason(eps) {
+    try {
+      const withSub = eps.filter((e) => e.has_subtitle);
+      const r = await api('/admin/subtitles/align', { method: 'POST', body: { ids: withSub.map((e) => e.id), name: `${s?.name || name} T${season}` } });
+      toast(`${r.queued} legenda(s) na fila — vê o progresso em Tarefas`, 'info');
+      const poll = async () => {
+        const j = (await api('/admin/jobs').catch(() => [])).find((x) => x.id === r.job);
+        if (j && (j.state === 'queued' || j.state === 'running')) return setTimeout(poll, 5000);
+        if (j) toast(j.state === 'error' ? j.error : `Legendas: ${j.method || 'terminado'}`, j.state === 'error' ? 'error' : 'success');
+        load().catch(() => {});
+      };
+      setTimeout(poll, 5000);
+    } catch (e) { toast(e.message, 'error'); }
+  }
+
   const load = async () => {
     const d = await api(`/admin/series/${encodeURIComponent(name)}`);
     setS(d);
@@ -212,6 +228,9 @@ export default function SeriesModal({ name, onClose, onChanged }) {
                 <div className="convert-block convert-bar">
                   <span className="small"><Clapperboard size={14} /> Intro e créditos da temporada {season}: <b>{auto}</b> detetado(s) automaticamente · <b>{manual}</b> marcado(s) à mão · <b>{current.episodes.length - auto - manual}</b> sem marcas.</span>
                   <button className="btn btn-sm btn-ghost" onClick={() => detectSeason(current.episodes[0])} title="Compara o som e a imagem dos episódios (corre em Tarefas; as marcas feitas à mão ficam)"><Wand2 size={14} />Detetar automaticamente</button>
+                  {current.episodes.some((e) => e.has_subtitle) && (
+                    <button className="btn btn-sm btn-ghost" onClick={() => alignSeason(current.episodes)} title="Compara as frases das legendas com a voz de cada episódio e corrige o atraso/velocidade (corre em Tarefas)"><Captions size={14} />Acertar legendas</button>
+                  )}
                 </div>
               );
             })()}
@@ -284,7 +303,7 @@ export default function SeriesModal({ name, onClose, onChanged }) {
                   {!R && !busyJob(e) && (isMp4(e.ext)
                     ? <button className="icon-btn" onClick={() => convert([e], true)} title="Reconverter com as definições atuais do ffmpeg"><RefreshCw size={15} /></button>
                     : <button className="icon-btn" onClick={() => convert([e])} title="Converter para MP4"><Wand2 size={15} /></button>)}
-                  {e.has_subtitle ? <span className="badge" title="Legenda"><Captions size={12} /></span> : <span className="badge dim" title="Sem legenda"><Captions size={12} /></span>}
+                  {e.has_subtitle ? <span className={`badge ${e.subtitle_sync === 'unsure' || e.subtitle_sync === 'mismatch' ? 'warn' : ''}`} title={`Legenda${{ ok: ' · sincronização verificada', auto: ' · acertada automaticamente', manual: ' · acertada à mão', unsure: ' · sincronização por confirmar', mismatch: ' · parece de outra versão' }[e.subtitle_sync] || ''}`}><Captions size={12} /></span> : <span className="badge dim" title="Sem legenda"><Captions size={12} /></span>}
                   <span className="badge" title="Visualizações"><Eye size={12} />{e.hits}</span>
                   <button className={`icon-btn ${e.intro_start != null || e.credits_len != null ? 'mk-has' : ''}`} onClick={() => setMarking(e)} title={e.intro_start != null || e.credits_len != null ? `Intro e créditos ${e.markers_src === 'auto' ? `detetados automaticamente (${Math.round((e.markers_conf || 0) * 100)}%)` : 'marcados'}${e.intro_start != null ? ` · intro ${Math.round(e.intro_start)}–${Math.round(e.intro_end)} s` : ''}${e.credits_len != null ? ` · créditos ${Math.round(e.credits_len)} s antes do fim` : ''}` : 'Marcar intro e créditos'}><Clapperboard size={15} /></button>
                   <button className="icon-btn" onClick={() => setEditingEp(e.id)} title="Editar episódio"><Pencil size={15} /></button>

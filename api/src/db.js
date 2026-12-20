@@ -372,6 +372,10 @@ const COLUMNS = [
   ['media', 'markers_at', 'DATETIME NULL'],
   // há uma cena depois dos créditos: o leitor mostra "Próximo episódio", mas não passa sozinho
   ['media', 'post_credits', 'TINYINT(1) NULL'],
+  // sincronização da legenda padrão (lib/subalign.js): NULL = por verificar · 'ok' · 'auto' (corrigida) · 'manual'
+  // · 'unsure' (sem confiança) · 'mismatch' (parece de outra versão) — e o resumo em texto
+  ['media', 'subtitle_sync', 'VARCHAR(12) NULL'],
+  ['media', 'subtitle_sync_info', 'VARCHAR(255) NULL'],
   // onde o vídeo começa a sério (segundos): salta publicidade/lixo do início sem mexer no ficheiro
   ['media', 'start_at', 'FLOAT NULL'],
   // língua da legenda padrão (a de media.subtitle), ex.: por, eng

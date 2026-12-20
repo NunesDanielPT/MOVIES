@@ -18,7 +18,7 @@
  * As marcas feitas à mão nunca são substituídas (a não ser com "force").
  */
 import fsp from 'node:fs/promises';
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { pool } from '../db.js';
 import { S } from '../settings.js';
 import { resolveMediaFile } from './util.js';
@@ -38,9 +38,17 @@ export const SAVE_MIN_CONF = 0.5; // abaixo disto não se grava (melhor sem bot�
 
 /* ------------------------------------------------------------------ ffmpeg */
 
+/** ffmpeg/ffprobe com prioridade baixa de CPU (nice) e de disco (ionice, se existir) — o servidor não fica lento */
+let IONICE = null;
+export function spawnLow(args) {
+  if (S.ffmpeg?.lowPriority === false) return spawn(args[0], args.slice(1));
+  if (IONICE === null) { try { IONICE = spawnSync('ionice', ['-c3', 'true']).status === 0; } catch { IONICE = false; } }
+  return spawn('nice', ['-n', '15', ...(IONICE ? ['ionice', '-c3'] : []), ...args]);
+}
+
 function run(args, { timeout = 10 * 60 * 1000, stopped, maxBytes = 512 * 1024 * 1024 } = {}) {
   return new Promise((resolve, reject) => {
-    const p = S.ffmpeg?.lowPriority !== false ? spawn('nice', ['-n', '15', ...args]) : spawn(args[0], args.slice(1));
+    const p = spawnLow(args);
     const chunks = [];
     let size = 0, err = '', killed = null;
     const kill = (why) => { if (!killed) { killed = why; try { p.kill('SIGKILL'); } catch { /* já saiu */ } } };
@@ -59,7 +67,7 @@ function run(args, { timeout = 10 * 60 * 1000, stopped, maxBytes = 512 * 1024 * 
   });
 }
 
-async function mediaDuration(file) {
+export async function mediaDuration(file) {
   const out = await run(['ffprobe', '-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', file], { timeout: 60 * 1000 });
   return Number(String(out).trim()) || 0;
 }
@@ -88,7 +96,7 @@ async function readFrames(file, from, dur, stopped) {
 /* ------------------------------------------------------------------ FFT */
 
 const fftCache = new Map();
-function fft(n) {
+export function fft(n) {
   if (fftCache.has(n)) return fftCache.get(n);
   const bits = Math.log2(n);
   const rev = new Uint32Array(n);

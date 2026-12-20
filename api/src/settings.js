@@ -107,6 +107,8 @@ const DEFS = {
   subtitle_languages: { def: env.SUBTITLE_LANGUAGES || 'por,pob,eng', type: 'string' },
   subtitle_all_languages: { def: 'false', type: 'bool' },
   subtitle_auto: { def: env.SUBTITLE_AUTO ?? 'true', type: 'bool' },
+  // acertar sozinho o atraso/velocidade das legendas guardadas (lib/subalign.js)
+  subtitle_auto_sync: { def: env.SUBTITLE_AUTO_SYNC ?? 'true', type: 'bool' },
   magnet_trackers: {
     def: env.MAGNET_TRACKERS || [
       'udp://tracker.opentrackr.org:1337/announce',
@@ -217,6 +219,7 @@ function rebuild() {
     subtitleLanguages: String(raw.subtitle_languages || '').split(/[\s,;]+/).map((x) => x.trim().toLowerCase()).filter(Boolean),
     subtitleAllLanguages: cast('subtitle_all_languages', raw.subtitle_all_languages),
     subtitleAuto: cast('subtitle_auto', raw.subtitle_auto),
+    subtitleAutoSync: cast('subtitle_auto_sync', raw.subtitle_auto_sync),
     magnetTrackers: String(raw.magnet_trackers || '').split(/[\s,]+/).map((x) => x.trim()).filter(Boolean),
   });
   listeners.forEach((fn) => fn(S));

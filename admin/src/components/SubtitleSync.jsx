@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Play, Pause, RotateCcw, Save, ZoomIn, ZoomOut, SkipBack, SkipForward, Headphones, Check, AudioLines } from 'lucide-react';
+import { Play, Pause, RotateCcw, Save, ZoomIn, ZoomOut, SkipBack, SkipForward, Headphones, Check, AudioLines, Sparkles } from 'lucide-react';
 import { api, API_BASE, auth, streamUrl, subtitleUrl, API_IS_CROSS_ORIGIN } from '../api.js';
 import { Modal, Spinner, useToast } from './ui.jsx';
 
@@ -30,6 +30,7 @@ const clock = (sec) => {
   return `${h ? `${h}:` : ''}${String(m).padStart(h ? 2 : 1, '0')}:${String(s).padStart(2, '0')}.${d}`;
 };
 const fmtOff = (o) => `${o > 0 ? '+' : o < 0 ? '−' : ''}${Math.abs(o).toFixed(2).replace('.', ',')} s`;
+const VERDICT = { ok: 'Já estava certa', fixed: 'Encontrado', unsure: 'Sem confiança', mismatch: 'Parece ser de outra versão' };
 
 const WAVE_WIN = 60; // a onda do som é pedida em blocos de 60 s
 const ZOOMS = [10, 20, 40, 80];
@@ -45,6 +46,10 @@ export default function SubtitleSync({ media, source, onClose, onSaved }) {
   const [cues, setCues] = useState(null);
   const [err, setErr] = useState('');
   const [offset, setOffset] = useState(0);
+  const [scale, setScale] = useState(1); // velocidade (ex.: 1,0427 = legenda de 25 fps num vídeo a 23,976 fps)
+  const [auto, setAuto] = useState(null); // { running, phase } ou o resultado do alinhamento automático
+  const alive = useRef(true);
+  useEffect(() => () => { alive.current = false; }, []);
   const [t, setT] = useState(0);
   const [dur, setDur] = useState(0);
   const [playing, setPlaying] = useState(false);
@@ -238,10 +243,11 @@ export default function SubtitleSync({ media, source, onClose, onSaved }) {
     seek(view0 + (e.clientX - r.left) / pps);
   };
 
-  const visible = useMemo(() => (cues || []).filter((c) => c.e + offset > view0 - 1 && c.s + offset < view0 + zoom + 1), [cues, offset, view0, zoom]);
-  const current = (cues || []).find((c) => t >= c.s + offset && t <= c.e + offset);
-  const nextCue = (cues || []).find((c) => c.s + offset > t);
-  const prevCue = [...(cues || [])].reverse().find((c) => c.e + offset < t);
+  const at = (x) => x * scale + offset; // tempo da frase depois de corrigida
+  const visible = useMemo(() => (cues || []).filter((c) => at(c.e) > view0 - 1 && at(c.s) < view0 + zoom + 1), [cues, offset, scale, view0, zoom]); // eslint-disable-line
+  const current = (cues || []).find((c) => t >= at(c.s) && t <= at(c.e));
+  const nextCue = (cues || []).find((c) => at(c.s) > t);
+  const prevCue = [...(cues || [])].reverse().find((c) => at(c.e) < t);
 
   // marcas da régua
   const step = zoom <= 10 ? 1 : zoom <= 20 ? 2 : zoom <= 40 ? 5 : 10;
@@ -249,16 +255,40 @@ export default function SubtitleSync({ media, source, onClose, onSaved }) {
   for (let s = Math.ceil(view0 / step) * step; s < view0 + zoom; s += step) ticks.push(s);
 
   async function save() {
-    if (!offset && source.kind === 'stored') return;
+    if (!offset && scale === 1 && source.kind === 'stored') return;
     setSaving(true);
+    const sc = scale !== 1 ? ` · velocidade ×${scale.toFixed(4).replace('.', ',')}` : '';
     try {
-      if (source.kind === 'stored') await api(`/admin/media/${media.id}/subtitle/shift`, { method: 'POST', body: { seconds: offset } });
-      else await api(`/admin/media/${media.id}/opensubtitles/${source.id}`, { method: 'POST', body: { shift: offset, lang: source.lang || undefined, as: source.as || undefined } });
-      toast(source.kind === 'stored' ? `Legenda corrigida (${fmtOff(offset)}) para toda a gente` : `Legenda guardada${offset ? ` com ${fmtOff(offset)}` : ''}`);
+      if (source.kind === 'stored') await api(`/admin/media/${media.id}/subtitle/shift`, { method: 'POST', body: { seconds: offset, scale } });
+      else await api(`/admin/media/${media.id}/opensubtitles/${source.id}`, { method: 'POST', body: { shift: offset, scale, lang: source.lang || undefined, as: source.as || undefined } });
+      toast(source.kind === 'stored' ? `Legenda corrigida (${fmtOff(offset)}${sc}) para toda a gente` : `Legenda guardada${offset || scale !== 1 ? ` com ${fmtOff(offset)}${sc}` : ''}`);
       onSaved?.();
       onClose();
     } catch (e) { toast(e.message, 'error'); } finally { setSaving(false); }
   }
+
+  // acertar automaticamente: o servidor compara as frases com a voz do filme (fila das legendas, em Tarefas)
+  async function autoAlign() {
+    setAuto({ running: true, phase: 'na fila' });
+    try {
+      const body = { source: source.kind === 'stored' ? 'main' : { online: source.id, lang: source.lang || null } };
+      const { job } = await api(`/admin/media/${media.id}/subtitle/align`, { method: 'POST', body });
+      for (;;) {
+        await new Promise((ok) => setTimeout(ok, 1500));
+        if (!alive.current) return;
+        const j = (await api('/admin/jobs').catch(() => [])).find((x) => x.id === job);
+        if (!j) throw new Error('A tarefa desapareceu');
+        if (j.state === 'queued' || j.state === 'running') { setAuto({ running: true, phase: j.state === 'queued' ? 'na fila (há outras legendas antes)' : 'a ouvir o filme…' }); continue; }
+        if (j.state === 'error') throw new Error(j.error || 'Falhou');
+        if (j.state === 'cancelled') { setAuto(null); return; }
+        const r = j.result;
+        setAuto(r);
+        if (r.verdict === 'fixed' || r.verdict === 'ok') { setOffset(r.offset); setScale(r.scale); }
+        return;
+      }
+    } catch (e) { if (alive.current) { toast(e.message, 'error'); setAuto(null); } }
+  }
+  const useGuess = () => { setOffset(auto.offset); setScale(auto.scale); };
 
   return (
     <Modal open size="lg" onClose={onClose} title={`${audioOnly ? 'Faixas de áudio' : 'Sincronizar legenda'} — ${media.name}${media.season != null ? ` T${media.season}E${media.episode}` : ''}`}
@@ -285,8 +315,8 @@ export default function SubtitleSync({ media, source, onClose, onSaved }) {
             <button className="btn btn-sm btn-ghost" onClick={() => seek(t + 5)} title="+5 s"><SkipForward size={14} /></button>
             <span className="mono small">{clock(t)} / {clock(dur)}</span>
             <span className="grow" />
-            {!audioOnly && <button className="btn btn-sm btn-ghost" onClick={() => prevCue && seek(prevCue.s + offset - 0.3)} disabled={!prevCue}>‹ frase anterior</button>}
-            {!audioOnly && <button className="btn btn-sm btn-ghost" onClick={() => nextCue && seek(nextCue.s + offset - 0.3)} disabled={!nextCue}>próxima frase ›</button>}
+            {!audioOnly && <button className="btn btn-sm btn-ghost" onClick={() => prevCue && seek(at(prevCue.s) - 0.3)} disabled={!prevCue}>‹ frase anterior</button>}
+            {!audioOnly && <button className="btn btn-sm btn-ghost" onClick={() => nextCue && seek(at(nextCue.s) - 0.3)} disabled={!nextCue}>próxima frase ›</button>}
             <button className="btn btn-sm btn-ghost" onClick={() => setZoom(ZOOMS[Math.max(0, ZOOMS.indexOf(zoom) - 1)])} disabled={zoom === ZOOMS[0]} title="Aproximar"><ZoomIn size={14} /></button>
             <button className="btn btn-sm btn-ghost" onClick={() => setZoom(ZOOMS[Math.min(ZOOMS.length - 1, ZOOMS.indexOf(zoom) + 1)])} disabled={zoom === ZOOMS[ZOOMS.length - 1]} title="Afastar"><ZoomOut size={14} /></button>
           </div>
@@ -297,11 +327,11 @@ export default function SubtitleSync({ media, source, onClose, onSaved }) {
             </div>
             <div ref={lane} className="subsync-lane" onPointerDown={onLaneDown} onPointerMove={onLaneMove} onPointerUp={onLaneUp}>
               <canvas ref={canvas} className="subsync-wave" style={{ width: '100%', height: 70 }} />
-              {offset !== 0 && visible.map((c, i) => (
+              {(offset !== 0 || scale !== 1) && visible.map((c, i) => (
                 <div key={`g${i}`} className="subsync-ghost" style={{ left: (c.s - view0) * pps, width: Math.max(3, (c.e - c.s) * pps) }} />
               ))}
               {visible.map((c, i) => (
-                <div key={i} className={`subsync-cue ${current === c ? 'on' : ''}`} style={{ left: (c.s + offset - view0) * pps, width: Math.max(3, (c.e - c.s) * pps) }} title={c.text}>
+                <div key={i} className={`subsync-cue ${current === c ? 'on' : ''}`} style={{ left: (at(c.s) - view0) * pps, width: Math.max(3, (c.e - c.s) * scale * pps) }} title={c.text}>
                   <span>{c.text.replace(/\n/g, ' ')}</span>
                 </div>
               ))}
@@ -365,6 +395,21 @@ export default function SubtitleSync({ media, source, onClose, onSaved }) {
             Clicar na régua ou na onda salta para esse ponto.
           </p>}
 
+          {!audioOnly && !media.remote && (
+            <div className={`subsync-auto ${auto && !auto.running ? `v-${auto.verdict}` : ''}`}>
+              <Sparkles size={15} />
+              <span className="small grow">
+                {!auto ? <>Compara as frases da legenda com a voz do filme e encontra o atraso (e a velocidade, ex.: legenda de 25 fps).</>
+                  : auto.running ? <span className="muted">{auto.phase}</span>
+                    : <><b>{VERDICT[auto.verdict]}</b> — {auto.info}{auto.verdict === 'fixed' ? '. Confirma numa fala e guarda.' : ''}</>}
+              </span>
+              {auto && !auto.running && (auto.verdict === 'unsure' || auto.verdict === 'mismatch') && (auto.offset || auto.scale !== 1) && (
+                <button className="btn btn-sm btn-ghost" onClick={useGuess} title="Aplica o melhor palpite na timeline (confirma antes de guardar)">Experimentar o palpite</button>
+              )}
+              <button className="btn btn-sm btn-primary" onClick={autoAlign} disabled={auto?.running}>{auto?.running ? <Spinner size={13} /> : <Sparkles size={13} />}Acertar automaticamente</button>
+            </div>
+          )}
+
           {!audioOnly && <div className="subsync-offset">
             <span className="small muted">Desvio</span>
             <button className="btn btn-sm btn-ghost" onClick={() => nudge(-1)}>−1 s</button>
@@ -372,10 +417,13 @@ export default function SubtitleSync({ media, source, onClose, onSaved }) {
             <input className="input input-sm mono" value={String(offset).replace('.', ',')} onChange={(e) => { const v = Number(e.target.value.replace(',', '.')); if (Number.isFinite(v)) setOffset(v); }} />
             <button className="btn btn-sm btn-ghost" onClick={() => nudge(0.1)}>+0,1</button>
             <button className="btn btn-sm btn-ghost" onClick={() => nudge(1)}>+1 s</button>
-            <button className="btn btn-sm btn-ghost" onClick={() => setOffset(0)} disabled={!offset} title="Repor"><RotateCcw size={14} /></button>
-            <span className={`subsync-offval ${offset ? 'on' : ''}`}>{offset ? `legendas ${offset > 0 ? 'mais tarde' : 'mais cedo'} ${fmtOff(offset)}` : 'sem desvio'}</span>
+            <button className="btn btn-sm btn-ghost" onClick={() => { setOffset(0); setScale(1); }} disabled={!offset && scale === 1} title="Repor"><RotateCcw size={14} /></button>
+            <span className={`subsync-offval ${offset || scale !== 1 ? 'on' : ''}`}>
+              {offset ? `legendas ${offset > 0 ? 'mais tarde' : 'mais cedo'} ${fmtOff(offset)}` : 'sem desvio'}
+              {scale !== 1 && <> · velocidade ×{scale.toFixed(4).replace('.', ',')} <button className="link-btn" onClick={() => setScale(1)} title="Sem correção de velocidade">×</button></>}
+            </span>
             <span className="grow" />
-            <button className="btn btn-primary" onClick={save} disabled={saving || (source.kind === 'stored' && !offset)}>
+            <button className="btn btn-primary" onClick={save} disabled={saving || (source.kind === 'stored' && !offset && scale === 1)}>
               {saving ? <Spinner size={14} /> : <Save size={15} />}{source.kind === 'stored' ? 'Guardar para todos' : 'Guardar na biblioteca'}
             </button>
           </div>}

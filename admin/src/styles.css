@@ -216,6 +216,7 @@ input[type='checkbox'], input[type='radio'] { accent-color: var(--accent); width
 .tag-success { background: var(--success-soft); color: var(--success); }
 .badge { display: inline-flex; align-items: center; gap: 3px; height: 20px; padding: 0 6px; border-radius: 5px; font-size: 11px; font-weight: 700; background: rgba(0, 0, 0, 0.7); color: #fff; backdrop-filter: blur(4px); }
 .badge.dim { opacity: 0.3; }
+.badge.warn { color: var(--warn); }
 
 .alert { display: flex; align-items: center; gap: 8px; padding: 10px 14px; border-radius: var(--radius-sm); margin-bottom: 14px; }
 .alert-error { background: var(--error-soft); color: var(--error); border: 1px solid rgba(255, 77, 94, 0.25); }
@@ -1109,6 +1110,11 @@ input[type='checkbox'], input[type='radio'] { accent-color: var(--accent); width
 .subsync-caption span { padding: 2px 8px; background: rgba(0, 0, 0, 0.72); color: #fff; font-size: clamp(14px, 2.2vw, 22px); font-weight: 600; line-height: 1.3; text-align: center; border-radius: 3px; }
 .subsync-bar, .subsync-offset { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 .subsync-offset .input { width: 74px; text-align: center; }
+.subsync-auto { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; border: 1px dashed var(--border-2); border-radius: var(--radius-sm); padding: 8px 12px; }
+.subsync-auto > svg { color: var(--accent); flex: none; }
+.subsync-auto .grow { min-width: 220px; }
+.subsync-auto.v-fixed, .subsync-auto.v-ok { border-style: solid; border-color: var(--success); background: var(--success-soft); }
+.subsync-auto.v-unsure, .subsync-auto.v-mismatch { border-style: solid; border-color: var(--warn); background: var(--warn-soft); }
 .subsync-offval { font-size: 12.5px; color: var(--muted); margin-left: 6px; }
 .subsync-offval.on { color: var(--warn); font-weight: 700; }
 .subsync-timeline { border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--panel-2, #111); overflow: hidden; user-select: none; }
@@ -1255,3 +1261,6 @@ input[type='checkbox'], input[type='radio'] { accent-color: var(--accent); width
 .target-opt.last { border-color: rgba(229, 9, 20, 0.5); }
 .target-opt .grow { display: grid; gap: 2px; }
 .target-opt svg { color: var(--accent-2); flex: none; }
+.sync-state { margin: 2px 0; }
+.sync-state.ok b { color: var(--success); }
+.sync-state.warn b { color: var(--warn); }

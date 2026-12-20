@@ -3,8 +3,8 @@ import { newId } from './util.js';
 import { invalidateCatalog } from './cache.js';
 
 export const PUBLIC_FIELDS = ['id', 'name', 'ext', 'imdbid', 'image', 'type', 'disk', 'hits', 'imdbrating', 'creation_date', 'year', 'subtitle', 'season', 'episode'];
-export const LITE_FIELDS = ['id', 'name', 'ext', 'imdbid', 'type', 'disk', 'hits', 'imdbrating', 'creation_date', 'year', 'season', 'episode', 'plot', 'genre', 'compat', 'intro_start', 'intro_end', 'credits_len', 'start_at', 'subtitle_lang', 'markers_src', 'markers_conf', 'post_credits'];
-const EDITABLE = ['name', 'ext', 'imdbid', 'image', 'type', 'disk', 'hits', 'imdbrating', 'creation_date', 'year', 'subtitle', 'season', 'episode', 'plot', 'genre', 'file_path', 'torrent_hash', 'subtitle_lang'];
+export const LITE_FIELDS = ['id', 'name', 'ext', 'imdbid', 'type', 'disk', 'hits', 'imdbrating', 'creation_date', 'year', 'season', 'episode', 'plot', 'genre', 'compat', 'intro_start', 'intro_end', 'credits_len', 'start_at', 'subtitle_lang', 'markers_src', 'markers_conf', 'post_credits', 'subtitle_sync'];
+const EDITABLE = ['name', 'ext', 'imdbid', 'image', 'type', 'disk', 'hits', 'imdbrating', 'creation_date', 'year', 'subtitle', 'season', 'episode', 'plot', 'genre', 'file_path', 'torrent_hash', 'subtitle_lang', 'subtitle_sync', 'subtitle_sync_info'];
 
 /** devolve exatamente o formato pedido (ordem incluída) */
 export function toPublic(row) {
@@ -77,6 +77,8 @@ export async function createMedia(data) {
 
 export async function updateMedia(id, data) {
   const patch = pick(data);
+  // legenda nova → volta a ser verificada (a não ser que venha já com o estado, ex.: corrigida à mão)
+  if (patch.subtitle !== undefined && data.subtitle_sync === undefined) { patch.subtitle_sync = null; patch.subtitle_sync_info = null; }
   const keys = Object.keys(patch);
   if (keys.length) {
     await pool.query(`UPDATE media SET ${keys.map((k) => `${k} = ?`).join(', ')} WHERE id = ?`, [...keys.map((k) => patch[k]), id]);

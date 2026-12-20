@@ -350,6 +350,7 @@ export default function MediaEditor({ id, defaultType = 'movies', onClose, onSav
                     <button className="icon-btn danger" onClick={() => trackAct(() => api(`/admin/media/${id}/subtitles/${t.id}`, { method: 'DELETE' }), 'Legenda removida')} title="Remover"><X size={14} /></button>
                   </div>
                 ))}
+                {m?.subtitle && m.subtitle_sync && <SyncState sync={m.subtitle_sync} info={m.subtitle_sync_info} />}
                 {m?.subtitle && m.file_exists && (
                   <button className="btn btn-sm btn-primary" onClick={() => setSyncing({ kind: 'stored' })} title="Pré-visualizar o vídeo e acertar a legenda padrão numa timeline">
                     <Captions size={14} />Sincronizar legenda
@@ -685,4 +686,17 @@ function VideoDrop({ video, setVideo, up, dragOver, setDragOver, vidRef, hasFile
       )}
     </div>
   );
+}
+
+/** estado da sincronização da legenda padrão (lib/subalign.js) */
+const SYNC_LABEL = {
+  ok: ['ok', 'Sincronização verificada'],
+  auto: ['ok', 'Acertada automaticamente'],
+  manual: ['ok', 'Acertada à mão'],
+  unsure: ['warn', 'Sincronização por confirmar'],
+  mismatch: ['warn', 'Parece ser de outra versão do vídeo'],
+};
+function SyncState({ sync, info }) {
+  const [kind, label] = SYNC_LABEL[sync] || ['muted', sync];
+  return <p className={`small sync-state ${kind}`} title={info || ''}><b>{label}</b>{info ? ` — ${info}` : ''}</p>;
 }

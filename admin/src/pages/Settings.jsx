@@ -245,6 +245,7 @@ export default function Settings() {
           </div>
           <Toggle checked={s.subtitle_all_languages} onChange={(v) => set('subtitle_all_languages', v)} title="Mostrar todas as línguas no player" desc="Desligado: só as línguas acima." />
           <Toggle checked={s.subtitle_auto} onChange={(v) => set('subtitle_auto', v)} title="Procurar legenda automaticamente ao importar" desc="Se o torrent não trouxer legenda, guarda a melhor na primeira língua disponível." />
+          <Toggle checked={s.subtitle_auto_sync} onChange={(v) => set('subtitle_auto_sync', v)} title="Acertar o atraso das legendas sozinho" desc="Compara as frases de cada legenda guardada com a voz do vídeo e corrige o atraso/adiantamento (e a velocidade, ex.: legenda feita para 25 fps). Só grava quando tem confiança; as acertadas à mão ficam como estão. Corre em Tarefas, um título de cada vez, com prioridade baixa (lê o som do ficheiro todo)." />
           <div className="test-row">
             <button className="btn btn-ghost" disabled={autoSubs} onClick={runAutoSubs}>{autoSubs ? <Spinner /> : <Captions size={15} />}Procurar para todos os títulos sem legenda</button>
             {autoResult && <span className="small muted">{autoResult}</span>}
