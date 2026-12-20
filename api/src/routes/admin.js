@@ -30,6 +30,7 @@ import axios from 'axios';
 import { sizesFor, fileSize, forgetSize } from '../lib/sizes.js';
 import { waveform, waveParams } from '../lib/waveform.js';
 import { saveMarkers, saveStart } from '../lib/markers.js';
+import { queueDetect } from '../lib/detect.js';
 import { listTracks, addTrack, setMainLang, setTrackLang, makeDefault, removeTrack, trackData } from '../lib/subtracks.js';
 import { listJobs, startFileJob, startConvertJob, probe, cancelJob, activeJobFor, startSubtitleJob, pump as pumpConvert, pumpFiles, audioTracks, startAudioJob, audioPreview, startSubsTask } from '../lib/jobs.js';
 import { analyzeMedia, resetCompat, compatSummary, rescanAll, isFixable } from '../lib/compat.js';
@@ -235,7 +236,7 @@ r.get('/admin/media/:id', asyncHandler(async (req, res) => {
   const file = resolveMediaFile(m);
   const size = file ? await fileSize(file) : null;
   if (file) fileExists = size != null || await fsp.access(file).then(() => true, () => false);
-  res.json({ ...toPublic(m), plot: m.plot, genre: m.genre, file_path: m.file_path, torrent_hash: m.torrent_hash, resolved_file: file, file_exists: fileExists, file_size: size, convert_job: activeJobFor(m.id), compat: m.compat ?? null, intro_start: m.intro_start ?? null, intro_end: m.intro_end ?? null, credits_len: m.credits_len ?? null, start_at: m.start_at ?? null });
+  res.json({ ...toPublic(m), plot: m.plot, genre: m.genre, file_path: m.file_path, torrent_hash: m.torrent_hash, resolved_file: file, file_exists: fileExists, file_size: size, convert_job: activeJobFor(m.id), compat: m.compat ?? null, intro_start: m.intro_start ?? null, intro_end: m.intro_end ?? null, credits_len: m.credits_len ?? null, start_at: m.start_at ?? null, post_credits: m.post_credits ?? null, markers_src: m.markers_src ?? null, markers_conf: m.markers_conf ?? null });
 }));
 
 r.post('/admin/media', asyncHandler(async (req, res) => {
@@ -762,6 +763,19 @@ r.put('/admin/media/:id/markers', asyncHandler(async (req, res) => {
   if (!m) throw new HttpError(404, 'Título não encontrado');
   const { where, ...out } = await saveMarkers(m, req.body);
   res.locals.audit = { entityId: m.id, entityName: m.name, summary: `Marcas de intro/créditos (${where}, ${out.updated} episódio(s))`, result: out };
+  res.json(out);
+}));
+
+// deteção automática da intro e dos créditos (lib/detect.js): { scope: 'season' | 'series', force }
+// corre na fila de Tarefas; as marcas feitas à mão só são substituídas com force
+r.post('/admin/media/:id/markers/detect', asyncHandler(async (req, res) => {
+  const m = await getMedia(req.params.id);
+  if (!m) throw new HttpError(404, 'Título não encontrado');
+  if (m.type !== 'series') throw new HttpError(400, 'A deteção automática é só para séries (compara os episódios entre si)');
+  const scope = req.body?.scope === 'series' ? 'series' : 'season';
+  const out = await queueDetect(m, { scope, force: !!req.body?.force });
+  if (!out.jobs.length) throw new HttpError(409, 'Esta temporada já está na fila da deteção');
+  res.locals.audit = { entityId: m.id, entityName: m.name, summary: `Deteção de intro/créditos (${scope === 'series' ? 'série toda' : `temporada ${m.season}`}, ${out.episodes} episódio(s)${req.body?.force ? ', substitui as marcas à mão' : ''})` };
   res.json(out);
 }));
 

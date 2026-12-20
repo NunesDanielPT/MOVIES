@@ -108,7 +108,7 @@ export default function Settings() {
             <a className="btn btn-sm btn-ghost" href={`${SITE_URL || '/'}?intro=preview`} target="_blank" rel="noreferrer">Pré-visualizar no site</a>
           </>)}
           <div className="section-label mt">Séries: intro e créditos de cada episódio</div>
-          <p className="small muted">As marcas fazem-se na Biblioteca → série → episódio → <b>Intro e créditos</b>. Vale para o site e para o APK.</p>
+          <p className="small muted">As marcas fazem-se na Biblioteca → série → episódio → <b>Intro e créditos</b> (à mão ou com <b>Detetar automaticamente</b>). Vale para o site e para o APK.</p>
           <div className="form-grid">
             <Field label="Saltar intro" span={2}>
               <select className="input" {...bind('player_skip_intro')}>
@@ -124,6 +124,8 @@ export default function Settings() {
               </select>
             </Field>
           </div>
+          <div className="mt-s" />
+          <Toggle checked={s.markers_auto} onChange={(v) => set('markers_auto', v)} title="Detetar a intro e os créditos sozinho" desc="Nas temporadas novas (com 2 ou mais episódios), compara o som dos episódios para encontrar a intro e usa o som, a imagem (texto a rolar, ecrã preto) e a falta de diálogo para encontrar os créditos. Corre em Tarefas, com prioridade baixa, e nunca muda as marcas feitas à mão." />
           <div className="mt-s" />
           <Toggle checked={s.player_thumbs} onChange={(v) => set('player_thumbs', v)} title="Miniaturas na barra de tempo (site)" desc="Ao passar o rato na barra aparece a imagem daquele momento. São geradas na 1.ª vez que alguém vê o título (≈200 KB cada, com prioridade baixa)." />
         </section>

@@ -366,6 +366,12 @@ const COLUMNS = [
   ['media', 'intro_start', 'FLOAT NULL'],
   ['media', 'intro_end', 'FLOAT NULL'],
   ['media', 'credits_len', 'FLOAT NULL'],
+  // de onde vêm as marcas: NULL = nunca analisado · 'manual' · 'auto' (lib/detect.js) · 'none' (analisado, nada fiável)
+  ['media', 'markers_src', 'VARCHAR(8) NULL'],
+  ['media', 'markers_conf', 'FLOAT NULL'],      // confiança da deteção automática (0..1)
+  ['media', 'markers_at', 'DATETIME NULL'],
+  // há uma cena depois dos créditos: o leitor mostra "Próximo episódio", mas não passa sozinho
+  ['media', 'post_credits', 'TINYINT(1) NULL'],
   // onde o vídeo começa a sério (segundos): salta publicidade/lixo do início sem mexer no ficheiro
   ['media', 'start_at', 'FLOAT NULL'],
   // língua da legenda padrão (a de media.subtitle), ex.: por, eng

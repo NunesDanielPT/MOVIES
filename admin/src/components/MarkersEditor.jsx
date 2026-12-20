@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Play, Pause, SkipBack, SkipForward, Save, Trash2, ZoomIn, ZoomOut, Copy, Eye, Flag } from 'lucide-react';
+import { Play, Pause, SkipBack, SkipForward, Save, Trash2, ZoomIn, ZoomOut, Copy, Eye, Flag, Sparkles } from 'lucide-react';
 import { api, streamUrl, epCode } from '../api.js';
 import { Modal, Segmented, Spinner, useToast } from './ui.jsx';
 
@@ -8,6 +8,8 @@ import { Modal, Segmented, Spinner, useToast } from './ui.jsx';
  *  - intro: início e fim (segundos desde o início do episódio)
  *  - créditos: guardados como "segundos antes do fim", para servirem em episódios de duração diferente
  * Guarda neste episódio, na temporada ou na série toda.
+ * "Detetar automaticamente" (séries) põe na fila de Tarefas a deteção da temporada (api/src/lib/detect.js)
+ * e, quando acaba, mostra aqui as marcas encontradas.
  */
 
 const WAVE_WIN = 60;
@@ -25,7 +27,7 @@ const parseClock = (txt) => {
 };
 const r1 = (x) => Math.round(x * 10) / 10;
 
-export default function MarkersEditor({ media, siblings = [], onClose, onSaved }) {
+export default function MarkersEditor({ media, siblings = [], remote = false, onClose, onSaved }) {
   const toast = useToast();
   const video = useRef();
   const [t, setT] = useState(0);
@@ -33,6 +35,13 @@ export default function MarkersEditor({ media, siblings = [], onClose, onSaved }
   const [playing, setPlaying] = useState(false);
   const [intro, setIntro] = useState(media.intro_start != null ? { s: media.intro_start, e: media.intro_end } : null);
   const [creditsLen, setCreditsLen] = useState(media.credits_len ?? null);
+  const [postCredits, setPostCredits] = useState(!!media.post_credits); // cena depois dos créditos → não passa sozinho
+  const [auto, setAuto] = useState(media.markers_src === 'auto' ? { conf: media.markers_conf } : null); // marcas vindas da deteção
+  const [detect, setDetect] = useState(null); // { jobs, progress, phase } enquanto corre
+  const [detectScope, setDetectScope] = useState('season');
+  const [detectForce, setDetectForce] = useState(false);
+  const alive = useRef(true);
+  useEffect(() => () => { alive.current = false; }, []);
   const [startAt, setStartAt] = useState(media.start_at || null); // o vídeo começa aqui (corta publicidade do início)
   const [startScope, setStartScope] = useState('episode');
   const [savingStart, setSavingStart] = useState(false);
@@ -161,6 +170,8 @@ export default function MarkersEditor({ media, siblings = [], onClose, onSaved }
   function copyFrom(x) {
     setIntro(x.intro_start != null ? { s: x.intro_start, e: x.intro_end } : null);
     setCreditsLen(x.credits_len ?? null);
+    setPostCredits(!!x.post_credits);
+    setAuto(null);
     toast(`Marcas copiadas de ${epCode(x.season, x.episode)} — confirma e guarda`, 'info');
   }
 
@@ -169,13 +180,44 @@ export default function MarkersEditor({ media, siblings = [], onClose, onSaved }
     try {
       const r = await api(`/admin/media/${media.id}/markers`, {
         method: 'PUT',
-        body: { intro_start: intro?.s ?? null, intro_end: intro?.e ?? null, credits_len: creditsLen ?? null, scope: isSeries ? scope : 'episode' },
+        body: { intro_start: intro?.s ?? null, intro_end: intro?.e ?? null, credits_len: creditsLen ?? null, post_credits: creditsLen != null && postCredits, scope: isSeries ? scope : 'episode' },
       });
       toast(isSeries ? `Guardado em ${r.updated} episódio(s)` : 'Guardado');
       if (startAt !== startSaved) toast('O início do vídeo não foi guardado (tem o seu botão “Guardar início”)', 'info');
       onSaved?.();
       onClose();
     } catch (e) { toast(e.message, 'error'); } finally { setSaving(false); }
+  }
+
+  // deteção automática: corre em Tarefas; aqui acompanha-se o progresso e, no fim, carregam-se as marcas novas
+  async function runDetect() {
+    try {
+      const r = await api(`/admin/media/${media.id}/markers/detect`, { method: 'POST', body: { scope: detectScope, force: detectForce } });
+      setDetect({ jobs: r.jobs, progress: 0, phase: 'na fila' });
+      toast(`Deteção na fila (${r.episodes} episódio(s)) — podes fechar esta janela, continua em Tarefas`, 'info');
+      const ids = new Set(r.jobs);
+      for (;;) {
+        await new Promise((ok) => setTimeout(ok, 2000));
+        if (!alive.current) return;
+        const jobs = (await api('/admin/jobs').catch(() => [])).filter((j) => ids.has(j.id));
+        const active = jobs.filter((j) => j.state === 'queued' || j.state === 'running');
+        const run = jobs.find((j) => j.state === 'running');
+        setDetect({ jobs: r.jobs, progress: run?.progress || 0, phase: run ? `a analisar · ${Math.round(run.progress || 0)}%` : 'na fila' });
+        if (active.length && jobs.length) continue;
+        const failed = jobs.find((j) => j.state === 'error');
+        if (failed) toast(failed.error || 'A deteção falhou', 'error');
+        else if (jobs.length) toast(`Deteção terminada: ${jobs.map((j) => j.method).filter(Boolean).join(' | ')}`);
+        const m = await api(`/admin/media/${media.id}`);
+        if (!alive.current) return;
+        setIntro(m.intro_start != null ? { s: m.intro_start, e: m.intro_end } : null);
+        setCreditsLen(m.credits_len ?? null);
+        setPostCredits(!!m.post_credits);
+        setAuto(m.markers_src === 'auto' ? { conf: m.markers_conf } : m.markers_src === 'none' ? { none: true } : null);
+        onSaved?.();
+        break;
+      }
+    } catch (e) { toast(e.message, 'error'); }
+    if (alive.current) setDetect(null);
   }
 
   // o início guarda-se à parte (com o seu âmbito), sem mexer na intro/créditos
@@ -261,6 +303,26 @@ export default function MarkersEditor({ media, siblings = [], onClose, onSaved }
           </>
         )}
 
+        {isSeries && !remote && !media.remote && (
+          <div className="mk-detect">
+            <Sparkles size={15} className="mk-detect-icon" />
+            <div className="grow">
+              <div className="small"><b>Detetar automaticamente</b> — compara o som dos episódios (intro e música do fim) e vê a imagem (texto a rolar, ecrã preto) e quando deixa de haver diálogo.</div>
+              {auto?.conf != null && <div className="small muted">As marcas deste episódio foram detetadas automaticamente (confiança {Math.round(auto.conf * 100)}%). Confirma com “Ver” e guarda para ficarem como tuas.</div>}
+              {auto?.none && <div className="small muted">A deteção não encontrou nada fiável neste episódio — marca à mão.</div>}
+              {detect && <div className="small mono muted">{detect.phase}</div>}
+            </div>
+            <select className="input input-sm" value={detectScope} onChange={(e) => setDetectScope(e.target.value)} disabled={!!detect} title="Onde detetar">
+              <option value="season">Temporada {media.season}{season.length ? ` (${season.length})` : ''}</option>
+              <option value="series">Série toda{siblings.length ? ` (${siblings.length})` : ''}</option>
+            </select>
+            <label className="small nowrap" title="Sem isto, os episódios marcados à mão ficam como estão">
+              <input type="checkbox" checked={detectForce} onChange={(e) => setDetectForce(e.target.checked)} disabled={!!detect} /> substituir as feitas à mão
+            </label>
+            <button className="btn btn-sm btn-primary" onClick={runDetect} disabled={!!detect}>{detect ? <Spinner size={13} /> : <Sparkles size={13} />}Detetar</button>
+          </div>
+        )}
+
         <div className="mk-marks">
           <div className="mk-mark">
             <div className="mk-mark-title"><span className="mk-dot cut" />Início do vídeo (cortar o que vem antes)</div>
@@ -311,6 +373,11 @@ export default function MarkersEditor({ media, siblings = [], onClose, onSaved }
               {credits != null && <button className="btn btn-sm btn-ghost" onClick={() => { seek(credits - 3); video.current?.play().catch(() => {}); }}><Eye size={13} />Ver</button>}
               {credits != null && <button className="icon-btn" onClick={() => setCreditsLen(null)} title="Tirar os créditos"><Trash2 size={14} /></button>}
             </div>
+            {isSeries && credits != null && (
+              <label className="mk-row small" title="O leitor mostra “Próximo episódio”, mas não passa sozinho (para não cortar a cena)">
+                <input type="checkbox" checked={postCredits} onChange={(e) => setPostCredits(e.target.checked)} /> Há uma cena depois dos créditos (não passa sozinho)
+              </label>
+            )}
           </div>
         </div>
 

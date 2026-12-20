@@ -38,6 +38,22 @@ export default function SeriesModal({ name, onClose, onChanged }) {
     /* eslint-disable-next-line */
   }, [doneCount]);
 
+  // deteção automática da intro/créditos desta temporada (fila de Tarefas); recarrega quando acabar
+  async function detectSeason(ep) {
+    try {
+      const r = await api(`/admin/media/${ep.id}/markers/detect`, { method: 'POST', body: { scope: 'season' } });
+      toast(`Deteção na fila (${r.episodes} episódio(s)) — vê o progresso em Tarefas`, 'info');
+      const ids = new Set(r.jobs);
+      const poll = async () => {
+        const jobs = (await api('/admin/jobs').catch(() => [])).filter((j) => ids.has(j.id));
+        if (jobs.some((j) => j.state === 'queued' || j.state === 'running')) return setTimeout(poll, 4000);
+        jobs.forEach((j) => toast(j.state === 'error' ? j.error : `${j.label}: ${j.method || 'terminada'}`, j.state === 'error' ? 'error' : 'success'));
+        load().catch(() => {});
+      };
+      setTimeout(poll, 4000);
+    } catch (e) { toast(e.message, 'error'); }
+  }
+
   const load = async () => {
     const d = await api(`/admin/series/${encodeURIComponent(name)}`);
     setS(d);
@@ -189,6 +205,16 @@ export default function SeriesModal({ name, onClose, onChanged }) {
                 </button>
               ))}
             </div>
+            {!R && current?.episodes?.length > 0 && (() => {
+              const auto = current.episodes.filter((e) => e.markers_src === 'auto').length;
+              const manual = current.episodes.filter((e) => e.markers_src === 'manual' || (!e.markers_src && (e.intro_start != null || e.credits_len != null))).length;
+              return (
+                <div className="convert-block convert-bar">
+                  <span className="small"><Clapperboard size={14} /> Intro e créditos da temporada {season}: <b>{auto}</b> detetado(s) automaticamente · <b>{manual}</b> marcado(s) à mão · <b>{current.episodes.length - auto - manual}</b> sem marcas.</span>
+                  <button className="btn btn-sm btn-ghost" onClick={() => detectSeason(current.episodes[0])} title="Compara o som e a imagem dos episódios (corre em Tarefas; as marcas feitas à mão ficam)"><Wand2 size={14} />Detetar automaticamente</button>
+                </div>
+              );
+            })()}
             {R && (
               <div className="alert alert-info small mesh-edit-note">
                 <Network size={15} />
@@ -260,7 +286,7 @@ export default function SeriesModal({ name, onClose, onChanged }) {
                     : <button className="icon-btn" onClick={() => convert([e])} title="Converter para MP4"><Wand2 size={15} /></button>)}
                   {e.has_subtitle ? <span className="badge" title="Legenda"><Captions size={12} /></span> : <span className="badge dim" title="Sem legenda"><Captions size={12} /></span>}
                   <span className="badge" title="Visualizações"><Eye size={12} />{e.hits}</span>
-                  <button className={`icon-btn ${e.intro_start != null || e.credits_len != null ? 'mk-has' : ''}`} onClick={() => setMarking(e)} title={e.intro_start != null || e.credits_len != null ? `Intro e créditos marcados${e.intro_start != null ? ` · intro ${Math.round(e.intro_start)}–${Math.round(e.intro_end)} s` : ''}${e.credits_len != null ? ` · créditos ${Math.round(e.credits_len)} s antes do fim` : ''}` : 'Marcar intro e créditos'}><Clapperboard size={15} /></button>
+                  <button className={`icon-btn ${e.intro_start != null || e.credits_len != null ? 'mk-has' : ''}`} onClick={() => setMarking(e)} title={e.intro_start != null || e.credits_len != null ? `Intro e créditos ${e.markers_src === 'auto' ? `detetados automaticamente (${Math.round((e.markers_conf || 0) * 100)}%)` : 'marcados'}${e.intro_start != null ? ` · intro ${Math.round(e.intro_start)}–${Math.round(e.intro_end)} s` : ''}${e.credits_len != null ? ` · créditos ${Math.round(e.credits_len)} s antes do fim` : ''}` : 'Marcar intro e créditos'}><Clapperboard size={15} /></button>
                   <button className="icon-btn" onClick={() => setEditingEp(e.id)} title="Editar episódio"><Pencil size={15} /></button>
                 </div>
               ))}
@@ -272,7 +298,7 @@ export default function SeriesModal({ name, onClose, onChanged }) {
         <MediaEditor id={editingEp} onClose={() => setEditingEp(null)} onSaved={() => { setEditingEp(null); load(); onChanged(); }} />
       )}
       {marking && (
-        <MarkersEditor media={{ ...marking, name: s?.name || marking.name }} siblings={allEps} onClose={() => setMarking(null)} onSaved={() => load()} />
+        <MarkersEditor media={{ ...marking, name: s?.name || marking.name }} siblings={allEps} remote={R} onClose={() => setMarking(null)} onSaved={() => load()} />
       )}
       {bulkDel && (
         <BulkDeleteModal

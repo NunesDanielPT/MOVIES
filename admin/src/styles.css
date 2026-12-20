@@ -1179,6 +1179,9 @@ input[type='checkbox'], input[type='radio'] { accent-color: var(--accent); width
 .mk-playhead { position: absolute; top: 0; bottom: 0; width: 2px; margin-left: -1px; background: var(--accent); pointer-events: none; box-shadow: 0 0 8px rgba(229, 9, 20, 0.6); z-index: 2; }
 .mk-marks { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 10px; }
 .mk-mark { border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 10px 12px; display: grid; gap: 8px; }
+.mk-detect { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; border: 1px dashed var(--border); border-radius: var(--radius-sm); padding: 10px 12px; }
+.mk-detect .grow { min-width: 220px; display: grid; gap: 2px; }
+.mk-detect-icon { color: var(--accent, #e50914); flex: none; }
 .mk-mark-title { font-weight: 700; font-size: 13.5px; display: flex; align-items: center; gap: 8px; }
 .mk-dot { width: 10px; height: 10px; border-radius: 3px; }
 .mk-dot.intro { background: #3b82f6; }

@@ -138,14 +138,16 @@ export default function Watch() {
   }, []);
 
   // contagem para o próximo episódio (0 nas definições = só o botão, não passa sozinho)
+  // com uma cena depois dos créditos (marcada no painel ou detetada) também não passa sozinho
+  const nextCount = media?.post_credits ? 0 : pl.nextCountdown;
   const goNext = () => { save(true); navigate(`/ver/${next.id}`, { replace: true, state: { fromNext: true } }); };
   useEffect(() => {
-    if (!showNext || !pl.nextCountdown) return;
+    if (!showNext || !nextCount) return;
     if (countdown <= 0) { goNext(); return; }
     const t = setTimeout(() => setCountdown((c) => c - 1), 1000);
     return () => clearTimeout(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [showNext, countdown, next, pl.nextCountdown]);
+  }, [showNext, countdown, next, nextCount]);
 
   const skipIntro = () => {
     const v = video.current;
@@ -164,7 +166,7 @@ export default function Watch() {
     if (inIntro !== showSkip) setShowSkip(inIntro);
     // créditos: marcados no painel (tempo antes do fim) ou, sem marca, os últimos 25 s
     const creditsAt = v.duration - (media?.credits_len != null ? media.credits_len : 25);
-    if (next && !dismissed.current && t >= creditsAt && !showNext) { setShowNext(true); setCountdown(pl.nextCountdown || 0); }
+    if (next && !dismissed.current && t >= creditsAt && !showNext) { setShowNext(true); setCountdown(nextCount || 0); }
     if (t < creditsAt - 3) {
       if (showNext) setShowNext(false);
       dismissed.current = false; // voltou atrás: a contagem pode aparecer outra vez
@@ -287,11 +289,11 @@ export default function Watch() {
           <div className="next-title">T{next.season}:E{next.episode}</div>
           <div className="next-actions">
             <button
-              className={`btn btn-white next-go ${pl.nextCountdown ? 'counting' : ''}`}
-              style={pl.nextCountdown ? { '--next-p': `${Math.max(0, Math.min(1, 1 - countdown / pl.nextCountdown)) * 100}%` } : undefined}
+              className={`btn btn-white next-go ${nextCount ? 'counting' : ''}`}
+              style={nextCount ? { '--next-p': `${Math.max(0, Math.min(1, 1 - countdown / nextCount)) * 100}%` } : undefined}
               onClick={goNext}
             >
-              <SkipForward size={18} />Próximo episódio{pl.nextCountdown ? ` (${countdown})` : ''}
+              <SkipForward size={18} />Próximo episódio{nextCount ? ` (${countdown})` : ''}
             </button>
             <button className="btn btn-glass" onClick={() => { dismissed.current = true; setShowNext(false); }}>Cancelar</button>
           </div>

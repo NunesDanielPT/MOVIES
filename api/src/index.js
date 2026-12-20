@@ -19,6 +19,7 @@ import netRoutes from './routes/net.js';
 import { startSecurity } from './lib/security.js';
 import { startTraffic } from './lib/traffic.js';
 import { startCompatScanner } from './lib/compat.js';
+import { startMarkersScanner } from './lib/detect.js';
 
 const app = express();
 app.disable('x-powered-by');
@@ -91,6 +92,7 @@ for (let attempt = 1; ; attempt++) {
     startSecurity();
     startTraffic();
     startCompatScanner(); // vê, devagar, que ficheiros não tocam no browser (ex.: áudio AC3 → sem som)
+    startMarkersScanner(); // intro e créditos das temporadas novas
     boot.ready = true;
     setLogsReady(true);
     boot.error = null;

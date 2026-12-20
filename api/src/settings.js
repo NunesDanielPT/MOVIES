@@ -72,6 +72,8 @@ const DEFS = {
   // séries: botão "Saltar intro" (auto = salta sozinho)
   player_skip_intro: { def: 'button', type: 'string' }, // button | auto | off
   player_thumbs: { def: 'true', type: 'bool' }, // miniaturas na barra de tempo do leitor do site
+  // séries: detetar sozinho a intro e os créditos das temporadas novas (lib/detect.js)
+  markers_auto: { def: env.MARKERS_AUTO ?? 'true', type: 'bool' },
   intro_frequency: { def: env.INTRO_FREQUENCY || 'always', type: 'string' }, // always | session | first
   // APIMesh
   mesh_enabled: { def: env.MESH_ENABLED ?? 'true', type: 'bool' },
@@ -182,6 +184,7 @@ function rebuild() {
       skipIntro: ['button', 'auto', 'off'].includes(raw.player_skip_intro) ? raw.player_skip_intro : 'button',
       thumbs: cast('player_thumbs', raw.player_thumbs),
     },
+    markersAuto: cast('markers_auto', raw.markers_auto),
     intro: { enabled: cast('intro_enabled', raw.intro_enabled), sound: cast('intro_sound', raw.intro_sound), frequency: raw.intro_frequency || 'always' },
     mesh: { enabled: cast('mesh_enabled', raw.mesh_enabled), name: raw.mesh_name || '', showRemote: cast('mesh_show_remote', raw.mesh_show_remote) },
     security: {

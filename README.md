@@ -138,6 +138,17 @@ flowchart LR
 - **Utilizadores**: criar, editar, promover a admin, desativar, apagar
 - **Definições** (guardadas na base de dados, aplicadas na hora): nome do site, login obrigatório, registo aberto, ligação ao uTorrent (com botão *Testar*), URL de pesquisa do IMDb, URL/User-Agent/línguas do OpenSubtitles, API de filmes, indexador Torznab, trackers dos magnets, chave OMDb (opcional), modo de importação, mapeamento de caminhos, **conversão ffmpeg** (codec, velocidade, qualidade, resolução, áudio… em listas, com **aceleração NVIDIA/Intel**) e **introdução** antes dos filmes
 
+### ⏭️ Intro e créditos automáticos (séries)
+
+Os botões **Saltar intro** e **Próximo episódio** usam as marcas de cada episódio. Além de se marcarem à mão (Biblioteca → série → episódio → *Intro e créditos*), podem ser **detetadas automaticamente**, sem GPU e sem modelos externos, só com o `ffmpeg` (`api/src/lib/detect.js`):
+
+- **Intro**: a intro repete-se de episódio para episódio. O som dos primeiros minutos é transformado numa impressão digital, e os episódios da temporada são comparados entre si para encontrar o maior troço em comum. Funciona mesmo que haja uma cena antes da intro.
+- **Créditos**: combina vários sinais, porque a música pode mudar: a mesma música no fim de vários episódios, a imagem (fundo escuro com texto, texto a rolar, ecrã preto), os mesmos logótipos no fim e o fim do diálogo. Sem nada fiável, usa a duração típica dos créditos na temporada.
+- **Cena depois dos créditos**: se houver voz ou imagem depois dos créditos, o leitor mostra *Próximo episódio* mas **não passa sozinho**, para não a cortar. Também se marca à mão no editor.
+- Corre na fila de **Tarefas**, com prioridade baixa: no botão **Detetar automaticamente** (editor do episódio ou janela da série) e sozinho nas temporadas novas com 2 ou mais episódios (Definições → *Detetar a intro e os créditos sozinho*, ou `MARKERS_AUTO=false`).
+- As marcas feitas à mão **nunca são substituídas**, a não ser que escolhas *substituir as feitas à mão*. Resultados com pouca confiança não são gravados.
+- Precisa de pelo menos 2 episódios para a intro (numa temporada com 1 só, compara com as outras temporadas). Séries sem intro, ou com uma intro diferente em cada episódio, ficam sem marca de intro.
+
 ### 💬 Legendas
 
  `http://rest.opensubtitles.org/search/imdbid-{imdbid}` por defeito — o URL, o User-Agent e as línguas mudam-se em **Definições → Legendas**. Ao importar, se o torrent não trouxer legenda, a melhor na língua preferida é guardada automaticamente; no editor de cada título podes escolher outra; há um botão para preencher todos os títulos sem legenda.
