@@ -37,7 +37,7 @@ export async function addTrack(mediaId, dataUri, lang) {
   const [[m]] = await pool.query('SELECT subtitle IS NOT NULL AS has, subtitle_lang FROM media WHERE id = ?', [mediaId]);
   if (!m) throw new HttpError(404, 'Título não encontrado');
   if (!m.has) {
-    await pool.query('UPDATE media SET subtitle = ?, subtitle_lang = ? WHERE id = ?', [dataUri, lang, mediaId]);
+    await pool.query('UPDATE media SET subtitle = ?, subtitle_lang = ?, subtitle_sync = NULL, subtitle_sync_info = NULL WHERE id = ?', [dataUri, lang, mediaId]);
     invalidateCatalog();
     return { id: 'main', lang, main: true };
   }
@@ -75,7 +75,7 @@ export async function makeDefault(mediaId, trackId) {
   const [[m]] = await pool.query('SELECT subtitle, subtitle_lang FROM media WHERE id = ?', [mediaId]);
   const [[t]] = await pool.query('SELECT data, lang FROM media_subtitles WHERE id = ? AND media_id = ?', [trackId, mediaId]);
   if (!m || !t) throw new HttpError(404, 'Legenda não encontrada');
-  await pool.query('UPDATE media SET subtitle = ?, subtitle_lang = ? WHERE id = ?', [t.data, t.lang, mediaId]);
+  await pool.query('UPDATE media SET subtitle = ?, subtitle_lang = ?, subtitle_sync = NULL, subtitle_sync_info = NULL WHERE id = ?', [t.data, t.lang, mediaId]);
   if (m.subtitle) await pool.query('UPDATE media_subtitles SET data = ?, lang = ? WHERE id = ?', [m.subtitle, m.subtitle_lang, trackId]);
   else await pool.query('DELETE FROM media_subtitles WHERE id = ?', [trackId]);
   invalidateCatalog();
@@ -87,9 +87,9 @@ export async function removeTrack(mediaId, trackId) {
   if (trackId === 'main') {
     const [[next]] = await pool.query('SELECT id, data, lang FROM media_subtitles WHERE media_id = ? ORDER BY created_at LIMIT 1', [mediaId]);
     if (next) {
-      await pool.query('UPDATE media SET subtitle = ?, subtitle_lang = ? WHERE id = ?', [next.data, next.lang, mediaId]);
+      await pool.query('UPDATE media SET subtitle = ?, subtitle_lang = ?, subtitle_sync = NULL, subtitle_sync_info = NULL WHERE id = ?', [next.data, next.lang, mediaId]);
       await pool.query('DELETE FROM media_subtitles WHERE id = ?', [next.id]);
-    } else await pool.query('UPDATE media SET subtitle = NULL, subtitle_lang = NULL WHERE id = ?', [mediaId]);
+    } else await pool.query('UPDATE media SET subtitle = NULL, subtitle_lang = NULL, subtitle_sync = NULL, subtitle_sync_info = NULL WHERE id = ?', [mediaId]);
     invalidateCatalog();
     return { ok: true, promoted: next?.lang || null };
   }

@@ -15,7 +15,9 @@ export async function saveMarkers(m, b = {}) {
   if ((intro_start == null) !== (intro_end == null)) throw new HttpError(400, 'Marca o início e o fim da intro (ou nenhum)');
   if (intro_start != null && intro_end - intro_start < 2) throw new HttpError(400, 'A intro tem de ter pelo menos 2 segundos');
   const scope = ['episode', 'season', 'series'].includes(b.scope) ? b.scope : 'episode';
-  const set = { intro_start, intro_end, credits_len };
+  // marcado à mão: a deteção automática nunca escreve por cima
+  const set = { intro_start, intro_end, credits_len, markers_src: 'manual', markers_conf: null, markers_at: new Date() };
+  if (b.post_credits !== undefined) set.post_credits = credits_len != null && b.post_credits ? 1 : 0;
   let sql = 'UPDATE media SET ? WHERE id = ?';
   let args = [set, m.id];
   if (scope !== 'episode' && m.type === 'series') {
@@ -25,7 +27,7 @@ export async function saveMarkers(m, b = {}) {
   }
   const [r] = await pool.query(sql, args);
   const where = scope === 'season' ? `temporada ${m.season}` : scope === 'series' ? 'série toda' : 'este episódio';
-  return { updated: r.affectedRows, where, ...set };
+  return { updated: r.affectedRows, where, intro_start, intro_end, credits_len, post_credits: set.post_credits ?? null, markers_src: 'manual' };
 }
 
 /** início do vídeo (corta a publicidade do início) — guardado à parte da intro/créditos, com o seu âmbito */

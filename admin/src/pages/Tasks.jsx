@@ -1,10 +1,10 @@
 import { useEffect, useMemo, useState } from 'react';
-import { ListChecks, CheckCircle2, AlertTriangle, Clock, Square, Ban, Copy, Wand2, Captions } from 'lucide-react';
+import { ListChecks, CheckCircle2, AlertTriangle, Clock, Square, Ban, Copy, Wand2, Captions, Clapperboard } from 'lucide-react';
 import { api, timeAgo, formatBytes } from '../api.js';
 import { Field, Spinner, useToast, Progress, Segmented } from '../components/ui.jsx';
 
-const KIND = { file: { label: 'Cópia', icon: Copy }, subs: { label: 'Legenda', icon: Captions }, convert: { label: 'Conversão', icon: Wand2 } };
-const kindOf = (j) => (j.kind === 'file' ? 'file' : j.kind === 'subs' ? 'subs' : 'convert');
+const KIND = { file: { label: 'Cópia', icon: Copy }, subs: { label: 'Legenda', icon: Captions }, convert: { label: 'Conversão', icon: Wand2 }, markers: { label: 'Intro/créditos', icon: Clapperboard } };
+const kindOf = (j) => (j.kind === 'file' ? 'file' : j.kind === 'subs' ? 'subs' : j.kind === 'markers' ? 'markers' : 'convert');
 
 /** Tarefas: cópias para a biblioteca, conversões e legendas embutidas (filas separadas) */
 export default function Tasks() {
@@ -120,7 +120,7 @@ export default function Tasks() {
                       {formatBytes(j.bytes || 0)} / {formatBytes(j.total)}{j.rate ? ` · ${formatBytes(j.rate)}/s · faltam ${eta((j.total - (j.bytes || 0)) / j.rate)}` : ''}
                     </span>
                   ) : null}
-                  {j.state === 'queued' && <span className="small muted">{j.kind === 'file' ? `na fila de cópia${pos[j.id] ? ` · ${pos[j.id]}.º` : ''}` : j.kind === 'subs' ? 'na fila de legendas' : 'na fila de conversão'}</span>}
+                  {j.state === 'queued' && <span className="small muted">{j.kind === 'file' ? `na fila de cópia${pos[j.id] ? ` · ${pos[j.id]}.º` : ''}` : j.kind === 'subs' ? 'na fila de legendas' : j.kind === 'markers' ? 'na fila da deteção' : 'na fila de conversão'}</span>}
                   {j.state === 'cancelled' && <span className="small muted">parada</span>}
                   {j.state === 'error' && <span className="err small ellipsis" title={j.error}>{j.error}</span>}
                   {j.warning && <span className="small warn ellipsis" title={j.warning}><AlertTriangle size={13} />{j.warning}</span>}

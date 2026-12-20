@@ -39,6 +39,8 @@ export default function Settings() {
   }, []);
 
   const set = (k, v) => { setS((x) => ({ ...x, [k]: v })); setDirty(true); };
+  const [osUse, setOsUse] = useState(null);
+  useEffect(() => { api('/admin/opensubtitles/usage').then(setOsUse).catch(() => {}); }, []);
   const bind = (k) => ({ value: s?.[k] ?? '', onChange: (e) => set(k, e.target.value) });
 
   async function save() {
@@ -108,7 +110,7 @@ export default function Settings() {
             <a className="btn btn-sm btn-ghost" href={`${SITE_URL || '/'}?intro=preview`} target="_blank" rel="noreferrer">Pré-visualizar no site</a>
           </>)}
           <div className="section-label mt">Séries: intro e créditos de cada episódio</div>
-          <p className="small muted">As marcas fazem-se na Biblioteca → série → episódio → <b>Intro e créditos</b>. Vale para o site e para o APK.</p>
+          <p className="small muted">As marcas fazem-se na Biblioteca → série → episódio → <b>Intro e créditos</b> (à mão ou com <b>Detetar automaticamente</b>). Vale para o site e para o APK.</p>
           <div className="form-grid">
             <Field label="Saltar intro" span={2}>
               <select className="input" {...bind('player_skip_intro')}>
@@ -124,6 +126,8 @@ export default function Settings() {
               </select>
             </Field>
           </div>
+          <div className="mt-s" />
+          <Toggle checked={s.markers_auto} onChange={(v) => set('markers_auto', v)} title="Detetar a intro e os créditos sozinho" desc="Nas temporadas novas (com 2 ou mais episódios), compara o som dos episódios para encontrar a intro e usa o som, a imagem (texto a rolar, ecrã preto) e a falta de diálogo para encontrar os créditos. Corre em Tarefas, com prioridade baixa, e nunca muda as marcas feitas à mão." />
           <div className="mt-s" />
           <Toggle checked={s.player_thumbs} onChange={(v) => set('player_thumbs', v)} title="Miniaturas na barra de tempo (site)" desc="Ao passar o rato na barra aparece a imagem daquele momento. São geradas na 1.ª vez que alguém vê o título (≈200 KB cada, com prioridade baixa)." />
         </section>
@@ -240,9 +244,14 @@ export default function Settings() {
             <Field label="Línguas (por ordem de preferência)" hint="Códigos de 3 letras: por, pob, eng, spa, fre…">
               <input className="input mono" {...bind('subtitle_languages')} />
             </Field>
+            <Field label="Downloads por dia" hint={`Limite da conta no OpenSubtitles (0 = sem limite). As tarefas automáticas só usam metade; o resto fica para ti.${osUse ? ` Hoje: ${osUse.used}${osUse.limit ? ` de ${osUse.limit}` : ''}${osUse.blocked ? ' — o OpenSubtitles recusou downloads hoje; as automáticas param até amanhã' : ''}.` : ''}`}>
+              <input className="input mono" type="number" min="0" {...bind('opensubtitles_daily_limit')} />
+            </Field>
           </div>
           <Toggle checked={s.subtitle_all_languages} onChange={(v) => set('subtitle_all_languages', v)} title="Mostrar todas as línguas no player" desc="Desligado: só as línguas acima." />
           <Toggle checked={s.subtitle_auto} onChange={(v) => set('subtitle_auto', v)} title="Procurar legenda automaticamente ao importar" desc="Se o torrent não trouxer legenda, guarda a melhor na primeira língua disponível." />
+          <Toggle checked={s.subtitle_auto_sync} onChange={(v) => set('subtitle_auto_sync', v)} title="Acertar o atraso das legendas sozinho" desc="Compara as frases de cada legenda guardada com a voz do vídeo e corrige o atraso/adiantamento (e a velocidade, ex.: legenda feita para 25 fps). Só grava quando tem confiança; as acertadas à mão ficam como estão. Corre em Tarefas, um título de cada vez, com prioridade baixa (lê o som do ficheiro todo)." />
+          <Toggle checked={s.subtitle_auto_replace} onChange={(v) => set('subtitle_auto_replace', v)} title="Trocar as legendas que não batem certo" desc="Quando uma legenda parece de outra versão do vídeo, procura no OpenSubtitles uma feita para este ficheiro (pelo hash) ou do mesmo release, confirma-a contra a voz e troca. No máximo 3 downloads por título, só com orçamento automático disponível, e cada título só volta a ser tentado ao fim de 30 dias. As carregadas à mão e as do próprio ficheiro nunca são trocadas sozinhas." />
           <div className="test-row">
             <button className="btn btn-ghost" disabled={autoSubs} onClick={runAutoSubs}>{autoSubs ? <Spinner /> : <Captions size={15} />}Procurar para todos os títulos sem legenda</button>
             {autoResult && <span className="small muted">{autoResult}</span>}

@@ -72,6 +72,8 @@ const DEFS = {
   // séries: botão "Saltar intro" (auto = salta sozinho)
   player_skip_intro: { def: 'button', type: 'string' }, // button | auto | off
   player_thumbs: { def: 'true', type: 'bool' }, // miniaturas na barra de tempo do leitor do site
+  // séries: detetar sozinho a intro e os créditos das temporadas novas (lib/detect.js)
+  markers_auto: { def: env.MARKERS_AUTO ?? 'true', type: 'bool' },
   intro_frequency: { def: env.INTRO_FREQUENCY || 'always', type: 'string' }, // always | session | first
   // APIMesh
   mesh_enabled: { def: env.MESH_ENABLED ?? 'true', type: 'bool' },
@@ -105,6 +107,12 @@ const DEFS = {
   subtitle_languages: { def: env.SUBTITLE_LANGUAGES || 'por,pob,eng', type: 'string' },
   subtitle_all_languages: { def: 'false', type: 'bool' },
   subtitle_auto: { def: env.SUBTITLE_AUTO ?? 'true', type: 'bool' },
+  // acertar sozinho o atraso/velocidade das legendas guardadas (lib/subalign.js)
+  subtitle_auto_sync: { def: env.SUBTITLE_AUTO_SYNC ?? 'true', type: 'bool' },
+  // legenda que não bate certo (outra versão): procurar sozinho outra no OpenSubtitles (hash do ficheiro primeiro)
+  subtitle_auto_replace: { def: env.SUBTITLE_AUTO_REPLACE ?? 'true', type: 'bool' },
+  // downloads do OpenSubtitles por dia (0 = sem limite); as tarefas automáticas usam no máximo metade
+  opensubtitles_daily_limit: { def: env.OPENSUBTITLES_DAILY_LIMIT || '100', type: 'number' },
   magnet_trackers: {
     def: env.MAGNET_TRACKERS || [
       'udp://tracker.opentrackr.org:1337/announce',
@@ -182,6 +190,7 @@ function rebuild() {
       skipIntro: ['button', 'auto', 'off'].includes(raw.player_skip_intro) ? raw.player_skip_intro : 'button',
       thumbs: cast('player_thumbs', raw.player_thumbs),
     },
+    markersAuto: cast('markers_auto', raw.markers_auto),
     intro: { enabled: cast('intro_enabled', raw.intro_enabled), sound: cast('intro_sound', raw.intro_sound), frequency: raw.intro_frequency || 'always' },
     mesh: { enabled: cast('mesh_enabled', raw.mesh_enabled), name: raw.mesh_name || '', showRemote: cast('mesh_show_remote', raw.mesh_show_remote) },
     security: {
@@ -211,9 +220,12 @@ function rebuild() {
     },
     openSubsUrl: raw.opensubtitles_url,
     openSubsUserAgent: raw.opensubtitles_user_agent,
+    openSubsDailyLimit: Math.max(0, Number(raw.opensubtitles_daily_limit) || 0),
+    subtitleAutoReplace: cast('subtitle_auto_replace', raw.subtitle_auto_replace),
     subtitleLanguages: String(raw.subtitle_languages || '').split(/[\s,;]+/).map((x) => x.trim().toLowerCase()).filter(Boolean),
     subtitleAllLanguages: cast('subtitle_all_languages', raw.subtitle_all_languages),
     subtitleAuto: cast('subtitle_auto', raw.subtitle_auto),
+    subtitleAutoSync: cast('subtitle_auto_sync', raw.subtitle_auto_sync),
     magnetTrackers: String(raw.magnet_trackers || '').split(/[\s,]+/).map((x) => x.trim()).filter(Boolean),
   });
   listeners.forEach((fn) => fn(S));

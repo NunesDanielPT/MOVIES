@@ -138,9 +138,39 @@ flowchart LR
 - **Utilizadores**: criar, editar, promover a admin, desativar, apagar
 - **Definições** (guardadas na base de dados, aplicadas na hora): nome do site, login obrigatório, registo aberto, ligação ao uTorrent (com botão *Testar*), URL de pesquisa do IMDb, URL/User-Agent/línguas do OpenSubtitles, API de filmes, indexador Torznab, trackers dos magnets, chave OMDb (opcional), modo de importação, mapeamento de caminhos, **conversão ffmpeg** (codec, velocidade, qualidade, resolução, áudio… em listas, com **aceleração NVIDIA/Intel**) e **introdução** antes dos filmes
 
+### ⏭️ Intro e créditos automáticos (séries)
+
+Os botões **Saltar intro** e **Próximo episódio** usam as marcas de cada episódio. Além de se marcarem à mão (Biblioteca → série → episódio → *Intro e créditos*), podem ser **detetadas automaticamente**, sem GPU e sem modelos externos, só com o `ffmpeg` (`api/src/lib/detect.js`):
+
+- **Intro**: a intro repete-se de episódio para episódio. O som dos primeiros minutos é transformado numa impressão digital, e os episódios da temporada são comparados entre si para encontrar o maior troço em comum. Funciona mesmo que haja uma cena antes da intro.
+- **Créditos**: combina vários sinais, porque a música pode mudar: a mesma música no fim de vários episódios, a imagem (fundo escuro com texto, texto a rolar, ecrã preto), os mesmos logótipos no fim e o fim do diálogo. Sem nada fiável, usa a duração típica dos créditos na temporada.
+- **Cena depois dos créditos**: se houver voz ou imagem depois dos créditos, o leitor mostra *Próximo episódio* mas **não passa sozinho**, para não a cortar. Também se marca à mão no editor.
+- Corre na fila de **Tarefas**, com prioridade baixa: no botão **Detetar automaticamente** (editor do episódio ou janela da série) e sozinho nas temporadas novas com 2 ou mais episódios (Definições → *Detetar a intro e os créditos sozinho*, ou `MARKERS_AUTO=false`).
+- As marcas feitas à mão **nunca são substituídas**, a não ser que escolhas *substituir as feitas à mão*. Resultados com pouca confiança não são gravados.
+- Precisa de pelo menos 2 episódios para a intro (numa temporada com 1 só, compara com as outras temporadas). Séries sem intro, ou com uma intro diferente em cada episódio, ficam sem marca de intro.
+
 ### 💬 Legendas
 
  `http://rest.opensubtitles.org/search/imdbid-{imdbid}` por defeito — o URL, o User-Agent e as línguas mudam-se em **Definições → Legendas**. Ao importar, se o torrent não trouxer legenda, a melhor na língua preferida é guardada automaticamente; no editor de cada título podes escolher outra; há um botão para preencher todos os títulos sem legenda.
+
+### ⏱️ Legendas acertadas automaticamente (filmes e séries)
+
+Legendas com atraso ou adiantamento corrigem-se sozinhas (`api/src/lib/subalign.js`, sem dependências novas):
+
+- O som do vídeo é lido inteiro e transformado num sinal de "há voz?" de 0,1 em 0,1 s. A legenda dá o mesmo sinal ("há fala?"), sem as linhas que não são diálogo (`[música]`, `♪`). Os dois são comparados por correlação cruzada, até ±10 min, com uma precisão de cerca de 0,1 s.
+- Também corrige a **velocidade**: uma legenda feita para 25 fps num vídeo a 23,976 fps começa certa e vai-se atrasando. Testam-se as conversões típicas entre 23,976, 24 e 25 fps.
+- O resultado tem uma **nota**. Só se grava quando a nota é segura. Se o desvio muda a meio do filme (cortes, versão estendida), a legenda fica marcada como "parece ser de outra versão" e não é alterada.
+- **No editor de sincronização** (*Sincronizar legenda* ou *Testar* no OpenSubtitles), o botão **Acertar automaticamente** põe o atraso e a velocidade na timeline, para confirmares antes de guardar.
+- **Na janela da série**, *Acertar legendas* corrige a temporada inteira.
+- **Sozinho**: cada legenda guardada é verificada uma vez, em Tarefas, um título de cada vez e com prioridade baixa (Definições → *Acertar o atraso das legendas sozinho*, ou `SUBTITLE_AUTO_SYNC=false`). As legendas acertadas à mão nunca são alteradas; uma legenda nova volta a ser verificada.
+
+#### 🔁 Trocar as que não batem certo (hash do ficheiro)
+
+- Ao importar, guarda-se o **hash OpenSubtitles** do ficheiro original (tamanho + primeiros/últimos 64 KB), antes de qualquer conversão. A pesquisa por hash devolve legendas feitas para *aquele* ficheiro exato, que normalmente já vêm certas.
+- Quando uma legenda fica como "outra versão" ou "por confirmar", procura-se outra: primeiro as do hash, e só se nenhuma servir é que se faz a pesquisa por IMDb, preferindo o mesmo release do torrent. Cada candidata é descarregada e **comparada com a voz** antes de substituir; a que já falhou não volta a ser tentada.
+- No editor: botão **Procurar uma que bata certo**. Sozinho: Definições → *Trocar as legendas que não batem certo* (`SUBTITLE_AUTO_REPLACE=false` para desligar). As carregadas à mão e as do próprio ficheiro nunca são trocadas sozinhas.
+- **Limites do OpenSubtitles**: os pedidos vão numa fila única, com pelo menos 1 s entre eles e a respeitar o `Retry-After` quando o servidor responde 429/503. As pesquisas ficam em cache 1 h e as legendas descarregadas ficam em memória. Os downloads por dia contam-se (Definições → *Downloads por dia*, `OPENSUBTITLES_DAILY_LIMIT`, 100 por defeito). As tarefas automáticas só gastam metade e no máximo 3 por título, e cada título só volta a ser tentado 30 dias depois. Se o servidor disser que o limite da conta acabou, as tarefas automáticas param até ao dia seguinte (UTC); à mão ainda podes tentar.
+- Títulos importados antes desta versão e já convertidos não têm o hash do original. Para esses, a procura faz-se só por IMDb/release.
 
 ### 🎬 IMDb
 

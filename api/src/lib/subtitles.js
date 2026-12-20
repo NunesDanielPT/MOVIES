@@ -62,12 +62,14 @@ export function dataUriToBuffer(uri) {
 }
 
 /**
- * Desloca todos os tempos de uma legenda WebVTT.
- * seconds > 0 → a legenda aparece mais tarde; < 0 → mais cedo. Tempos negativos ficam a 0.
+ * Muda os tempos de uma legenda WebVTT: novo = tempo × scale + seconds.
+ * seconds > 0 → a legenda aparece mais tarde; < 0 → mais cedo. scale ≠ 1 → corrige a velocidade
+ * (ex.: legenda feita para 25 fps num vídeo a 23,976 fps). Tempos negativos ficam a 0.
  */
-export function shiftVtt(vtt, seconds) {
-  const ms = Math.round(Number(seconds) * 1000);
-  if (!ms) return vtt;
+export function retimeVtt(vtt, seconds = 0, scale = 1) {
+  const ms = Math.round(Number(seconds || 0) * 1000);
+  const k = Number(scale) > 0 ? Number(scale) : 1;
+  if (!ms && k === 1) return vtt;
   const toMs = (t) => {
     const p = t.split(':');
     const [s, frac = '0'] = p.pop().split('.');
@@ -76,12 +78,28 @@ export function shiftVtt(vtt, seconds) {
     return ((h * 60 + m) * 60 + Number(s)) * 1000 + Number(frac.padEnd(3, '0').slice(0, 3));
   };
   const fmt = (v) => {
-    v = Math.max(0, v);
+    v = Math.max(0, Math.round(v));
     const h = Math.floor(v / 3600000), m = Math.floor((v % 3600000) / 60000), s = Math.floor((v % 60000) / 1000), x = v % 1000;
     return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}.${String(x).padStart(3, '0')}`;
   };
   return vtt.replace(/^((?:\d+:)?\d{1,2}:\d{2}\.\d{1,3})(\s+-->\s+)((?:\d+:)?\d{1,2}:\d{2}\.\d{1,3})/gm,
-    (_, a, arrow, b) => `${fmt(toMs(a) + ms)}${arrow}${fmt(toMs(b) + ms)}`);
+    (_, a, arrow, b) => `${fmt(toMs(a) * k + ms)}${arrow}${fmt(toMs(b) * k + ms)}`);
+}
+
+/** desloca todos os tempos (seconds > 0 → mais tarde) */
+export const shiftVtt = (vtt, seconds) => retimeVtt(vtt, seconds, 1);
+
+/** data URI da legenda → texto WebVTT */
+export function dataUriToText(uri) {
+  const d = dataUriToBuffer(uri);
+  return d ? decodeText(d.buffer) : null;
+}
+
+/** data URI → muda os tempos → novo data URI */
+export function retimeVttDataUri(uri, seconds = 0, scale = 1) {
+  const text = dataUriToText(uri);
+  if (text == null) return null;
+  return `data:text/vtt;base64,${Buffer.from(retimeVtt(text, seconds, scale), 'utf8').toString('base64')}`;
 }
 
 /** data URI da legenda guardada → desloca → novo data URI */

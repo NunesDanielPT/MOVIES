@@ -38,6 +38,38 @@ export default function SeriesModal({ name, onClose, onChanged }) {
     /* eslint-disable-next-line */
   }, [doneCount]);
 
+  // deteção automática da intro/créditos desta temporada (fila de Tarefas); recarrega quando acabar
+  async function detectSeason(ep) {
+    try {
+      const r = await api(`/admin/media/${ep.id}/markers/detect`, { method: 'POST', body: { scope: 'season' } });
+      toast(`Deteção na fila (${r.episodes} episódio(s)) — vê o progresso em Tarefas`, 'info');
+      const ids = new Set(r.jobs);
+      const poll = async () => {
+        const jobs = (await api('/admin/jobs').catch(() => [])).filter((j) => ids.has(j.id));
+        if (jobs.some((j) => j.state === 'queued' || j.state === 'running')) return setTimeout(poll, 4000);
+        jobs.forEach((j) => toast(j.state === 'error' ? j.error : `${j.label}: ${j.method || 'terminada'}`, j.state === 'error' ? 'error' : 'success'));
+        load().catch(() => {});
+      };
+      setTimeout(poll, 4000);
+    } catch (e) { toast(e.message, 'error'); }
+  }
+
+  // acertar o atraso/velocidade das legendas da temporada (fila das legendas); recarrega quando acabar
+  async function alignSeason(eps) {
+    try {
+      const withSub = eps.filter((e) => e.has_subtitle);
+      const r = await api('/admin/subtitles/align', { method: 'POST', body: { ids: withSub.map((e) => e.id), name: `${s?.name || name} T${season}` } });
+      toast(`${r.queued} legenda(s) na fila — vê o progresso em Tarefas`, 'info');
+      const poll = async () => {
+        const j = (await api('/admin/jobs').catch(() => [])).find((x) => x.id === r.job);
+        if (j && (j.state === 'queued' || j.state === 'running')) return setTimeout(poll, 5000);
+        if (j) toast(j.state === 'error' ? j.error : `Legendas: ${j.method || 'terminado'}`, j.state === 'error' ? 'error' : 'success');
+        load().catch(() => {});
+      };
+      setTimeout(poll, 5000);
+    } catch (e) { toast(e.message, 'error'); }
+  }
+
   const load = async () => {
     const d = await api(`/admin/series/${encodeURIComponent(name)}`);
     setS(d);
@@ -189,6 +221,19 @@ export default function SeriesModal({ name, onClose, onChanged }) {
                 </button>
               ))}
             </div>
+            {!R && current?.episodes?.length > 0 && (() => {
+              const auto = current.episodes.filter((e) => e.markers_src === 'auto').length;
+              const manual = current.episodes.filter((e) => e.markers_src === 'manual' || (!e.markers_src && (e.intro_start != null || e.credits_len != null))).length;
+              return (
+                <div className="convert-block convert-bar">
+                  <span className="small"><Clapperboard size={14} /> Intro e créditos da temporada {season}: <b>{auto}</b> detetado(s) automaticamente · <b>{manual}</b> marcado(s) à mão · <b>{current.episodes.length - auto - manual}</b> sem marcas.</span>
+                  <button className="btn btn-sm btn-ghost" onClick={() => detectSeason(current.episodes[0])} title="Compara o som e a imagem dos episódios (corre em Tarefas; as marcas feitas à mão ficam)"><Wand2 size={14} />Detetar automaticamente</button>
+                  {current.episodes.some((e) => e.has_subtitle) && (
+                    <button className="btn btn-sm btn-ghost" onClick={() => alignSeason(current.episodes)} title="Compara as frases das legendas com a voz de cada episódio e corrige o atraso/velocidade (corre em Tarefas)"><Captions size={14} />Acertar legendas</button>
+                  )}
+                </div>
+              );
+            })()}
             {R && (
               <div className="alert alert-info small mesh-edit-note">
                 <Network size={15} />
@@ -258,9 +303,9 @@ export default function SeriesModal({ name, onClose, onChanged }) {
                   {!R && !busyJob(e) && (isMp4(e.ext)
                     ? <button className="icon-btn" onClick={() => convert([e], true)} title="Reconverter com as definições atuais do ffmpeg"><RefreshCw size={15} /></button>
                     : <button className="icon-btn" onClick={() => convert([e])} title="Converter para MP4"><Wand2 size={15} /></button>)}
-                  {e.has_subtitle ? <span className="badge" title="Legenda"><Captions size={12} /></span> : <span className="badge dim" title="Sem legenda"><Captions size={12} /></span>}
+                  {e.has_subtitle ? <span className={`badge ${e.subtitle_sync === 'unsure' || e.subtitle_sync === 'mismatch' ? 'warn' : ''}`} title={`Legenda${{ ok: ' · sincronização verificada', auto: ' · acertada automaticamente', manual: ' · acertada à mão', unsure: ' · sincronização por confirmar', mismatch: ' · parece de outra versão', few: ' · poucas frases para verificar' }[e.subtitle_sync] || ''}`}><Captions size={12} /></span> : <span className="badge dim" title="Sem legenda"><Captions size={12} /></span>}
                   <span className="badge" title="Visualizações"><Eye size={12} />{e.hits}</span>
-                  <button className={`icon-btn ${e.intro_start != null || e.credits_len != null ? 'mk-has' : ''}`} onClick={() => setMarking(e)} title={e.intro_start != null || e.credits_len != null ? `Intro e créditos marcados${e.intro_start != null ? ` · intro ${Math.round(e.intro_start)}–${Math.round(e.intro_end)} s` : ''}${e.credits_len != null ? ` · créditos ${Math.round(e.credits_len)} s antes do fim` : ''}` : 'Marcar intro e créditos'}><Clapperboard size={15} /></button>
+                  <button className={`icon-btn ${e.intro_start != null || e.credits_len != null ? 'mk-has' : ''}`} onClick={() => setMarking(e)} title={e.intro_start != null || e.credits_len != null ? `Intro e créditos ${e.markers_src === 'auto' ? `detetados automaticamente (${Math.round((e.markers_conf || 0) * 100)}%)` : 'marcados'}${e.intro_start != null ? ` · intro ${Math.round(e.intro_start)}–${Math.round(e.intro_end)} s` : ''}${e.credits_len != null ? ` · créditos ${Math.round(e.credits_len)} s antes do fim` : ''}` : 'Marcar intro e créditos'}><Clapperboard size={15} /></button>
                   <button className="icon-btn" onClick={() => setEditingEp(e.id)} title="Editar episódio"><Pencil size={15} /></button>
                 </div>
               ))}
@@ -272,7 +317,7 @@ export default function SeriesModal({ name, onClose, onChanged }) {
         <MediaEditor id={editingEp} onClose={() => setEditingEp(null)} onSaved={() => { setEditingEp(null); load(); onChanged(); }} />
       )}
       {marking && (
-        <MarkersEditor media={{ ...marking, name: s?.name || marking.name }} siblings={allEps} onClose={() => setMarking(null)} onSaved={() => load()} />
+        <MarkersEditor media={{ ...marking, name: s?.name || marking.name }} siblings={allEps} remote={R} onClose={() => setMarking(null)} onSaved={() => load()} />
       )}
       {bulkDel && (
         <BulkDeleteModal

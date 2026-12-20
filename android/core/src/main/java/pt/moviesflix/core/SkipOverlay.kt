@@ -18,6 +18,7 @@ import org.json.JSONObject
  * As marcas vêm do painel (Biblioteca → série → episódio → Intro e créditos):
  *  - intro_start / intro_end: segundos desde o início
  *  - credits_len: segundos antes do fim (sem marca: últimos 25 s)
+ *  - post_credits: há uma cena depois dos créditos → mostra o botão, mas não passa sozinho
  * O comportamento (botão/automático, segundos da contagem) vem de /config → player.
  * Igual para o telemóvel e a TV (na TV os botões recebem o foco do comando).
  */
@@ -31,6 +32,7 @@ class SkipOverlay(
     private var introStart: Double? = null
     private var introEnd: Double? = null
     private var creditsLen: Double? = null
+    private var postCredits = false        // cena depois dos créditos: sem contagem
     private var startAt: Double? = null      // início marcado no painel (salta publicidade do início)
     private var startDone = false
     private var hasNext = false
@@ -128,6 +130,7 @@ class SkipOverlay(
         introStart = dbl(m, "intro_start")
         introEnd = dbl(m, "intro_end")
         creditsLen = dbl(m, "credits_len")
+        postCredits = m.optInt("post_credits", 0) == 1
         startAt = dbl(m, "start_at")?.takeIf { it > 0.5 }
         startDone = false
         setNext(next)
@@ -141,6 +144,9 @@ class SkipOverlay(
         hasNext = label != null
         nextTitle.text = label ?: ""
     }
+
+    /** segundos da contagem neste episódio (0 = só o botão) */
+    private val countdown: Int get() = if (postCredits) 0 else countdownSec
 
     /** chamado pelo leitor a cada ~0,5 s */
     fun tick(posMs: Long, durMs: Long) {
@@ -171,7 +177,7 @@ class SkipOverlay(
             if (nextShown) hideNext()
             dismissed = false
         }
-        if (nextShown && countdownSec > 0) {
+        if (nextShown && countdown > 0) {
             val left = ((countdownEnds - SystemClock.elapsedRealtime() + 999) / 1000).toInt()
             if (left <= 0) { goNext(); return }
             nextBtn.text = "Próximo episódio ($left)"
@@ -179,12 +185,12 @@ class SkipOverlay(
     }
 
     /** o vídeo chegou ao fim: devolve true se o overlay já tratou (passa ao seguinte) */
-    fun isCountingDown() = nextShown && countdownSec > 0
+    fun isCountingDown() = nextShown && countdown > 0
 
     private fun showNext() {
         nextShown = true
-        countdownEnds = SystemClock.elapsedRealtime() + countdownSec * 1000L
-        nextBtn.text = if (countdownSec > 0) "Próximo episódio ($countdownSec)" else "Próximo episódio"
+        countdownEnds = SystemClock.elapsedRealtime() + countdown * 1000L
+        nextBtn.text = if (countdown > 0) "Próximo episódio ($countdown)" else "Próximo episódio"
         nextCard.visibility = View.VISIBLE
         skipBtn.visibility = View.GONE
         if (tv) nextBtn.requestFocus()

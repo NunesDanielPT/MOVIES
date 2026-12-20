@@ -366,6 +366,25 @@ const COLUMNS = [
   ['media', 'intro_start', 'FLOAT NULL'],
   ['media', 'intro_end', 'FLOAT NULL'],
   ['media', 'credits_len', 'FLOAT NULL'],
+  // de onde vêm as marcas: NULL = nunca analisado · 'manual' · 'auto' (lib/detect.js) · 'none' (analisado, nada fiável)
+  ['media', 'markers_src', 'VARCHAR(8) NULL'],
+  ['media', 'markers_conf', 'FLOAT NULL'],      // confiança da deteção automática (0..1)
+  ['media', 'markers_at', 'DATETIME NULL'],
+  // há uma cena depois dos créditos: o leitor mostra "Próximo episódio", mas não passa sozinho
+  ['media', 'post_credits', 'TINYINT(1) NULL'],
+  // sincronização da legenda padrão (lib/subalign.js): NULL = por verificar · 'ok' · 'auto' (corrigida) · 'manual'
+  // · 'unsure' (sem confiança) · 'mismatch' (parece de outra versão) — e o resumo em texto
+  ['media', 'subtitle_sync', 'VARCHAR(12) NULL'],
+  ['media', 'subtitle_sync_info', 'VARCHAR(255) NULL'],
+  // hash do OpenSubtitles e nome do ficheiro ORIGINAL (do torrent, antes de converter): encontram a legenda
+  // feita para esse release mesmo depois de o ficheiro passar a MP4
+  ['media', 'os_hash', 'CHAR(16) NULL'],
+  ['media', 'os_size', 'BIGINT NULL'],
+  ['media', 'source_name', 'VARCHAR(255) NULL'],
+  // de onde veio a legenda padrão (ex.: 'os:1955483') e a troca automática: quando e o que já se tentou
+  ['media', 'subtitle_src', 'VARCHAR(40) NULL'],
+  ['media', 'subtitle_fix_at', 'DATETIME NULL'],
+  ['media', 'subtitle_fix_tried', 'VARCHAR(600) NULL'],
   // onde o vídeo começa a sério (segundos): salta publicidade/lixo do início sem mexer no ficheiro
   ['media', 'start_at', 'FLOAT NULL'],
   // língua da legenda padrão (a de media.subtitle), ex.: por, eng

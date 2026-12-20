@@ -10,13 +10,14 @@ import { S, publicSettings, saveSettings, SECRET_MASK } from '../settings.js';
 import { requireAdmin } from '../middleware/auth.js';
 import { asyncHandler, HttpError, mapTorrentPath, parseReleaseName, parseEpisode, safeFileName, resolveMediaFile, libraryRelPath } from '../lib/util.js';
 import { listMedia, getMedia, createMedia, updateMedia, deleteMedia, toPublic, listSeries, getSeries } from '../lib/media.js';
-import { toVttDataUri, shiftVttDataUri } from '../lib/subtitles.js';
+import { toVttDataUri, retimeVttDataUri } from '../lib/subtitles.js';
+import { queueAlign, queueAlignMany, queueReplace } from '../lib/subalign.js';
 import { imageUrlToDataUri } from '../lib/omdb.js';
 import { testTmdb } from '../lib/tmdb.js';
 import { searchTitles, getTitle, imdbSuggest, imdbTrending } from '../lib/imdb.js';
 import { ytsSearch, torznabSearch, torrentsForTitle, mapLimit, ytsConfigured, torznabConfigured, torznabKey, jackettAutoKey } from '../lib/providers.js';
 import { diskReport, listMounts, torrentDirReport } from '../lib/disks.js';
-import { searchSubtitles, fetchSubtitle, bestSubtitle, bestSubtitleFor, langName, releaseTokens } from '../lib/opensubs.js';
+import { searchSubtitles, fetchSubtitle, bestSubtitle, bestSubtitleFor, langName, releaseTokens, movieHash, downloadBudget } from '../lib/opensubs.js';
 import { detectHardware, pickBackend, OPTIONS as FFMPEG_OPTIONS } from '../lib/ffmpeg.js';
 import { titleDetails } from '../lib/imdbDetails.js';
 import { listTokens, createToken, updateToken, deleteToken, listPeers, addPeer, updatePeer, deletePeer, checkPeer, testPeer, refreshPeerCatalog, meshOverview, makeInvite, parseInvite, localInfo, networkLibrary, networkAvailability, isRemoteId, peerEdit, peerDownload, toRemoteId, peersDisks } from '../lib/mesh.js';
@@ -30,6 +31,7 @@ import axios from 'axios';
 import { sizesFor, fileSize, forgetSize } from '../lib/sizes.js';
 import { waveform, waveParams } from '../lib/waveform.js';
 import { saveMarkers, saveStart } from '../lib/markers.js';
+import { queueDetect } from '../lib/detect.js';
 import { listTracks, addTrack, setMainLang, setTrackLang, makeDefault, removeTrack, trackData } from '../lib/subtracks.js';
 import { listJobs, startFileJob, startConvertJob, probe, cancelJob, activeJobFor, startSubtitleJob, pump as pumpConvert, pumpFiles, audioTracks, startAudioJob, audioPreview, startSubsTask } from '../lib/jobs.js';
 import { analyzeMedia, resetCompat, compatSummary, rescanAll, isFixable } from '../lib/compat.js';
@@ -171,7 +173,8 @@ r.all(['/admin/media/:id', '/admin/media/:id/*'], asyncHandler(async (req, res, 
     if (!item) throw new HttpError(404, 'Legenda não encontrada');
     const { dataUri } = await fetchSubtitle(item);
     const shift = Number(req.body?.shift) || 0;
-    const { peer } = await peerEdit(rid, 'PUT', '', { subtitle: shift ? shiftVttDataUri(dataUri, shift) : dataUri });
+    const scale = readScale(req.body?.scale);
+    const { peer } = await peerEdit(rid, 'PUT', '', { subtitle: shift || scale !== 1 ? retimeVttDataUri(dataUri, shift, scale) : dataUri });
     done(`${peer.name}: legenda do OpenSubtitles`, m.name);
     return res.json({ ok: true, language: item.language, shift });
   }
@@ -235,7 +238,7 @@ r.get('/admin/media/:id', asyncHandler(async (req, res) => {
   const file = resolveMediaFile(m);
   const size = file ? await fileSize(file) : null;
   if (file) fileExists = size != null || await fsp.access(file).then(() => true, () => false);
-  res.json({ ...toPublic(m), plot: m.plot, genre: m.genre, file_path: m.file_path, torrent_hash: m.torrent_hash, resolved_file: file, file_exists: fileExists, file_size: size, convert_job: activeJobFor(m.id), compat: m.compat ?? null, intro_start: m.intro_start ?? null, intro_end: m.intro_end ?? null, credits_len: m.credits_len ?? null, start_at: m.start_at ?? null });
+  res.json({ ...toPublic(m), plot: m.plot, genre: m.genre, file_path: m.file_path, torrent_hash: m.torrent_hash, resolved_file: file, file_exists: fileExists, file_size: size, convert_job: activeJobFor(m.id), compat: m.compat ?? null, intro_start: m.intro_start ?? null, intro_end: m.intro_end ?? null, credits_len: m.credits_len ?? null, start_at: m.start_at ?? null, post_credits: m.post_credits ?? null, markers_src: m.markers_src ?? null, markers_conf: m.markers_conf ?? null, subtitle_sync: m.subtitle_sync ?? null, subtitle_sync_info: m.subtitle_sync_info ?? null, subtitle_src: m.subtitle_src ?? null, subtitle_fix_at: m.subtitle_fix_at ?? null, has_os_hash: !!m.os_hash });
 }));
 
 r.post('/admin/media', asyncHandler(async (req, res) => {
@@ -259,7 +262,7 @@ function queueEmbeddedSub(m, file) {
     label: `Legenda embutida: ${m.name}${m.season != null ? ` T${m.season}E${m.episode}` : ''}`,
     onVtt: async (vtt) => {
       const [[row]] = await pool.query('SELECT subtitle IS NULL AS none FROM media WHERE id = ?', [m.id]);
-      if (row?.none) await updateMedia(m.id, { subtitle: toVttDataUri(Buffer.from(vtt, 'utf8'), 'x.vtt') });
+      if (row?.none) await updateMedia(m.id, { subtitle: toVttDataUri(Buffer.from(vtt, 'utf8'), 'x.vtt'), subtitle_src: 'embedded' });
     },
   });
 }
@@ -350,12 +353,14 @@ async function startLibraryConvert(m, { force = false, fix = false } = {}) {
   if (!dest) throw new HttpError(400, 'Caminho de destino inválido');
   if (!mp4 && await exists(dest)) throw new HttpError(409, `Já existe ${path.basename(dest)} — apaga-o ou renomeia-o primeiro`);
   const label = `${m.name}${m.season != null ? ` T${m.season}E${m.episode}` : ''}: ${mp4 ? `${path.basename(src)} (${fix && !force ? `correção: ${String(m.compat || '').replace(/,/g, ', ')}` : 'reconversão'})` : `${path.basename(src)} → ${path.basename(dest)}`}`;
+  // antes de converter: hash do ficheiro original (o MP4 novo terá outro) — para procurar legendas por hash depois
+  if (!m.os_hash) movieHash(src).then((h) => pool.query('UPDATE media SET os_hash = ?, os_size = ? WHERE id = ? AND os_hash IS NULL', [h.hash, h.size, m.id])).catch(() => {});
   return startConvertJob({
     src, dest, mode: 'move', label, mediaId: m.id, force: force || (mp4 && !fix),
     onDone: async ({ subtitleVtt }) => {
       const patch = { ext: 'mp4', file_path: newFilePath };
       const [[row]] = await pool.query('SELECT subtitle IS NULL AS none FROM media WHERE id = ?', [m.id]);
-      if (subtitleVtt && row?.none) patch.subtitle = toVttDataUri(Buffer.from(subtitleVtt, 'utf8'), 'x.vtt');
+      if (subtitleVtt && row?.none) { patch.subtitle = toVttDataUri(Buffer.from(subtitleVtt, 'utf8'), 'x.vtt'); patch.subtitle_src = 'embedded'; }
       const after = await updateMedia(m.id, patch);
       await analyzeMedia(after).catch(() => {});
     },
@@ -625,7 +630,8 @@ r.post('/admin/media/:id/subtitle', upload.single('file'), asyncHandler(async (r
   if (!req.file) throw new HttpError(400, 'Ficheiro em falta');
   const subtitle = toVttDataUri(req.file.buffer, req.file.originalname);
   const lang = req.body?.lang || guessLang(req.file.originalname);
-  res.json(toPublic(await updateMedia(req.params.id, { subtitle, ...(lang ? { subtitle_lang: lang } : {}) })));
+  // subtitle_src 'upload': escolhida por ti → a troca automática nunca lhe mexe
+  res.json(toPublic(await updateMedia(req.params.id, { subtitle, subtitle_src: 'upload', ...(lang ? { subtitle_lang: lang } : {}) })));
 }));
 
 /* ---- legendas em várias línguas: a padrão (aparece ligada) + outras ---- */
@@ -669,16 +675,18 @@ r.post('/admin/media/:id/opensubtitles/:subId', asyncHandler(async (req, res) =>
   const item = list.find((x) => x.id === req.params.subId);
   if (!item) throw new HttpError(404, 'Legenda não encontrada');
   const { dataUri } = await fetchSubtitle(item);
-  // { shift } opcional: guarda já com a sincronização corrigida
+  // { shift, scale } opcionais: guarda já com a sincronização corrigida
   const shift = Number(req.body?.shift) || 0;
-  const data = shift ? shiftVttDataUri(dataUri, shift) : dataUri;
+  const scale = readScale(req.body?.scale);
+  const data = shift || scale !== 1 ? retimeVttDataUri(dataUri, shift, scale) : dataUri;
   // { as: 'extra' } → junta como outra língua; por omissão substitui a padrão
   if (req.body?.as === 'extra') {
     const out = await addTrack(m.id, data, item.lang);
     return res.json({ ok: true, language: item.language, shift, track: out });
   }
-  await updateMedia(m.id, { subtitle: data, subtitle_lang: item.lang || null });
-  res.json({ ok: true, language: item.language, shift });
+  const synced = shift || scale !== 1 ? { subtitle_sync: 'manual', subtitle_sync_info: `acertada antes de guardar (${shift > 0 ? '+' : ''}${shift} s${scale !== 1 ? ` · ×${scale.toFixed(4)}` : ''})` } : {};
+  await updateMedia(m.id, { subtitle: data, subtitle_lang: item.lang || null, subtitle_src: `os:${item.id}`, ...synced });
+  res.json({ ok: true, language: item.language, shift, scale });
 }));
 
 // procura legendas automaticamente para todos os títulos sem legenda (com IMDb)
@@ -765,6 +773,19 @@ r.put('/admin/media/:id/markers', asyncHandler(async (req, res) => {
   res.json(out);
 }));
 
+// deteção automática da intro e dos créditos (lib/detect.js): { scope: 'season' | 'series', force }
+// corre na fila de Tarefas; as marcas feitas à mão só são substituídas com force
+r.post('/admin/media/:id/markers/detect', asyncHandler(async (req, res) => {
+  const m = await getMedia(req.params.id);
+  if (!m) throw new HttpError(404, 'Título não encontrado');
+  if (m.type !== 'series') throw new HttpError(400, 'A deteção automática é só para séries (compara os episódios entre si)');
+  const scope = req.body?.scope === 'series' ? 'series' : 'season';
+  const out = await queueDetect(m, { scope, force: !!req.body?.force });
+  if (!out.jobs.length) throw new HttpError(409, 'Esta temporada já está na fila da deteção');
+  res.locals.audit = { entityId: m.id, entityName: m.name, summary: `Deteção de intro/créditos (${scope === 'series' ? 'série toda' : `temporada ${m.season}`}, ${out.episodes} episódio(s)${req.body?.force ? ', substitui as marcas à mão' : ''})` };
+  res.json(out);
+}));
+
 /* ---- faixas de áudio (ex.: série que veio com italiano em 1.º e inglês em 2.º) ---- */
 async function mediaFile(id) {
   const m = await getMedia(id);
@@ -841,17 +862,68 @@ r.put('/admin/media/:id/start', asyncHandler(async (req, res) => {
   res.json(out);
 }));
 
+// { seconds, scale? } — scale corrige a velocidade (ex.: 1.0427 = legenda de 25 fps num vídeo a 23,976)
+const readScale = (v) => {
+  if (v === undefined || v === null || v === '') return 1;
+  const k = Number(v);
+  if (!Number.isFinite(k) || k < 0.9 || k > 1.1) throw new HttpError(400, 'Velocidade inválida (0,9 a 1,1)');
+  return k;
+};
 r.post('/admin/media/:id/subtitle/shift', asyncHandler(async (req, res) => {
-  const seconds = Number(req.body?.seconds);
-  if (!Number.isFinite(seconds) || !seconds || Math.abs(seconds) > 600) throw new HttpError(400, 'Indica os segundos a ajustar (ex.: 1.5 ou -0.8)');
+  const seconds = Number(req.body?.seconds || 0);
+  const scale = readScale(req.body?.scale);
+  if (!Number.isFinite(seconds) || Math.abs(seconds) > 600 || (!seconds && scale === 1)) throw new HttpError(400, 'Indica os segundos a ajustar (ex.: 1.5 ou -0.8)');
   const [[row]] = await pool.query('SELECT subtitle FROM media WHERE id = ?', [req.params.id]);
   if (!row) throw new HttpError(404, 'Não encontrado');
   if (!row.subtitle) throw new HttpError(400, 'Este título não tem legenda guardada');
-  const subtitle = shiftVttDataUri(row.subtitle, seconds);
+  const subtitle = retimeVttDataUri(row.subtitle, seconds, scale);
   if (!subtitle) throw new HttpError(400, 'Não foi possível ler a legenda guardada');
-  await updateMedia(req.params.id, { subtitle });
-  res.locals.audit = { entityId: req.params.id, summary: `${seconds > 0 ? '+' : ''}${seconds} s` };
-  res.json({ ok: true, seconds });
+  const summary = `${seconds > 0 ? '+' : ''}${seconds} s${scale !== 1 ? ` · velocidade ×${scale.toFixed(4)}` : ''}`;
+  await updateMedia(req.params.id, { subtitle, subtitle_sync: 'manual', subtitle_sync_info: `acertada à mão (${summary})` });
+  res.locals.audit = { entityId: req.params.id, summary };
+  res.json({ ok: true, seconds, scale });
+}));
+
+// acertar automaticamente (lib/subalign.js): { source: 'main' | id de outra língua | { online, lang }, apply }
+// corre na fila das legendas; o resultado fica em job.result (GET /admin/jobs)
+r.post('/admin/media/:id/subtitle/align', asyncHandler(async (req, res) => {
+  const m = await getMedia(req.params.id);
+  if (!m) throw new HttpError(404, 'Não encontrado');
+  const src = req.body?.source;
+  const source = src && typeof src === 'object' && src.online ? { online: String(src.online), lang: /^[a-z]{3}$/.test(String(src.lang || '')) ? src.lang : null } : src && src !== 'main' ? String(src) : 'main';
+  if (source === 'main' && !m.subtitle) throw new HttpError(400, 'Este título não tem legenda guardada');
+  const job = queueAlign(m, { source, apply: !!req.body?.apply });
+  res.status(202).json({ job: job.id });
+}));
+
+// procurar no OpenSubtitles uma legenda que bata certo (hash do ficheiro primeiro) e trocar a padrão
+// gasta downloads (limite diário em Definições → Legendas); o resultado fica em job.result
+r.post('/admin/media/:id/subtitle/replace', asyncHandler(async (req, res) => {
+  const m = await getMedia(req.params.id);
+  if (!m) throw new HttpError(404, 'Não encontrado');
+  if (!m.imdbid) throw new HttpError(400, 'Este título não tem IMDb ID (preciso dele para procurar legendas)');
+  const b = await downloadBudget();
+  if (!b.left) throw new HttpError(429, `Limite diário de downloads do OpenSubtitles atingido (${b.used}/${b.limit})`);
+  const job = queueReplace(m);
+  res.locals.audit = { entityId: m.id, entityName: m.name, summary: 'Procurar legenda que bata certo (OpenSubtitles)' };
+  res.status(202).json({ job: job.id });
+}));
+
+// downloads do OpenSubtitles hoje (para o painel)
+r.get('/admin/opensubtitles/usage', asyncHandler(async (req, res) => {
+  const b = await downloadBudget();
+  res.json({ used: b.used, limit: b.limit, left: Number.isFinite(b.left) ? b.left : null, autoLeft: Number.isFinite(b.autoLeft) ? b.autoLeft : null, blocked: !!b.blocked });
+}));
+
+// acertar as legendas padrão de vários títulos (ex.: uma temporada): { ids, name }
+r.post('/admin/subtitles/align', asyncHandler(async (req, res) => {
+  const ids = Array.isArray(req.body?.ids) ? req.body.ids.map(String).slice(0, 2000) : [];
+  if (!ids.length) throw new HttpError(400, 'Escolhe os títulos');
+  const [rows] = await pool.query(`SELECT id FROM media WHERE subtitle IS NOT NULL AND id IN (${ids.map(() => '?').join(',')})`, ids);
+  if (!rows.length) throw new HttpError(400, 'Nenhum destes títulos tem legenda guardada');
+  const job = queueAlignMany(rows.map((x) => x.id), { name: String(req.body?.name || 'vários títulos').slice(0, 80) });
+  res.locals.audit = { summary: `Acertar legendas (${rows.length} título(s))` };
+  res.status(202).json({ job: job.id, queued: rows.length });
 }));
 
 r.delete('/admin/media/:id/subtitle', asyncHandler(async (req, res) => {
@@ -1184,11 +1256,18 @@ r.post('/admin/torrents/:hash/import', asyncHandler(async (req, res) => {
         if (subSrc) { subtitle = toVttDataUri(await fsp.readFile(subSrc), sf.name); subtitleLang = guessLang(sf.name); }
       }
 
-      // sem legenda no torrent → tenta o OpenSubtitles (se ligado nas definições)
+      // hash do ficheiro original (lê só 128 KB): encontra a legenda feita para este release,
+      // mesmo depois de o ficheiro ser convertido para MP4
+      const osh = await movieHash(src).catch(() => null);
+      const sourceName = path.basename(file.name || '').slice(0, 250) || t.name;
+
+      // sem legenda no torrent → tenta o OpenSubtitles (se ligado nas definições): por hash primeiro
+      let subtitleSrc = null;
       if (!subtitle && S.subtitleAuto) {
-        const best = await bestSubtitle({ imdbid, season, episode }).catch(() => null);
+        const best = await bestSubtitle({ imdbid, season, episode, hash: osh?.hash, size: osh?.size, release: sourceName }).catch(() => null);
         subtitle = best?.dataUri || null;
         subtitleLang = best?.item?.lang || null;
+        if (best) subtitleSrc = `os:${best.item.id}`;
       }
 
       const media = await createMedia({
@@ -1201,6 +1280,7 @@ r.post('/admin/torrents/:hash/import', asyncHandler(async (req, res) => {
         image, subtitle, subtitle_lang: subtitleLang,
         file_path: filePath,
         torrent_hash: t.hash,
+        os_hash: osh?.hash || null, os_size: osh?.size || null, source_name: sourceName, subtitle_src: subtitleSrc,
       });
       fileJob.mediaId = media.id; // a Biblioteca mostra "na fila de cópia / a copiar"
       mediaReady(media.id);

@@ -104,6 +104,8 @@ export function cancelJob(id) {
     if (k >= 0) fileQueue.splice(k, 1);
     const n = subQueue.findIndex((q) => q.job.id === id);
     if (n >= 0) subQueue.splice(n, 1);
+    const mk = markersQueue.findIndex((q) => q.job.id === id);
+    if (mk >= 0) markersQueue.splice(mk, 1);
     update(job, { state: 'cancelled', error: null });
     return { ok: true };
   }
@@ -310,6 +312,9 @@ function pumpSubs() {
     .finally(() => { stoppers.delete(next.job.id); subRunning = false; pumpSubs(); });
 }
 
+/** há tarefas de legendas a correr ou em fila? (a verificação automática espera que acabem) */
+export const subsBusy = () => subRunning || subQueue.length > 0;
+
 /**
  * Extrai a legenda embutida de um ficheiro, na fila (uma de cada vez).
  * onVtt(vtt) é chamado se encontrar legenda.
@@ -348,11 +353,54 @@ export function startSubsTask({ label, run }) {
         progress: (p, phase) => update(job, { progress: Math.round(p * 10) / 10, phase: phase || null }),
         stopped: () => stop,
         done: (method) => update(job, { method }),
+        set: (patch) => update(job, patch), // ex.: { result } para o painel ler no fim
       });
       if (stop) { const e = new Error('Cancelada'); e.cancelled = true; throw e; }
     },
   });
   pumpSubs();
+  return job;
+}
+
+/* ---- fila da deteção de intro/créditos (lib/detect.js): uma de cada vez, visível em Tarefas ---- */
+const markersQueue = [];
+let markersRunning = false;
+
+function pumpMarkers() {
+  if (markersRunning || !markersQueue.length) return;
+  const next = markersQueue.shift();
+  markersRunning = true;
+  update(next.job, { state: 'running', startedAt: new Date().toISOString() });
+  next.work()
+    .then(() => update(next.job, { state: 'done', progress: 100 }))
+    .catch((err) => update(next.job, err?.cancelled ? { state: 'cancelled', error: null } : { state: 'error', error: err.message }))
+    .finally(() => { stoppers.delete(next.job.id); markersRunning = false; pumpMarkers(); });
+}
+
+/** há deteções a correr ou em fila? (a análise automática espera que acabem) */
+export const markersBusy = () => markersRunning || markersQueue.length > 0;
+
+/** deteção de intro/créditos numa temporada: run({ progress, stopped, done }) */
+export function startMarkersTask({ label, run, mediaIds = [] }) {
+  const job = {
+    id: crypto.randomUUID(), kind: 'markers', label, mode: 'markers', state: 'queued', progress: 0, error: null, mediaIds,
+    createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(),
+  };
+  jobs.set(job.id, job);
+  markersQueue.push({
+    job,
+    work: async () => {
+      let stop = false;
+      stoppers.set(job.id, () => { stop = true; });
+      await run({
+        progress: (p, phase) => update(job, { progress: Math.round(p * 10) / 10, ...(phase !== undefined ? { phase } : {}) }),
+        stopped: () => stop,
+        done: (method) => update(job, { method }),
+      });
+      if (stop) { const e = new Error('Cancelada'); e.cancelled = true; throw e; }
+    },
+  });
+  pumpMarkers();
   return job;
 }
 
