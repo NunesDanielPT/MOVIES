@@ -164,6 +164,14 @@ Legendas com atraso ou adiantamento corrigem-se sozinhas (`api/src/lib/subalign.
 - **Na janela da série**, *Acertar legendas* corrige a temporada inteira.
 - **Sozinho**: cada legenda guardada é verificada uma vez, em Tarefas, um título de cada vez e com prioridade baixa (Definições → *Acertar o atraso das legendas sozinho*, ou `SUBTITLE_AUTO_SYNC=false`). As legendas acertadas à mão nunca são alteradas; uma legenda nova volta a ser verificada.
 
+#### 🔁 Trocar as que não batem certo (hash do ficheiro)
+
+- Ao importar, guarda-se o **hash OpenSubtitles** do ficheiro original (tamanho + primeiros/últimos 64 KB), antes de qualquer conversão. A pesquisa por hash devolve legendas feitas para *aquele* ficheiro exato, que normalmente já vêm certas.
+- Quando uma legenda fica como "outra versão" ou "por confirmar", procura-se outra: primeiro as do hash, e só se nenhuma servir é que se faz a pesquisa por IMDb, preferindo o mesmo release do torrent. Cada candidata é descarregada e **comparada com a voz** antes de substituir; a que já falhou não volta a ser tentada.
+- No editor: botão **Procurar uma que bata certo**. Sozinho: Definições → *Trocar as legendas que não batem certo* (`SUBTITLE_AUTO_REPLACE=false` para desligar). As carregadas à mão e as do próprio ficheiro nunca são trocadas sozinhas.
+- **Limites do OpenSubtitles**: os pedidos vão numa fila única, com pelo menos 1 s entre eles e a respeitar o `Retry-After` quando o servidor responde 429/503. As pesquisas ficam em cache 1 h e as legendas descarregadas ficam em memória. Os downloads por dia contam-se (Definições → *Downloads por dia*, `OPENSUBTITLES_DAILY_LIMIT`, 100 por defeito). As tarefas automáticas só gastam metade e no máximo 3 por título, e cada título só volta a ser tentado 30 dias depois. Se o servidor disser que o limite da conta acabou, as tarefas automáticas param até ao dia seguinte (UTC); à mão ainda podes tentar.
+- Títulos importados antes desta versão e já convertidos não têm o hash do original. Para esses, a procura faz-se só por IMDb/release.
+
 ### 🎬 IMDb
 
  a pesquisa usa o endpoint público `https://v3.sg.media-imdb.com/suggestion/x/{search}.json?includeVideos=0` (título, ano, poster — sem chave). Com uma chave OMDb opcional também preenche rating, sinopse e géneros; nos filmes vindos da API YTS esses dados já vêm incluídos.

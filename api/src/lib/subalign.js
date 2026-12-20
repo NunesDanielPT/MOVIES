@@ -11,6 +11,10 @@
  *
  * → { offset, scale, verdict, z, before, after, segments, info }
  *   verdict: 'ok' (já estava certa) · 'fixed' (corrigida) · 'unsure' (sem confiança) · 'mismatch' (outra versão?)
+ *            · 'few' (poucas frases — ex.: legenda só das partes noutra língua; não se mexe)
+ *
+ * Troca (findReplacement): com 'mismatch'/'unsure', procura outra no OpenSubtitles — primeiro as feitas para
+ * este ficheiro (hash), depois as do mesmo release — e fica com a primeira que bater certo.
  * Tempo novo de cada frase = tempo × scale + offset.
  */
 import fsp from 'node:fs/promises';
@@ -20,7 +24,7 @@ import { S } from '../settings.js';
 import { resolveMediaFile, HttpError } from './util.js';
 import { dataUriToText, retimeVttDataUri } from './subtitles.js';
 import { trackData } from './subtracks.js';
-import { searchSubtitles, fetchSubtitle } from './opensubs.js';
+import { searchSubtitles, fetchSubtitle, movieHash, downloadBudget, releaseTokens } from './opensubs.js';
 import { updateMedia } from './media.js';
 import { startSubsTask, subsBusy } from './jobs.js';
 
@@ -277,7 +281,7 @@ const scaleName = (k) => {
  * → { offset, scale, verdict, z, before, after, segments, info }
  */
 export function alignCues(a, cues) {
-  if (cues.length < 30) return { verdict: 'unsure', offset: 0, scale: 1, z: 0, before: 0, after: 0, segments: [], info: `poucas frases (${cues.length}) para comparar` };
+  if (cues.length < 30) return { verdict: 'few', offset: 0, scale: 1, z: 0, before: 0, after: 0, segments: [], info: `poucas frases (${cues.length}) para comparar — não se mexe` };
   const maxD = Math.min(MAX_OFFSET * HZ, a.length);
   let best = null;
   const tries = [];
@@ -368,6 +372,125 @@ export async function alignMedia(m, { source = 'main', apply = false, stopped } 
   return r;
 }
 
+/* ------------------------------------------------------------------ trocar por uma que bata certo */
+
+const FIX_RETRY_DAYS = 30;  // uma troca falhada só se volta a tentar passado um mês (sem gastar downloads)
+// a troca automática não mexe em legendas escolhidas por ti (enviadas) nem nas que vêm dentro do ficheiro
+const AUTO_KEEP = new Set(['upload', 'embedded']);
+
+/**
+ * Procura no OpenSubtitles uma legenda (na mesma língua) que bata certo com o som:
+ *   1. as feitas para este ficheiro (hash do original, guardado na importação, ou do ficheiro atual)
+ *   2. as do mesmo release (nome do ficheiro original), não "para surdos", mais descarregadas
+ * Cada candidata custa 1 download (limite diário); as já tentadas não se repetem.
+ * → { chosen: { c, r, sub } | null, results, tried, candidates, limitHit }
+ */
+export async function findReplacement(m, { auto = false, maxTries = auto ? 3 : 6, stopped } = {}) {
+  if (!m.imdbid) throw new HttpError(400, 'Sem IMDb ID — não dá para procurar legendas');
+  const file = resolveMediaFile(m);
+  if (!file) throw new HttpError(400, 'Sem ficheiro');
+  try { await fsp.access(file); } catch { throw new HttpError(404, 'O ficheiro não está no disco'); }
+  const lang = m.subtitle_lang || S.subtitleLanguages?.[0] || null;
+  const q = { imdbid: m.imdbid, season: m.type === 'series' ? m.season : null, episode: m.type === 'series' ? m.episode : null };
+  const maxWait = auto ? 10 * 60 * 1000 : 90 * 1000; // as automáticas podem esperar pela vez
+  const osh = m.os_hash ? { hash: m.os_hash, size: Number(m.os_size) } : await movieHash(file).catch(() => null);
+  const byHash = osh ? await searchSubtitles({ ...q, hash: osh.hash, size: osh.size, lang, maxWait }).catch(() => []) : [];
+  const tried = new Set(String(m.subtitle_fix_tried || '').split(',').filter(Boolean));
+  const cur = String(m.subtitle_src || '').startsWith('os:') ? m.subtitle_src.slice(3) : null;
+  const ref = releaseTokens(m.source_name || '');
+  const seen = new Set();
+  const score = (x) => {
+    let n = 0;
+    if (ref.size) for (const w of releaseTokens(x.release || x.name)) if (ref.has(w)) n += 3;
+    if (!x.hearingImpaired) n += 2;
+    return n + Math.log10(1 + x.downloads) / 3;
+  };
+  const rank = (items, hash) => items
+    .filter((x) => {
+      if (seen.has(x.id) || tried.has(x.id) || x.id === cur || (lang && x.lang !== lang)) return false;
+      seen.add(x.id);
+      return true;
+    })
+    .map((x) => ({ ...x, byHash: hash }))
+    .sort((a, b) => score(b) - score(a));
+
+  const results = [];
+  let a = null, chosen = null, limitHit = false, left = maxTries, candidates = 0;
+  // 1.º as feitas para este ficheiro (hash); só se nenhuma servir é que se gasta outro pedido na pesquisa por IMDb
+  for (const phase of ['hash', 'imdb']) {
+    if (chosen && (chosen.c.byHash || chosen.r.after >= 0.75)) break;
+    if (!left || limitHit) break;
+    const cands = phase === 'hash' ? rank(byHash, true) : rank(await searchSubtitles({ ...q, lang, maxWait }), false);
+    candidates += cands.length;
+    for (const c of cands) {
+      if (!left) break;
+      if (stopped?.()) { const e = new Error('Cancelada'); e.cancelled = true; throw e; }
+      const budget = await downloadBudget();
+      if (!(auto ? budget.autoLeft : budget.left)) { limitHit = true; break; }
+      left--;
+      let sub;
+      try { sub = await fetchSubtitle(c, { auto, maxWait }); } catch (e) {
+        if (e.status === 429) { limitHit = true; break; }
+        results.push({ id: c.id, release: c.release || c.name, byHash: c.byHash, verdict: 'error', info: e.message });
+        continue;
+      }
+      tried.add(c.id);
+      a ||= await audioSignal(file, { stopped });
+      const r = alignCues(a, parseCues(sub.vtt));
+      results.push({ id: c.id, release: c.release || c.name, byHash: c.byHash, verdict: r.verdict, z: r.z, info: r.info });
+      if (r.verdict === 'ok' || r.verdict === 'fixed') {
+        if (!chosen || r.z > chosen.r.z) chosen = { c, r, sub };
+        if (c.byHash || r.after >= 0.75) break; // feita para este ficheiro, ou claramente boa → chega
+      }
+    }
+  }
+  return { chosen, results, tried: [...tried], candidates, limitHit };
+}
+
+/** procura e, se encontrar, troca a legenda padrão (já acertada) → { replaced, info, ... } */
+export async function replaceSubtitle(m, opts = {}) {
+  const out = await findReplacement(m, opts);
+  const triedStr = out.tried.join(',').slice(-590);
+  const n = out.results.filter((x) => x.verdict !== 'error').length;
+  if (out.chosen) {
+    const { c, r, sub } = out.chosen;
+    const data = r.verdict === 'fixed' ? retimeVttDataUri(sub.dataUri, r.offset, r.scale) : sub.dataUri;
+    const info = `trocada por «${c.release || c.name || c.id}»${c.byHash ? ' (feita para este ficheiro)' : ''} · ${r.info}`.slice(0, 250);
+    await updateMedia(m.id, {
+      subtitle: data, subtitle_lang: c.lang || m.subtitle_lang, subtitle_src: `os:${c.id}`,
+      subtitle_sync: r.verdict === 'fixed' ? 'auto' : 'ok', subtitle_sync_info: info,
+      subtitle_fix_at: new Date(), subtitle_fix_tried: triedStr,
+    });
+    return { replaced: true, info, tries: n, limitHit: out.limitHit };
+  }
+  const info = out.limitHit && !n ? 'limite de downloads do OpenSubtitles — tenta mais tarde'
+    : !out.candidates ? 'não há outras legendas nesta língua no OpenSubtitles'
+      : `nenhuma das ${n} experimentada(s) bate certo${out.limitHit ? ' (parou no limite de downloads)' : ''}`;
+  // limite atingido sem experimentar nada → não conta como tentativa (volta a tentar no próximo dia)
+  if (!(out.limitHit && !n)) await pool.query('UPDATE media SET subtitle_fix_at = ?, subtitle_fix_tried = ? WHERE id = ?', [new Date(), triedStr, m.id]);
+  return { replaced: false, info, tries: n, limitHit: out.limitHit };
+}
+
+/**
+ * Pode tentar-se a troca? Só com "não bate certo"/"sem confiança", com IMDb ID, nunca nas enviadas por ti
+ * nem nas embutidas. Automática: só com a opção ligada e uma vez por mês por título (poupa downloads).
+ */
+const canReplace = (m, verdict, auto) => m.imdbid && (verdict === 'mismatch' || verdict === 'unsure') && !AUTO_KEEP.has(m.subtitle_src)
+  && (!auto || (S.subtitleAutoReplace && (!m.subtitle_fix_at || Date.now() - new Date(m.subtitle_fix_at).getTime() > FIX_RETRY_DAYS * 86400000)));
+
+/** um título: procurar outra legenda (painel) — o resultado fica em job.result */
+export function queueReplace(m) {
+  return startSubsTask({
+    label: `Trocar legenda: ${label(m)}`,
+    run: async ({ progress, stopped, done, set }) => {
+      progress(5, 'a procurar no OpenSubtitles');
+      const r = await replaceSubtitle(await getFull(m.id) || m, { auto: false, stopped });
+      set({ result: r });
+      done(r.info);
+    },
+  });
+}
+
 const getFull = async (id) => { const [[m]] = await pool.query('SELECT * FROM media WHERE id = ?', [id]); return m || null; };
 
 /** um título, na fila das legendas; o resultado fica em job.result (o painel mostra e deixa aplicar) */
@@ -384,11 +507,11 @@ export function queueAlign(m, { source = 'main', apply = false } = {}) {
 }
 
 /** vários títulos (ex.: uma temporada): corrige os que tiverem resultado seguro */
-export function queueAlignMany(ids, { name = 'vários títulos', auto = false } = {}) {
+export function queueAlignMany(ids, { name = 'vários títulos', auto = false, replace = true } = {}) {
   return startSubsTask({
     label: `${auto ? 'Automático · ' : ''}Acertar legendas: ${name} (${ids.length})`,
     run: async ({ progress, stopped, done }) => {
-      const count = { fixed: 0, ok: 0, unsure: 0, mismatch: 0, error: 0 };
+      const count = { fixed: 0, ok: 0, unsure: 0, mismatch: 0, few: 0, replaced: 0, error: 0 };
       for (let i = 0; i < ids.length && !stopped(); i++) {
         const m = await getFull(ids[i]);
         if (!m?.subtitle) continue;
@@ -396,13 +519,19 @@ export function queueAlignMany(ids, { name = 'vários títulos', auto = false } 
         try {
           const r = await alignMedia(m, { apply: true, stopped });
           count[r.verdict]++;
+          // não bate certo → outra do OpenSubtitles (respeita o limite diário; as automáticas só usam metade)
+          if (replace && canReplace(m, r.verdict, auto)) {
+            progress((i / ids.length) * 100, `${label(m)}: a procurar outra legenda`);
+            const x = await replaceSubtitle(await getFull(m.id), { auto, maxTries: 3, stopped }).catch((e) => (e.cancelled ? Promise.reject(e) : null));
+            if (x?.replaced) { count.replaced++; count[r.verdict]--; }
+          }
         } catch (e) {
           if (e.cancelled) throw e;
           count.error++;
           scanner.skip.set(m.id, Date.now());
         }
       }
-      done([`${count.fixed} corrigida(s)`, `${count.ok} já certa(s)`, count.unsure && `${count.unsure} sem confiança`, count.mismatch && `${count.mismatch} de outra versão?`, count.error && `${count.error} sem ficheiro/som`].filter(Boolean).join(' · '));
+      done([`${count.fixed} corrigida(s)`, `${count.ok} já certa(s)`, count.replaced && `${count.replaced} trocada(s) por outra`, count.unsure && `${count.unsure} sem confiança`, count.mismatch && `${count.mismatch} de outra versão?`, count.few && `${count.few} com poucas frases`, count.error && `${count.error} sem ficheiro/som`].filter(Boolean).join(' · '));
     },
   });
 }
@@ -423,8 +552,30 @@ async function scanOnce() {
     const [rows] = await pool.query(
       `SELECT id FROM media WHERE subtitle IS NOT NULL AND subtitle_sync IS NULL AND creation_date < NOW() - INTERVAL 10 MINUTE
        ${skip.length ? `AND id NOT IN (${skip.map(() => '?').join(',')})` : ''} ORDER BY creation_date DESC LIMIT 10`, skip);
-    if (!rows.length) return;
-    queueAlignMany(rows.map((r) => r.id), { name: 'biblioteca', auto: true });
+    if (rows.length) { queueAlignMany(rows.map((r) => r.id), { name: 'biblioteca', auto: true }); return; }
+    // já verificadas mas sem bater certo (ex.: o limite de downloads acabou nesse dia) → tentar a troca outra vez
+    if (!S.subtitleAutoReplace || !(await downloadBudget()).autoLeft) return;
+    const [bad] = await pool.query(
+      `SELECT id FROM media WHERE subtitle IS NOT NULL AND imdbid IS NOT NULL AND subtitle_sync IN ('mismatch', 'unsure')
+          AND (subtitle_src IS NULL OR subtitle_src NOT IN ('upload', 'embedded'))
+          AND (subtitle_fix_at IS NULL OR subtitle_fix_at < NOW() - INTERVAL ${FIX_RETRY_DAYS} DAY)
+       ${skip.length ? `AND id NOT IN (${skip.map(() => '?').join(',')})` : ''} ORDER BY creation_date DESC LIMIT 3`, skip);
+    if (!bad.length) return;
+    startSubsTask({
+      label: `Automático · Trocar legendas que não batem certo (${bad.length})`,
+      run: async ({ progress, stopped, done }) => {
+        let ok = 0;
+        for (let i = 0; i < bad.length && !stopped(); i++) {
+          progress((i / bad.length) * 100);
+          const m = await getFull(bad[i].id);
+          if (!m) continue;
+          const x = await replaceSubtitle(m, { auto: true, maxTries: 3, stopped }).catch((e) => { if (e.cancelled) throw e; scanner.skip.set(m.id, Date.now()); return null; });
+          if (x?.replaced) ok++;
+          if (x?.limitHit) break;
+        }
+        done(`${ok} de ${bad.length} trocada(s)`);
+      },
+    });
   } catch (e) {
     console.warn('[subalign]', e.message);
   } finally {

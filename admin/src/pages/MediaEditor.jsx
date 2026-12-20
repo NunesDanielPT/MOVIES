@@ -351,6 +351,7 @@ export default function MediaEditor({ id, defaultType = 'movies', onClose, onSav
                   </div>
                 ))}
                 {m?.subtitle && m.subtitle_sync && <SyncState sync={m.subtitle_sync} info={m.subtitle_sync_info} />}
+                {m?.subtitle && m.file_exists && m.imdbid && ['unsure', 'mismatch'].includes(m.subtitle_sync) && <ReplaceSubtitle id={id} onDone={load} />}
                 {m?.subtitle && m.file_exists && (
                   <button className="btn btn-sm btn-primary" onClick={() => setSyncing({ kind: 'stored' })} title="Pré-visualizar o vídeo e acertar a legenda padrão numa timeline">
                     <Captions size={14} />Sincronizar legenda
@@ -695,8 +696,43 @@ const SYNC_LABEL = {
   manual: ['ok', 'Acertada à mão'],
   unsure: ['warn', 'Sincronização por confirmar'],
   mismatch: ['warn', 'Parece ser de outra versão do vídeo'],
+  few: ['muted', 'Poucas frases para verificar a sincronização'],
 };
 function SyncState({ sync, info }) {
   const [kind, label] = SYNC_LABEL[sync] || ['muted', sync];
   return <p className={`small sync-state ${kind}`} title={info || ''}><b>{label}</b>{info ? ` — ${info}` : ''}</p>;
+}
+
+/** procura no OpenSubtitles uma legenda que bata certo com este ficheiro (hash primeiro) e troca a padrão */
+function ReplaceSubtitle({ id, onDone }) {
+  const toast = useToast();
+  const [busy, setBusy] = useState(null);
+  const alive = useRef(true);
+  useEffect(() => () => { alive.current = false; }, []);
+  async function run() {
+    setBusy('na fila');
+    try {
+      const { job } = await api(`/admin/media/${id}/subtitle/replace`, { method: 'POST' });
+      for (;;) {
+        await new Promise((ok) => setTimeout(ok, 1500));
+        if (!alive.current) return;
+        const j = (await api('/admin/jobs').catch(() => [])).find((x) => x.id === job);
+        if (!j) throw new Error('A tarefa desapareceu');
+        if (j.state === 'queued' || j.state === 'running') { setBusy(j.state === 'queued' ? 'na fila' : (j.phase || 'a procurar…')); continue; }
+        if (j.state === 'error') throw new Error(j.error || 'Falhou');
+        if (j.state === 'cancelled') return;
+        const r = j.result || {};
+        if (r.replaced) toast(`Legenda trocada: ${r.info}`);
+        else toast(r.limitHit ? 'Chegou ao limite de downloads do OpenSubtitles — tenta amanhã' : `Nenhuma bateu certo (${r.tries || 0} experimentadas)`, r.limitHit ? 'error' : 'info');
+        onDone?.();
+        return;
+      }
+    } catch (e) { if (alive.current) toast(e.message, 'error'); }
+    finally { if (alive.current) setBusy(null); }
+  }
+  return (
+    <button className="btn btn-sm btn-ghost" disabled={!!busy} onClick={run} title="Procura no OpenSubtitles uma feita para este ficheiro (hash) ou do mesmo release, confirma-a contra a voz e troca">
+      {busy ? <><Spinner />{busy}</> : <><Search size={14} />Procurar uma que bata certo</>}
+    </button>
+  );
 }

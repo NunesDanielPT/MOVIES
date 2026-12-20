@@ -30,7 +30,7 @@ const clock = (sec) => {
   return `${h ? `${h}:` : ''}${String(m).padStart(h ? 2 : 1, '0')}:${String(s).padStart(2, '0')}.${d}`;
 };
 const fmtOff = (o) => `${o > 0 ? '+' : o < 0 ? '−' : ''}${Math.abs(o).toFixed(2).replace('.', ',')} s`;
-const VERDICT = { ok: 'Já estava certa', fixed: 'Encontrado', unsure: 'Sem confiança', mismatch: 'Parece ser de outra versão' };
+const VERDICT = { ok: 'Já estava certa', fixed: 'Encontrado', unsure: 'Sem confiança', mismatch: 'Parece ser de outra versão', few: 'Poucas frases para comparar' };
 
 const WAVE_WIN = 60; // a onda do som é pedida em blocos de 60 s
 const ZOOMS = [10, 20, 40, 80];

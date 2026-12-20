@@ -109,6 +109,10 @@ const DEFS = {
   subtitle_auto: { def: env.SUBTITLE_AUTO ?? 'true', type: 'bool' },
   // acertar sozinho o atraso/velocidade das legendas guardadas (lib/subalign.js)
   subtitle_auto_sync: { def: env.SUBTITLE_AUTO_SYNC ?? 'true', type: 'bool' },
+  // legenda que não bate certo (outra versão): procurar sozinho outra no OpenSubtitles (hash do ficheiro primeiro)
+  subtitle_auto_replace: { def: env.SUBTITLE_AUTO_REPLACE ?? 'true', type: 'bool' },
+  // downloads do OpenSubtitles por dia (0 = sem limite); as tarefas automáticas usam no máximo metade
+  opensubtitles_daily_limit: { def: env.OPENSUBTITLES_DAILY_LIMIT || '100', type: 'number' },
   magnet_trackers: {
     def: env.MAGNET_TRACKERS || [
       'udp://tracker.opentrackr.org:1337/announce',
@@ -216,6 +220,8 @@ function rebuild() {
     },
     openSubsUrl: raw.opensubtitles_url,
     openSubsUserAgent: raw.opensubtitles_user_agent,
+    openSubsDailyLimit: Math.max(0, Number(raw.opensubtitles_daily_limit) || 0),
+    subtitleAutoReplace: cast('subtitle_auto_replace', raw.subtitle_auto_replace),
     subtitleLanguages: String(raw.subtitle_languages || '').split(/[\s,;]+/).map((x) => x.trim().toLowerCase()).filter(Boolean),
     subtitleAllLanguages: cast('subtitle_all_languages', raw.subtitle_all_languages),
     subtitleAuto: cast('subtitle_auto', raw.subtitle_auto),
