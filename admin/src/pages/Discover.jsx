@@ -6,6 +6,7 @@ import {
 } from 'lucide-react';
 import TorrentGroups from '../components/TorrentGroups.jsx';
 import SeasonBrowser from '../components/SeasonBrowser.jsx';
+import TitleDetails from '../components/TitleDetails.jsx';
 import { useDownloadTarget } from '../components/DownloadTarget.jsx';
 import { AvailabilityTags, existsFor } from '../components/Availability.jsx';
 import { api, timeAgo } from '../api.js';
@@ -31,6 +32,7 @@ export default function Discover() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [open, setOpen] = useState(null); // título do top 10 aberto (torrents)
+  const [details, setDetails] = useState(null); // resumo do título (poster grande, sinopse, elenco)
 
   async function search(e, again) {
     e?.preventDefault();
@@ -129,17 +131,19 @@ export default function Discover() {
           </div>
           {data.results.length === 0
             ? <div className="card"><Empty icon={Search} title="Nada encontrado no IMDb">Experimenta outro nome ou o IMDb ID (tt…).</Empty></div>
-            : <div className="results">{data.results.map((item) => <ResultCard key={item.imdbid} item={item} onDownload={download} onRequest={addRequest} />)}</div>}
+            : <div className="results">{data.results.map((item) => <ResultCard key={item.imdbid} item={item} onDownload={download} onRequest={addRequest} onDetails={setDetails} />)}</div>}
         </>
       )}
 
       {!loading && !data && <RecentSearches onPick={(r) => search(null, r)} />}
-      {!loading && !data && <Trending onOpen={setOpen} />}
+      {!loading && !data && <Trending onOpen={setOpen} onDetails={setDetails} />}
 
       <Modal open={!!open} onCancel={() => setOpen(null)} footer={null} width={960} destroyOnHidden
         title={<div className="antd-modal-title">{open?.title}<div className="antd-modal-sub">{open ? `${open.type === 'series' ? 'Série' : 'Filme'}${open.year ? ` · ${open.years || open.year}` : ''} · ${open.imdbid}` : ''}</div></div>}>
         {open && <ResultCard item={open} onDownload={download} onRequest={addRequest} autoLoad bare />}
       </Modal>
+
+      <TitleDetails item={details} onClose={() => setDetails(null)} onTorrents={(it) => { setDetails(null); setOpen(it); }} />
     </div>
   );
 }
@@ -175,7 +179,7 @@ function RecentSearches({ onPick }) {
 
 /* ---------------- Top 10 do IMDb ---------------- */
 
-function Trending({ onOpen }) {
+function Trending({ onOpen, onDetails }) {
   const [type, setType] = useState('movies');
   const [state, setState] = useState({ loading: true, items: [], error: '' });
 
@@ -207,7 +211,7 @@ function Trending({ onOpen }) {
                 {(it.inLibrary || it.library) && <span className="trend-have">Na biblioteca</span>}
               </button>
               <div className="trend-info">
-                <div className="trend-title ellipsis" title={it.title}>{it.title}</div>
+                <button type="button" className="trend-title title-link ellipsis" title={`${it.title} · ver detalhes`} onClick={() => onDetails(it)}>{it.title}</button>
                 <div className="small muted trend-meta">
                   <span>{it.years || it.year || ''}</span>
                   {it.imdbrating && <span className="imdb-r"><Star size={11} fill="currentColor" />{it.imdbrating.split('/')[0]}</span>}
@@ -226,7 +230,7 @@ function Trending({ onOpen }) {
 
 const REQ_LABEL = { pending: 'Nos pedidos (pendente)', approved: 'Pedido aprovado', done: 'Pedido concluído', rejected: 'Pedido recusado' };
 
-function ResultCard({ item: base, onDownload, onRequest, autoLoad = false, bare = false }) {
+function ResultCard({ item: base, onDownload, onRequest, onDetails, autoLoad = false, bare = false }) {
   const [item, setItem] = useState(base);
   const [season, setSeason] = useState('');
   const [episode, setEpisode] = useState('');
@@ -270,11 +274,15 @@ function ResultCard({ item: base, onDownload, onRequest, autoLoad = false, bare 
 
   return (
     <section className={`${bare ? '' : 'card '}result`}>
-      <div className="result-poster"><Poster src={item.poster} alt={item.title} /></div>
+      <div className="result-poster">
+        {onDetails
+          ? <button type="button" className="result-poster-btn" onClick={() => onDetails(item)} title="Ver detalhes"><Poster src={item.poster} alt={item.title} /></button>
+          : <Poster src={item.poster} alt={item.title} />}
+      </div>
       <div className="result-body">
         <div className="result-head">
           <div className="result-title">
-            {!bare && <h3>{item.title} <span className="muted">{item.years || item.year || ''}</span></h3>}
+            {!bare && <h3>{onDetails ? <button type="button" className="title-link" onClick={() => onDetails(item)} title="Ver detalhes">{item.title}</button> : item.title} <span className="muted">{item.years || item.year || ''}</span></h3>}
             <div className="result-meta small muted">
               <Tag className="antd-mb-0">{isSeries ? 'Série' : 'Filme'}</Tag>
               <a className="link mono" href={`https://www.imdb.com/title/${item.imdbid}/`} target="_blank" rel="noreferrer">{item.imdbid}</a>
