@@ -532,8 +532,9 @@ export function queueReplace(m) {
 
 /**
  * Gera uma legenda com o Whisper: na língua falada (task 'transcribe'), em inglês ('translate') ou em
- * português ('pt': o Whisper traduz para inglês e o serviço traduz o inglês para português de Portugal;
- * se o filme já for falado em português, fica a transcrição).
+ * português ('pt': o Whisper escreve na língua falada e o contentor traduz para português de Portugal — uma língua
+ * que não o inglês passa pelo inglês; se o tradutor não conhecer a língua, usa-se o inglês do próprio Whisper;
+ * um filme já falado em português fica a transcrição).
  * Sem legenda → fica a padrão; com legenda → entra como outra língua. Nunca substitui uma legenda a sério
  * na mesma língua (só uma gerada antes pelo Whisper). → { lang, cues, main, info }
  */
@@ -543,13 +544,23 @@ export async function generateSubtitle(m, { task = S.whisper?.task || 'transcrib
   if (!file) throw new HttpError(400, 'Sem ficheiro');
   try { await fsp.access(file); } catch { throw new HttpError(404, 'O ficheiro não está no disco'); }
   const mark = () => pool.query('UPDATE media SET whisper_at = NOW() WHERE id = ?', [m.id]).catch(() => {});
-  let tr = await transcribe(file, { task: task === 'pt' ? 'translate' : task, stopped, onProgress });
+  // para português parte-se do que é dito (o Whisper a traduzir para inglês às vezes deixa a língua original)
+  let tr = await transcribe(file, { task: task === 'pt' ? 'transcribe' : task, stopped, onProgress });
   if (tr.segments.length < 5) { await mark(); throw new HttpError(422, `Quase sem fala reconhecida (${tr.segments.length} frase(s)) — não se gerou legenda`); }
   let how = task === 'translate' ? ', traduzida para inglês' : '';
   let lang = task === 'translate' ? 'eng' : lang3(tr.language);
   if (task === 'pt') {
-    if (tr.language === 'pt') tr = await transcribe(file, { task: 'transcribe', stopped, onProgress }); // já é português
-    else { tr = await translateTranscript(file, tr, { to: 'pt', onProgress }); how = ', traduzida para português'; }
+    if (tr.language !== 'pt') {
+      const spoken = tr.language;
+      let out = await translateTranscript(file, tr, { to: 'pt', onProgress });
+      if (!out) { // o tradutor não conhece esta língua: o Whisper passa-a para inglês e traduz-se esse inglês
+        const en = await transcribe(file, { task: 'translate', stopped, onProgress });
+        out = await translateTranscript(file, { ...en, language: 'en' }, { to: 'pt', onProgress });
+        if (!out) throw new HttpError(502, 'O tradutor não conseguiu traduzir esta legenda');
+      }
+      tr = out;
+      how = `, traduzida para português${spoken && spoken !== 'en' ? ` (falado em ${spoken})` : ''}`;
+    }
     lang = 'por';
   }
   const dataUri = toVttDataUri(Buffer.from(transcriptToVtt(tr), 'utf8'), 'whisper.vtt');

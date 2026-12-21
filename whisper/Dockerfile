@@ -1,7 +1,9 @@
 # MOVIESFLIX — Whisper (faster-whisper / CTranslate2). Opcional: só para servidores que o querem usar.
 # Com gráfica NVIDIA (NVIDIA Container Toolkit) usa CUDA; sem gráfica corre no processador (bem mais devagar).
 
-# --- 1) tradução inglês → português: converte o modelo oficial OPUS-MT (Helsinki-NLP, CC-BY 4.0) para CTranslate2.
+# --- 1) tradução para português: converte modelos oficiais OPUS-MT (Helsinki-NLP) para CTranslate2:
+#   en-pt  — opus-mt-tc-big-en-pt (CC-BY 4.0): inglês → português de Portugal
+#   mul-en — opus-mt-tc-bible-big-mul-deu_eng_fra_por_spa (Apache 2.0): centenas de línguas → inglês
 # Corre só na construção (o PyTorch e o transformers não vão para a imagem final). Os ficheiros não dependem
 # do processador, por isso converte-se uma vez na plataforma de quem constrói.
 FROM --platform=$BUILDPLATFORM python:3.11-slim AS mt
@@ -10,8 +12,12 @@ RUN pip install --index-url https://download.pytorch.org/whl/cpu torch \
  && pip install "ctranslate2>=4.4,<5" "transformers>=4.40,<5" sentencepiece
 # revisão fixa: a imagem sai sempre com o mesmo modelo
 ARG MT_EN_PT_REVISION=9f2863d807ecf91a374bdbecb8d01e402e90622e
+ARG MT_MUL_EN_REVISION=b3513c3e0d2a02cba345698ffb2a8f39a010c264
 RUN ct2-transformers-converter --model Helsinki-NLP/opus-mt-tc-big-en-pt --revision "$MT_EN_PT_REVISION" \
       --output_dir /opt/mt/en-pt --quantization int8 --copy_files source.spm target.spm README.md \
+ && rm -rf /root/.cache
+RUN ct2-transformers-converter --model Helsinki-NLP/opus-mt-tc-bible-big-mul-deu_eng_fra_por_spa --revision "$MT_MUL_EN_REVISION" \
+      --output_dir /opt/mt/mul-en --quantization int8 --copy_files source.spm target.spm \
  && rm -rf /root/.cache
 
 # --- 2) serviço
