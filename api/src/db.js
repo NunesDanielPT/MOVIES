@@ -326,6 +326,20 @@ const TABLES = [
     image      MEDIUMBLOB  NOT NULL,
     updated_at DATETIME    NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
   ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
+  // novidades (página Novidades do painel): cópia dos pull requests do GitHub, para funcionar sem rede (lib/changelog.js)
+  `CREATE TABLE IF NOT EXISTS changelog (
+    number      INT          NOT NULL PRIMARY KEY,
+    title       VARCHAR(300) NOT NULL,
+    body        MEDIUMTEXT   NULL,
+    state       VARCHAR(10)  NOT NULL,
+    merged_at   DATETIME     NULL,
+    created_at  DATETIME     NULL,
+    updated_at  DATETIME     NULL,
+    url         VARCHAR(300) NULL,
+    author      VARCHAR(100) NULL,
+    merge_sha   CHAR(40)     NULL,
+    KEY idx_merged (merged_at)
+  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
   // testes de rede feitos pelos utilizadores (sem IP)
   `CREATE TABLE IF NOT EXISTS net_tests (
     id              BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
@@ -393,6 +407,13 @@ const COLUMNS = [
   ['media', 'start_at', 'FLOAT NULL'],
   // língua da legenda padrão (a de media.subtitle), ex.: por, eng
   ['media', 'subtitle_lang', 'VARCHAR(8) NULL'],
+  // língua original do título (ISO 639-1, ex.: fr) e de onde veio: imdb · whisper · manual (lib/lang.js)
+  ['media', 'lang', 'VARCHAR(8) NULL'],
+  ['media', 'lang_src', 'VARCHAR(8) NULL'],
+  ['media', 'lang_at', 'DATETIME NULL'],         // quando se perguntou ao IMDb (só títulos novos)
+  ['media', 'lang_detect_at', 'DATETIME NULL'],  // quando o Whisper tentou detetar a língua (verificação em massa)
+  // línguas das faixas de áudio do ficheiro, pela ordem (ex.: "pt,fr"; "" = sem indicação) — lib/compat.js
+  ['media', 'audio_langs', 'VARCHAR(120) NULL'],
 ];
 
 const q = (name) => `\`${String(name).replace(/`/g, '')}\``;

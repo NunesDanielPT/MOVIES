@@ -222,6 +222,7 @@ class Handler(BaseHTTPRequestHandler):
             "models": MODELS,
             "translate": mt_available()["to"],        # línguas para onde sabe traduzir
             "translate_from": mt_available()["from"],  # ["any"] = de qualquer língua; ["en"] = só do inglês
+            "detect": True,  # POST /detect: só a língua falada (imagens antigas não têm)
         })
 
     def read_body(self, out):
@@ -297,10 +298,59 @@ class Handler(BaseHTTPRequestHandler):
         log(f"tradução {src}→{to}: {len(lines)} frases em {time.time() - t0:.1f} s")
         self.send_json(200, {"lines": out})
 
+    def do_detect(self, u):
+        """língua falada num bocado de som (≈ 1 min): só a deteção do Whisper, sem transcrever.
+        Ocupado com uma legenda → 409 (a API tenta mais tarde; isto nunca passa à frente)."""
+        q = {k: v[-1] for k, v in parse_qs(u.query).items()}
+        name = q.get("model") or DEFAULT_MODEL
+        if name not in MODELS:
+            return self.send_json(400, {"error": f"modelo desconhecido: {name}"})
+        left = int(self.headers.get("Content-Length") or 0)
+        if not left or left > 50 * 1024 ** 2:
+            return self.send_json(400, {"error": "som em falta ou demasiado grande (máx. 50 MB)"})
+        fd, path = tempfile.mkstemp(prefix="whisper-detect-", suffix=".audio")
+        try:
+            with os.fdopen(fd, "wb") as f:
+                try:
+                    self.read_body(f)
+                except ValueError as e:
+                    return self.send_json(400, {"error": str(e)})
+            if not lock.acquire(blocking=False):
+                return self.send_json(409, {"error": "ocupado"})
+            state["busy"] = True
+            try:
+                model = get_model(name)
+                t0 = time.time()
+                # a língua é detetada logo ao começar (nos primeiros 30 s com voz, por isso o VAD);
+                # os segmentos são um gerador e nunca são pedidos: não se transcreve nada
+                _, info = model.transcribe(path, beam_size=1, vad_filter=True, vad_parameters={"min_silence_duration_ms": 500})
+                top = sorted(info.all_language_probs or [], key=lambda x: -x[1])[:3]
+                log(f"deteção {name}: {info.language} ({info.language_probability:.2f}) em {time.time() - t0:.1f} s")
+                self.send_json(200, {
+                    "language": info.language,
+                    "probability": round(info.language_probability, 3),
+                    "top": [[c, round(p, 3)] for c, p in top],
+                    "model": name,
+                })
+            except Exception as e:
+                log("erro na deteção:", e)
+                self.send_json(500, {"error": str(e)[:500]})
+            finally:
+                state["busy"] = False
+                state["last"] = time.time()
+                lock.release()
+        finally:
+            try:
+                os.unlink(path)
+            except OSError:
+                pass
+
     def do_POST(self):
         u = urlparse(self.path)
         if u.path == "/translate":
             return self.do_translate()
+        if u.path == "/detect":
+            return self.do_detect(u)
         if u.path != "/transcribe":
             return self.send_json(404, {"error": "não encontrado"})
         q = {k: v[-1] for k, v in parse_qs(u.query).items()}

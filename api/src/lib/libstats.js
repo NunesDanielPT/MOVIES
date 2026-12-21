@@ -28,6 +28,7 @@ export const ISSUES = {
   noimdb:    { level: 'info', sql: "(imdbid IS NULL OR imdbid = '')" },
   noplot:    { level: 'info', sql: "(plot IS NULL OR plot = '')" },
   unscanned: { level: 'info', sql: 'compat IS NULL' },
+  nolang:    { level: 'info', sql: 'lang IS NULL' },
 };
 
 const esc = (v) => pool.escape(v);
@@ -79,6 +80,10 @@ export async function libraryStats() {
   const movies = byType.movies || empty();
   const series = byType.series || empty();
 
+  // línguas (original): quantos filmes e episódios em cada uma, das mais comuns para as menos
+  const [langRows] = await pool.query("SELECT lang, SUM(type = 'series') AS eps, SUM(type <> 'series') AS movies FROM media WHERE lang IS NOT NULL GROUP BY lang ORDER BY COUNT(*) DESC");
+  const langs = langRows.map((r) => ({ lang: r.lang, movies: num(r.movies), eps: num(r.eps) }));
+
   // espaço por disco
   const [disks] = await pool.query('SELECT disk, COUNT(*) AS n, SUM(file_size) AS bytes FROM media GROUP BY disk ORDER BY bytes DESC');
 
@@ -102,6 +107,7 @@ export async function libraryStats() {
     bytes: movies.bytes + series.bytes,
     unmeasured: movies.unmeasured + series.unmeasured,
     disks: disks.map((d) => ({ disk: d.disk, count: num(d.n), bytes: num(d.bytes), configured: !!S.disks?.[d.disk] })),
+    langs,
     levels: Object.fromEntries(Object.entries(ISSUES).map(([k, v]) => [k, v.level])),
   };
 }

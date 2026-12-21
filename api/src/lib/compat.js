@@ -18,6 +18,7 @@ import { spawn } from 'node:child_process';
 import { pool } from '../db.js';
 import { resolveMediaFile } from './util.js';
 import { invalidateCatalog } from './cache.js';
+import { normLangList } from './lang.js';
 
 const AUDIO_OK = new Set(['aac', 'mp3']);
 const VIDEO_OK = new Set(['h264', 'vp9', 'av1']);
@@ -28,7 +29,7 @@ const VIDEO_OK = new Set(['h264', 'vp9', 'av1']);
  */
 function quickProbe(file, timeoutMs = 60 * 1000) {
   return new Promise((resolve, reject) => {
-    const p = spawn('ffprobe', ['-v', 'error', '-print_format', 'json', '-show_entries', 'stream=index,codec_type,codec_name,codec_tag_string,pix_fmt,channels:stream_disposition=attached_pic', file]);
+    const p = spawn('ffprobe', ['-v', 'error', '-print_format', 'json', '-show_entries', 'stream=index,codec_type,codec_name,codec_tag_string,pix_fmt,channels:stream_disposition=attached_pic:stream_tags=language', file]);
     let out = '';
     let err = '';
     const t = setTimeout(() => { try { p.kill('SIGKILL'); } catch { /* já saiu */ } reject(new Error('ffprobe demorou demasiado')); }, timeoutMs);
@@ -85,18 +86,23 @@ export async function analyzeMedia(m) {
   if (!file) return null;
   try { await fsp.access(file); } catch { return null; } // disco desligado / ficheiro em falta → tenta mais tarde
   let compat;
-  try { compat = compatFromInfo(await quickProbe(file), m.ext); } catch (e) {
+  let audioLangs = ''; // línguas das faixas de áudio (lib/lang.js); "" = o ficheiro não indica
+  try {
+    const info = await quickProbe(file);
+    compat = compatFromInfo(info, m.ext);
+    audioLangs = normLangList(info.audio.map((a) => a.tags?.language));
+  } catch (e) {
     if (/demorou/.test(e.message)) return null; // disco lento/preso → tenta mais tarde, sem marcar como ilegível
     compat = 'erro:ffprobe';
   }
-  await pool.query('UPDATE media SET compat = ? WHERE id = ?', [compat, m.id]);
+  await pool.query('UPDATE media SET compat = ?, audio_langs = ? WHERE id = ?', [compat, audioLangs, m.id]);
   invalidateCatalog?.();
   return compat;
 }
 
 /** analisa outra vez daqui a pouco (ex.: depois de uma conversão ou de trocar o ficheiro) */
 export async function resetCompat(id) {
-  await pool.query('UPDATE media SET compat = NULL WHERE id = ?', [id]);
+  await pool.query('UPDATE media SET compat = NULL, audio_langs = NULL WHERE id = ?', [id]);
   kick();
 }
 
@@ -164,7 +170,7 @@ async function scanNext() {
   try {
     const skip = [...scanner.missing].filter(([, t]) => Date.now() - t < RETRY_MISSING_MS).map(([id]) => id).slice(0, 1000);
     const [rows] = await pool.query(
-      `SELECT * FROM media WHERE compat IS NULL ${skip.length ? `AND id NOT IN (${skip.map(() => '?').join(',')})` : ''} ORDER BY creation_date DESC LIMIT 1`,
+      `SELECT * FROM media WHERE (compat IS NULL OR audio_langs IS NULL) ${skip.length ? `AND id NOT IN (${skip.map(() => '?').join(',')})` : ''} ORDER BY compat IS NOT NULL, creation_date DESC LIMIT 1`,
       skip
     );
     if (!rows.length) {

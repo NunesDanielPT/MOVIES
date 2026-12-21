@@ -270,3 +270,58 @@ export function transcriptToVtt(tr) {
   }
   return `WEBVTT\n\n${WHISPER_NOTE}${tr.model ? ` (${tr.model}${tr.task === 'translate' ? ', traduzida' : tr.task === 'translate-pt' ? ', traduzida para português' : ''})` : ''}\n\n${cues.map((c) => `${vttTime(c.s)} --> ${vttTime(c.e)}\n${wrap(c.text)}`).join('\n\n')}\n`;
 }
+
+/* ------------------------------------------------------------------ só a língua falada */
+
+/** duração do ficheiro em segundos (null se o ffprobe não souber) */
+export function mediaDuration(file) {
+  return new Promise((resolve) => {
+    const p = spawnLow(['ffprobe', '-v', 'error', '-show_entries', 'format=duration', '-of', 'default=nw=1:nk=1', file]);
+    let out = '';
+    const t = setTimeout(() => { try { p.kill('SIGKILL'); } catch { /* */ } resolve(null); }, 60000);
+    p.stdout.on('data', (d) => { out += d; });
+    p.on('error', () => { clearTimeout(t); resolve(null); });
+    p.on('close', () => { clearTimeout(t); const n = Number(out.trim()); resolve(Number.isFinite(n) && n > 0 ? n : null); });
+  });
+}
+
+/**
+ * Língua falada num bocado do filme (seconds a partir de start), sem transcrever: POST /detect do movies-whisper.
+ * → { language, probability, top } · busy=true no erro se o Whisper estiver ocupado com uma legenda.
+ */
+export async function detectLanguage(file, { start = 0, seconds = 60, model = S.whisper?.model || 'small' } = {}) {
+  if (!S.whisper?.url) throw new HttpError(400, 'Whisper sem URL (Definições → Legendas)');
+  // o bocado inteiro em memória (≈ 250 KB por minuto): o /detect quer Content-Length
+  const audio = await new Promise((resolve, reject) => {
+    const ff = spawnLow(['ffmpeg', '-v', 'error', '-nostdin', '-ss', String(Math.max(0, Math.floor(start))), '-i', file, '-t', String(seconds),
+      '-map', '0:a:0', '-vn', '-sn', '-dn', '-ac', '1', '-ar', '16000', '-c:a', 'libopus', '-b:a', '32k', '-f', 'ogg', 'pipe:1']);
+    const parts = [];
+    let err = '';
+    const t = setTimeout(() => { try { ff.kill('SIGKILL'); } catch { /* */ } reject(new Error('ffmpeg demorou demasiado')); }, 120000);
+    ff.stdout.on('data', (d) => parts.push(d));
+    ff.stderr.on('data', (d) => { if (err.length < 2000) err += d; });
+    ff.on('error', (e) => { clearTimeout(t); reject(e); });
+    ff.on('close', (code) => {
+      clearTimeout(t);
+      const buf = Buffer.concat(parts);
+      if (code || !buf.length) return reject(new Error(`ffmpeg não conseguiu ler o som: ${err.trim().split('\n').pop() || code}`));
+      resolve(buf);
+    });
+  });
+  const u = new URL(`${S.whisper.url}/detect?${new URLSearchParams({ model })}`);
+  const lib = u.protocol === 'https:' ? https : http;
+  const { status, txt } = await new Promise((resolve, reject) => {
+    const req = lib.request(u, { method: 'POST', headers: { 'Content-Type': 'application/octet-stream', 'Content-Length': audio.length } }, (res) => {
+      readAll(res).then((d) => resolve({ status: res.statusCode, txt: d }), reject);
+    });
+    req.setTimeout(10 * 60 * 1000, () => req.destroy(new Error('timeout'))); // 1.ª vez: o modelo pode estar a descarregar
+    req.on('error', (e) => reject(new HttpError(502, `Whisper: ${e.code || e.message}`)));
+    req.end(audio);
+  });
+  let body = {};
+  try { body = JSON.parse(txt); } catch { /* texto */ }
+  if (status === 409) throw Object.assign(new Error('O Whisper está ocupado'), { busy: true });
+  if (status === 404) throw Object.assign(new Error('Este movies-whisper não sabe detetar a língua (imagem antiga — atualiza o contentor)'), { old: true });
+  if (status !== 200) throw new HttpError(502, `Whisper: ${body.error || status}`);
+  return body;
+}

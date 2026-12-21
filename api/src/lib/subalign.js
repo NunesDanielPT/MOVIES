@@ -21,6 +21,7 @@
  * que é outra versão ('mismatch'), o filme é ouvido pelo Whisper (palavra a palavra) e compara-se outra vez
  * com esse sinal, que é exato. Também gera legendas novas (generateSubtitle). Desligado = só a deteção pelo som.
  */
+import { saveWhisperLang } from './lang.js';
 import fsp from 'node:fs/promises';
 import { spawnLow, fft } from './detect.js';
 import { pool } from '../db.js';
@@ -547,6 +548,8 @@ export async function generateSubtitle(m, { task = S.whisper?.task || 'transcrib
   // para português parte-se do que é dito (o Whisper a traduzir para inglês às vezes deixa a língua original)
   let tr = await transcribe(file, { task: task === 'pt' ? 'transcribe' : task, stopped, onProgress });
   if (tr.segments.length < 5) { await mark(); throw new HttpError(422, `Quase sem fala reconhecida (${tr.segments.length} frase(s)) — não se gerou legenda`); }
+  // a língua que o Whisper ouviu fica como língua do título, se ainda não houver (IMDb ou manual ganham)
+  await saveWhisperLang(m.id, tr.language);
   let how = task === 'translate' ? ', traduzida para inglês' : '';
   let lang = task === 'translate' ? 'eng' : lang3(tr.language);
   if (task === 'pt') {

@@ -2,10 +2,11 @@ import { pool } from '../db.js';
 import { newId } from './util.js';
 import { invalidateCatalog } from './cache.js';
 import { issueWhere } from './libstats.js';
+import { normLang, kickLang } from './lang.js';
 
 export const PUBLIC_FIELDS = ['id', 'name', 'ext', 'imdbid', 'image', 'type', 'disk', 'hits', 'imdbrating', 'creation_date', 'year', 'subtitle', 'season', 'episode'];
-export const LITE_FIELDS = ['id', 'name', 'ext', 'imdbid', 'type', 'disk', 'hits', 'imdbrating', 'creation_date', 'year', 'season', 'episode', 'plot', 'genre', 'compat', 'intro_start', 'intro_end', 'credits_len', 'start_at', 'subtitle_lang', 'markers_src', 'markers_conf', 'post_credits', 'subtitle_sync'];
-const EDITABLE = ['name', 'ext', 'imdbid', 'image', 'type', 'disk', 'hits', 'imdbrating', 'creation_date', 'year', 'subtitle', 'season', 'episode', 'plot', 'genre', 'file_path', 'torrent_hash', 'subtitle_lang', 'subtitle_sync', 'subtitle_sync_info', 'os_hash', 'os_size', 'source_name', 'subtitle_src', 'subtitle_fix_at', 'subtitle_fix_tried'];
+export const LITE_FIELDS = ['id', 'name', 'ext', 'imdbid', 'type', 'disk', 'hits', 'imdbrating', 'creation_date', 'year', 'season', 'episode', 'plot', 'genre', 'compat', 'intro_start', 'intro_end', 'credits_len', 'start_at', 'subtitle_lang', 'markers_src', 'markers_conf', 'post_credits', 'subtitle_sync', 'lang', 'lang_src', 'audio_langs'];
+const EDITABLE = ['name', 'ext', 'imdbid', 'image', 'type', 'disk', 'hits', 'imdbrating', 'creation_date', 'year', 'subtitle', 'season', 'episode', 'plot', 'genre', 'file_path', 'torrent_hash', 'subtitle_lang', 'subtitle_sync', 'subtitle_sync_info', 'os_hash', 'os_size', 'source_name', 'subtitle_src', 'subtitle_fix_at', 'subtitle_fix_tried', 'lang'];
 
 /** devolve exatamente o formato pedido (ordem incluída) */
 export function toPublic(row) {
@@ -25,7 +26,7 @@ const SORTS = {
 /**
  * lite=true → sem image/subtitle (usa /api/media/:id/image), com has_image/has_subtitle
  */
-export async function listMedia({ q, type, disk, sort = 'recent', page = 1, limit = 48, lite = false, admin = false, compat = null, issue = null } = {}) {
+export async function listMedia({ q, type, disk, sort = 'recent', page = 1, limit = 48, lite = false, admin = false, compat = null, issue = null, lang = null } = {}) {
   const where = [];
   const args = [];
   if (q) { where.push('(name LIKE ? OR imdbid = ?)'); args.push(`%${q}%`, q); }
@@ -36,6 +37,9 @@ export async function listMedia({ q, type, disk, sort = 'recent', page = 1, limi
   // só os que têm um problema do resumo da biblioteca (lib/libstats.js)
   const iw = issue ? issueWhere(issue) : null;
   if (iw) where.push(`(${iw})`);
+  // só numa língua (original); "none" = sem língua
+  if (lang === 'none') where.push('lang IS NULL');
+  else if (lang) { where.push('lang = ?'); args.push(String(lang)); }
   const whereSql = where.length ? `WHERE ${where.join(' AND ')}` : '';
 
   const cols = lite
@@ -73,14 +77,34 @@ export async function getMedia(id) {
 
 export async function createMedia(data) {
   const row = { id: newId(), hits: 0, creation_date: new Date(), ...pick(data) };
+  // língua escolhida já ao criar → manual; sem ela, o IMDb é consultado em segundo plano (lib/lang.js)
+  if (row.lang !== undefined) { row.lang = normLang(row.lang); if (row.lang) row.lang_src = 'manual'; else delete row.lang; }
   const keys = Object.keys(row);
   await pool.query(`INSERT INTO media (${keys.join(', ')}) VALUES (${keys.map(() => '?').join(', ')})`, keys.map((k) => row[k]));
   invalidateCatalog();
+  if (row.imdbid && !row.lang) kickLang(row.imdbid); // título novo: pergunta ao IMDb (só agora)
   return getMedia(row.id);
 }
 
 export async function updateMedia(id, data) {
   const patch = pick(data);
+  // língua (lib/lang.js): o editor manda a escolhida à mão, ou "" para automática (IMDb/Whisper)
+  let relang = false;
+  if (data.lang !== undefined || patch.imdbid !== undefined) {
+    const [[cur]] = await pool.query('SELECT imdbid, lang, lang_src FROM media WHERE id = ?', [id]);
+    const manual = cur?.lang_src === 'manual';
+    delete patch.lang;
+    const l = data.lang !== undefined ? normLang(data.lang) : undefined;
+    if (l) {
+      if (!(manual && cur.lang === l)) Object.assign(patch, { lang: l, lang_src: 'manual' });
+    } else if (l === null && manual) {
+      relang = true; // deixou de ser manual: volta a perguntar ao IMDb
+    }
+    // IMDb ID novo: a língua automática volta a ser consultada (a manual fica)
+    if (patch.imdbid !== undefined && cur && String(cur.imdbid || '') !== String(patch.imdbid || '') && (l === null || (l === undefined && !manual))) relang = true;
+    if (relang) Object.assign(patch, { lang: null, lang_src: null, lang_at: null, lang_detect_at: null });
+    if (relang) relang = patch.imdbid !== undefined ? patch.imdbid : cur?.imdbid;
+  }
   // mudou o que aponta para o ficheiro: o tamanho guardado volta a ser medido (lib/sizes.js)
   if (['file_path', 'disk', 'ext', 'name', 'type', 'season', 'episode', 'imdbid'].some((k) => patch[k] !== undefined)) patch.file_size_at = null;
   // legenda nova → volta a ser verificada (a não ser que venha já com o estado, ex.: corrigida à mão)
@@ -91,6 +115,7 @@ export async function updateMedia(id, data) {
     await pool.query(`UPDATE media SET ${keys.map((k) => `${k} = ?`).join(', ')} WHERE id = ?`, [...keys.map((k) => patch[k]), id]);
     invalidateCatalog();
   }
+  if (relang) kickLang(relang); // (sem IMDb ID: fica para a verificação pelo Whisper)
   return getMedia(id);
 }
 
@@ -106,18 +131,24 @@ export async function deleteMedia(id) {
 }
 
 /** séries agrupadas: uma entrada por série (name + imdbid) */
-export async function listSeries({ q, sort = 'recent', limit = 200, issue = null } = {}) {
+export async function listSeries({ q, sort = 'recent', limit = 200, issue = null, lang = null } = {}) {
   const args = [];
   let where = "WHERE type = 'series'";
   if (q) { where += ' AND name LIKE ?'; args.push(`%${q}%`); }
   // séries com pelo menos um episódio com este problema (a série aparece com todos os episódios)
   const iw = issue ? issueWhere(issue) : null;
   if (iw) where += ` AND name IN (SELECT name FROM (SELECT DISTINCT name FROM media WHERE type = 'series' AND (${iw})) AS si)`;
+  // séries com algum episódio nesta língua
+  if (lang === 'none') where += " AND name IN (SELECT name FROM (SELECT DISTINCT name FROM media WHERE type = 'series' AND lang IS NULL) AS sl)";
+  else if (lang) { where += " AND name IN (SELECT name FROM (SELECT DISTINCT name FROM media WHERE type = 'series' AND lang = ?) AS sl)"; args.push(String(lang)); }
   const order = { recent: 'last_added DESC', hits: 'hits DESC', name: 'name ASC', year: 'year DESC' }[sort] || 'last_added DESC';
   const [rows] = await pool.query(
     `SELECT name, MAX(imdbid) AS imdbid, MIN(year) AS year, MAX(imdbrating) AS imdbrating,
             MAX(plot) AS plot, MAX(genre) AS genre, COUNT(*) AS episodes, COUNT(DISTINCT season) AS seasons, SUM(hits) AS hits,
             MAX(creation_date) AS last_added,
+            COALESCE(MAX(CASE WHEN lang_src = 'manual' THEN lang END), MAX(lang)) AS lang,
+            MAX(CASE WHEN lang_src = 'manual' THEN 'manual' END) AS lang_manual,
+            GROUP_CONCAT(DISTINCT NULLIF(audio_langs, '')) AS audio_langs,
             SUM(LOWER(COALESCE(NULLIF(ext, ''), 'mp4')) <> 'mp4') AS not_mp4,
             SUM(compat IS NOT NULL AND compat <> '' AND compat NOT LIKE 'erro:%') AS compat_bad,
             SUM(compat LIKE '%audio:%') AS compat_audio,

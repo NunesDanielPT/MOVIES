@@ -4,7 +4,7 @@ import { Badge, Button, Drawer, Layout, Menu, Tooltip } from 'antd';
 import {
   LayoutDashboard, Download, Clapperboard, Inbox, Users as UsersIcon, Settings as SettingsIcon,
   LogOut, Menu as MenuIcon, ArrowDown, ArrowUp, ExternalLink, Search, HardDrive, DatabaseZap, ScrollText, ShieldCheck, Network, ShieldAlert, Activity,
-  ListChecks, PanelLeftClose, PanelLeftOpen, FolderOpen, UserCog, Wrench, Smartphone, Tv,
+  ListChecks, PanelLeftClose, PanelLeftOpen, FolderOpen, UserCog, Wrench, Smartphone, Tv, Sparkles,
 } from 'lucide-react';
 import { AntdProvider } from './antd.jsx';
 import { api, formatSpeed, SITE_URL } from './api.js';
@@ -36,6 +36,28 @@ function useCounters() {
   const [pending, setPending] = useState(0);
   const [sec, setSec] = useState(null);
   const [tasks, setTasks] = useState(0);
+  const [news, setNews] = useState(0);
+  useEffect(() => {
+    // Novidades: quantos PRs integrados ainda não foram vistos na página (a 1.ª vez não conta o histórico)
+    let alive = true;
+    const KEY = 'movies.admin.changelog.seen';
+    const top = { n: 0, merged: [] };
+    const count = () => {
+      let seen = Number(localStorage.getItem(KEY) || 0);
+      if (!seen && top.n) { try { localStorage.setItem(KEY, String(top.n)); } catch { /* */ } seen = top.n; }
+      setNews(top.merged.filter((n) => n > seen).length);
+    };
+    const load = () => api('/admin/changelog').then((d) => {
+      if (!alive) return;
+      top.merged = (d.items || []).filter((x) => x.state === 'merged').map((x) => x.number);
+      top.n = Math.max(0, ...top.merged);
+      count();
+    }).catch(() => {});
+    load();
+    const t = setInterval(load, 30 * 60 * 1000);
+    window.addEventListener('changelog-seen', count);
+    return () => { alive = false; clearInterval(t); window.removeEventListener('changelog-seen', count); };
+  }, []);
   useEffect(() => {
     let alive = true;
     const vis = () => document.visibilityState === 'visible';
@@ -53,7 +75,7 @@ function useCounters() {
       window.removeEventListener('movies:security-changed', security);
     };
   }, []);
-  return { summary, pending, sec, tasks, active: summary ? (summary.count?.downloading || 0) : 0 };
+  return { summary, pending, sec, tasks, news, active: summary ? (summary.count?.downloading || 0) : 0 };
 }
 
 /** a casa do menu para o endereço atual (/biblioteca/editar/… → /biblioteca) */
@@ -123,7 +145,8 @@ export default function Shell({ me, onLogout, children }) {
 }
 
 function SideMenu({ mini, counters, selected, openKeys, onOpenChange }) {
-  const { active, tasks, pending, sec } = counters;
+  const { active, tasks, pending, sec, news } = counters;
+  const nBadge = { n: news, kind: 'info', title: 'Novidades por ver' };
   const secBadge = sec?.pending > 0 ? { n: sec.pending, kind: '', title: 'Dispositivos à espera de aprovação' }
     : sec?.alerts > 0 ? { n: sec.alerts, kind: 'warn', title: 'Alertas por ver' }
       : sec?.live?.count > 0 ? { n: sec.live.count, kind: 'info', title: 'A ver agora' } : null;
@@ -173,7 +196,8 @@ function SideMenu({ mini, counters, selected, openKeys, onOpenChange }) {
       item('/apimesh', Network, 'APIMesh'),
       item('/logs', ScrollText, 'Logs'),
       item('/auditoria', ShieldCheck, 'Auditoria'),
-    ]),
+      item('/novidades', Sparkles, 'Novidades', nBadge),
+    ], [nBadge]),
   ];
 
   return (

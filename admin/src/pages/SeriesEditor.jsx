@@ -5,6 +5,7 @@ import { api, imageUrl, epCode, timeAgo, formatBytes } from '../api.js';
 import { Alert, App, Button, Checkbox, Input, Segmented, Select, Spin, Tag, Tooltip } from 'antd';
 import { Poster } from '../components/ui.jsx';
 import { AForm, AField as Field } from '../components/AntdForm.jsx';
+import { langOptions, langName } from '../lang.jsx';
 
 /** toast/confirm com a mesma forma de ui.jsx, mas do Ant Design (os helpers de Convert.jsx recebem-nos) */
 function useAntdFeedback() {
@@ -20,6 +21,16 @@ import DeleteModal from '../components/DeleteModal.jsx';
 import BulkDeleteModal from '../components/BulkDeleteModal.jsx';
 import MarkersEditor from '../components/MarkersEditor.jsx';
 import { useRangeSelect, noTextSelect } from '../components/rangeSelect.js';
+
+const episodesOf = (s) => (s?.seasons || []).flatMap((x) => x.episodes);
+const initialLang = (s) => episodesOf(s).find((e) => e.lang_src === 'manual')?.lang || '';
+// "Automática — Inglês (IMDb)": a língua que os episódios têm sem ser escolhida à mão
+function autoSeriesLang(s) {
+  const counts = {};
+  for (const e of episodesOf(s)) if (e.lang && e.lang_src !== 'manual') counts[e.lang] = (counts[e.lang] || 0) + 1;
+  const top = Object.entries(counts).sort((a, b) => b[1] - a[1])[0]?.[0];
+  return top ? `Automática — ${langName(top)}` : 'Automática (IMDb / Whisper)';
+}
 
 export default function SeriesEditor({ name, onClose, onChanged, onEditEpisode }) {
   const { toast, confirm } = useAntdFeedback();
@@ -82,7 +93,9 @@ export default function SeriesEditor({ name, onClose, onChanged, onEditEpisode }
   const load = async () => {
     const d = await api(`/admin/series/${encodeURIComponent(name)}`);
     setS(d);
-    setForm({ name: d.name, imdbid: d.imdbid || '', imdbrating: d.imdbrating || '', year: d.year || '', genre: d.genre || '', plot: d.plot || '' });
+    // língua: a escolhida à mão (em algum episódio); vazio = automática (IMDb/Whisper)
+    const manual = (d.seasons || []).flatMap((x) => x.episodes).find((e) => e.lang_src === 'manual')?.lang || '';
+    setForm({ name: d.name, imdbid: d.imdbid || '', imdbrating: d.imdbrating || '', year: d.year || '', genre: d.genre || '', plot: d.plot || '', lang: manual });
     setSeason((cur) => (cur != null && d.seasons.some((x) => x.season === cur) ? cur : d.seasons[0]?.season));
   };
 
@@ -94,6 +107,8 @@ export default function SeriesEditor({ name, onClose, onChanged, onEditEpisode }
     setSaving(true);
     try {
       const body = R ? { name: form.name, imdbrating: form.imdbrating, year: form.year, genre: form.genre, plot: form.plot } : { ...form };
+      // a língua só vai se mudou (senão marcava todos os episódios como escolhidos à mão)
+      if (!R && form.lang === initialLang(s)) delete body.lang;
       if (posterUrl) body.imageUrl = posterUrl;
       const r = await api(`/admin/series/${encodeURIComponent(name)}`, { method: 'PUT', body });
       toast(`Série atualizada (${r.updated} episódios)`);
@@ -215,7 +230,15 @@ export default function SeriesEditor({ name, onClose, onChanged, onEditEpisode }
               <Field label="IMDb ID"><Input value={form.imdbid} onChange={set('imdbid')} disabled={R} title={R ? 'Só o dono pode mudar (renomeia ficheiros)' : undefined} /></Field>
               <Field label="Rating"><Input value={form.imdbrating} onChange={set('imdbrating')} /></Field>
               <Field label="Ano"><Input value={form.year} onChange={set('year')} /></Field>
-              <Field label="Géneros" span={3}><Input value={form.genre} onChange={set('genre')} /></Field>
+              {!R && (
+                <Field label="Língua original">
+                  <Select
+                    style={{ width: '100%' }} value={form.lang} onChange={(v) => setForm((f) => ({ ...f, lang: v || '' }))} showSearch optionFilterProp="search" popupMatchSelectWidth={false}
+                    options={langOptions({ auto: autoSeriesLang(s) })}
+                  />
+                </Field>
+              )}
+              <Field label="Géneros" span={R ? 3 : 2}><Input value={form.genre} onChange={set('genre')} /></Field>
               <Field label="Sinopse" span={4}><Input.TextArea autoSize={{ minRows: 2, maxRows: 6 }} value={form.plot} onChange={set('plot')} /></Field>
             </div></AForm>
 

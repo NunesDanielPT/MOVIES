@@ -11,11 +11,18 @@ import BulkDeleteModal from '../components/BulkDeleteModal.jsx';
 import ImdbBulkModal from '../components/ImdbBulkModal.jsx';
 import CompatPending from '../components/CompatPending.jsx';
 import LibraryStats, { ISSUE_INFO } from '../components/LibraryStats.jsx';
+import { LangTag, AudioLangs, langOptions, langName, Flag } from '../lang.jsx';
 
 // filtros da biblioteca guardados no browser: ao voltar de editar (ou noutro dia) fica tudo como estava
 const FILTERS_KEY = 'movies.admin.libfilters';
 const SCROLL_KEY = 'movies.admin.libscroll';
 const savedFilters = () => { try { return JSON.parse(localStorage.getItem(FILTERS_KEY) || '{}') || {}; } catch { return {}; } };
+
+// texto do tooltip da bandeira: as línguas do áudio do ficheiro (ex.: dobrado em português)
+function audioNote(audio) {
+  const list = [...new Set(String(audio || '').split(',').filter(Boolean))];
+  return list.length ? `· áudio: ${list.map(langName).join(', ')}` : null;
+}
 
 export default function Library() {
   const [params, setParams] = useSearchParams();
@@ -44,7 +51,9 @@ export default function Library() {
   // filtro por problema, escolhido no resumo do topo (sem legenda, sem poster, sem som…)
   const [issue, setIssue] = useState(() => (ISSUE_INFO[saved.issue] ? saved.issue : null));
   const [statsKey, setStatsKey] = useState(0);
-  useEffect(() => { try { localStorage.setItem(FILTERS_KEY, JSON.stringify({ tab, q, sort, onlyBad, issue })); } catch { /* */ } }, [tab, q, sort, onlyBad, issue]);
+  // filtro por língua original (bandeiras do resumo ou a lista da barra); "none" = sem língua
+  const [lang, setLang] = useState(() => saved.lang || null);
+  useEffect(() => { try { localStorage.setItem(FILTERS_KEY, JSON.stringify({ tab, q, sort, onlyBad, issue, lang })); } catch { /* */ } }, [tab, q, sort, onlyBad, issue, lang]);
   // abrir um título / série / novo: guarda onde se estava na lista, para voltar ao mesmo sítio
   const go = (to) => { try { sessionStorage.setItem(SCROLL_KEY, String(window.scrollY)); } catch { /* */ } navigate(to); };
   const setEditing = (id) => go(id === 'new' ? `/biblioteca/novo?tipo=${tab}` : `/biblioteca/editar/${id}`);
@@ -86,10 +95,12 @@ export default function Library() {
         lq.set('limit', '500');
         if (onlyBad) lq.set('compat', 'bad');
         if (issue) lq.set('issue', issue);
+        if (lang) lq.set('lang', lang);
         return (await api(`/admin/media?${lq}`)).items;
       }
       const sq = new URLSearchParams(qs);
       if (issue) sq.set('issue', issue);
+      if (lang) sq.set('lang', lang);
       const list = await api(`/admin/series?${sq}`);
       return onlyBad ? list.filter((s) => s.compat_bad > 0) : list;
     };
@@ -100,7 +111,7 @@ export default function Library() {
       return setItems([...l, ...n]);
     }
     setItems(await getLocal());
-  }, [tab, q, sort, source, onlyBad, issue]);
+  }, [tab, q, sort, source, onlyBad, issue, lang]);
 
   useEffect(() => {
     const id = setTimeout(load, q ? 250 : 0);
@@ -215,6 +226,17 @@ export default function Library() {
     }
   };
 
+  // clique numa bandeira do resumo: só os títulos nessa língua (outro clique tira)
+  const pickLang = (code, t) => {
+    const off = lang === code && (!t || t === tab);
+    setLang(off ? null : code);
+    setSelected(new Set());
+    if (!off) {
+      if (t && t !== tab) { setParams({ tab: t }); setQ(''); }
+      if (source !== 'local') changeSource('local');
+    }
+  };
+
   return (
     <div className="page">
       <div className="page-head">
@@ -228,7 +250,7 @@ export default function Library() {
         </div>
       </div>
 
-      <LibraryStats onIssue={pickIssue} activeIssue={issue} reloadKey={statsKey} />
+      <LibraryStats onIssue={pickIssue} activeIssue={issue} onLang={pickLang} activeLang={lang} tab={tab} reloadKey={statsKey} />
 
       <CompatPending open={showPending} onClose={() => setShowPending(false)} hasList={!!compat?.pendingList} expected={compat?.pending} onChanged={() => { loadCompat(); load(true); }} />
       {compat && (compat.fixable > 0 || compat.pending > 0) && (
@@ -278,6 +300,12 @@ export default function Library() {
             ...(tab === 'movies' ? [{ value: 'rating', label: 'Rating IMDb' }] : []),
           ]}
         />
+        <Select
+          className="antd-w-180 lang-select" value={lang || undefined} onChange={(v) => { setLang(v || null); setSelected(new Set()); }} allowClear
+          placeholder={<span className="lang-option"><Flag code={null} />Língua</span>} showSearch popupMatchSelectWidth={false}
+          optionFilterProp="search" title="Só os títulos nesta língua original"
+          options={[...langOptions(), { value: 'none', search: 'sem língua', label: <span className="lang-option muted">Sem língua definida</span> }]}
+        />
         <div className="seg-scroll">
           <Segmented value={source} onChange={changeSource} options={[{ value: 'local', label: 'Os meus', icon: <HardDrive size={14} /> }, { value: 'network', label: 'Rede', icon: <Network size={14} /> }, { value: 'all', label: 'Todos', icon: <Layers size={14} /> }]} />
         </div>
@@ -312,6 +340,8 @@ export default function Library() {
       ) : items.length === 0 ? (
         <div className="card">{source === 'network'
           ? <Empty icon={Network} title="Nada na rede">Liga-te a outros servidores em APIMesh para veres aqui o que eles têm.</Empty>
+          : lang && !issue
+            ? <Empty icon={ListFilter} title={lang === 'none' ? 'Nenhum título sem língua' : `Nenhum título em ${langName(lang)}`}><Button size="small" onClick={() => setLang(null)}>Tirar o filtro</Button></Empty>
           : issue
             ? <Empty icon={ListFilter} title={`Nenhum ${tab === 'movies' ? 'filme' : 'episódio'} com "${ISSUE_INFO[issue].label}"`}><Button size="small" onClick={() => setIssue(null)}>Tirar o filtro</Button></Empty>
             : <Empty icon={Clapperboard} title="Nada por aqui">Importa a partir de um torrent ou adiciona manualmente.</Empty>}</div>
@@ -352,6 +382,7 @@ export default function Library() {
                   {m.hits > 0 && <span className="badge" title="Visualizações"><Eye size={12} />{m.hits}</span>}
                 </div>
                 {m.imdbrating && <span className="poster-rating"><Star size={11} fill="currentColor" />{m.imdbrating.split('/')[0]}</span>}
+                {m.lang && <span className="poster-lang"><LangTag code={m.lang} src={m.lang_src} variant="badge" extra={audioNote(m.audio_langs)} /></span>}
               </div>
               <div className="poster-title ellipsis">{m.name}</div>
               <div className="poster-sub">{m.year || '—'} · {m.disk} · .{m.ext}</div>
@@ -371,6 +402,7 @@ export default function Library() {
                   <span className="badge">{s.episodes} ep</span>
                 </div>
                 {s.imdbrating && <span className="poster-rating"><Star size={11} fill="currentColor" />{s.imdbrating.split('/')[0]}</span>}
+                {s.lang && <span className="poster-lang"><LangTag code={s.lang} src={s.lang_manual ? 'manual' : null} variant="badge" extra={audioNote(s.audio_langs)} /></span>}
               </div>
               <div className="poster-title ellipsis">{s.name}</div>
               <div className="poster-sub">{s.year || '—'} · {s.hits} visualizações</div>
@@ -416,6 +448,15 @@ function libColumns({ tab, source, bust, byMedia, toast, refreshJobs, openRemote
       render: (_, it) => (it.remote ? <Tag color="blue" className="antd-tag-icon"><Network size={11} />{it.server}</Tag> : <Tag className="antd-tag-icon"><HardDrive size={11} />Local</Tag>),
     }] : []),
     { title: 'Ano', dataIndex: 'year', width: 70, render: (y) => y || '—' },
+    {
+      title: 'Língua', key: 'lang', width: 110,
+      render: (_, it) => (it.remote ? <span className="muted">—</span> : (
+        <span className="lang-cell">
+          {it.lang ? <LangTag code={it.lang} src={it.lang_src || (it.lang_manual ? 'manual' : null)} /> : <span className="muted">—</span>}
+          <AudioLangs value={it.audio_langs} />
+        </span>
+      )),
+    },
     { title: 'IMDb', dataIndex: 'imdbid', width: 110, render: (v, it) => <span className="mono small">{v || (it.remote ? '—' : <span className="err">—</span>)}</span> },
     ...(isMovie ? [
       { title: 'Disco', dataIndex: 'disk', width: 90, render: (d, it) => (it.remote ? <span className="muted">—</span> : d) },

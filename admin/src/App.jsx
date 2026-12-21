@@ -20,6 +20,7 @@ const Requests = antdPage(() => import('./pages/Requests.jsx'));
 const Tasks = antdPage(() => import('./pages/Tasks.jsx'));
 const Logs = antdPage(() => import('./pages/Logs.jsx'));
 const Audit = antdPage(() => import('./pages/Audit.jsx'));
+const Changelog = antdPage(() => import('./pages/Changelog.jsx'));
 const Dashboard = antdPage(() => import('./pages/Dashboard.jsx'));
 const Security = antdPage(() => import('./pages/Security.jsx'));
 const Traffic = antdPage(() => import('./pages/Traffic.jsx'));
@@ -76,6 +77,7 @@ export default function App() {
             <Route path="/apimesh" element={<Mesh />} />
             <Route path="/logs" element={<Logs />} />
             <Route path="/auditoria" element={<Audit />} />
+            <Route path="/novidades" element={<Changelog />} />
             <Route path="/biblioteca" element={<Library />} />
             <Route path="/biblioteca/novo" element={<TitleEdit />} />
             <Route path="/biblioteca/editar/:id" element={<TitleEdit />} />
