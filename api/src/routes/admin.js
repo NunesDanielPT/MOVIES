@@ -32,6 +32,7 @@ import { diagnoseHost, fallbackServers } from '../lib/netfix.js';
 import axios from 'axios';
 import { sizesFor, fileSize, forgetSize, saveSize } from '../lib/sizes.js';
 import { libraryStats } from '../lib/libstats.js';
+import { changelog } from '../lib/changelog.js';
 import { waveform, waveParams } from '../lib/waveform.js';
 import { saveMarkers, saveStart } from '../lib/markers.js';
 import { queueDetect } from '../lib/detect.js';
@@ -2021,6 +2022,9 @@ r.get('/admin/logs/:id', asyncHandler(async (req, res) => {
 r.delete('/admin/logs', asyncHandler(async (req, res) => { await clearLogs(); res.json({ ok: true }); }));
 
 r.get('/admin/audit', asyncHandler(async (req, res) => res.json(await queryAudit(req.query))));
+
+// Novidades: pull requests do GitHub (com cópia na base de dados) — lib/changelog.js
+r.get('/admin/changelog', asyncHandler(async (req, res) => res.json(await changelog({ force: req.query.refresh === '1' }))));
 r.get('/admin/audit/facets', asyncHandler(async (req, res) => res.json(await auditFacets())));
 
 // testa DNS + HTTP para cada serviço externo configurado

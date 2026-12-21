@@ -1590,3 +1590,31 @@ html:has(.editor-page) { scroll-padding-bottom: 90px; }
 .libstats-lang.ant-btn { gap: 5px; padding-inline: 7px; font-size: 12px; font-weight: 700; }
 .libstats-lang-n { font-weight: 500; opacity: .75; font-variant-numeric: tabular-nums; }
 @media (max-width: 640px) { .lang-select { width: 100%; } }
+
+/* ---------- Novidades (pull requests do GitHub) ---------- */
+.cl-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 18px; margin-bottom: 14px; }
+.cl-info { display: inline-flex; align-items: center; gap: 5px; flex-wrap: wrap; }
+.cl-bar .ant-input-affix-wrapper { margin-left: auto; }
+.cl-group .ant-card-head-title .antd-card-title { display: inline-flex; align-items: center; gap: 8px; }
+.cl-group .ant-collapse-item { border-bottom: 1px solid var(--border); }
+.cl-group .ant-collapse-item:last-child { border-bottom: 0; }
+.cl-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 12px; min-width: 0; }
+.cl-title { font-weight: 700; min-width: 0; overflow-wrap: anywhere; }
+.cl-meta { display: inline-flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.cl-meta .ant-tag { margin: 0; }
+.cl-link { color: var(--muted); display: inline-flex; padding: 2px; }
+.cl-link:hover { color: var(--text); }
+.md { font-size: 13.5px; line-height: 1.6; overflow-wrap: anywhere; }
+.md > :first-child { margin-top: 0; }
+.md h3, .md h4, .md h5 { margin: 14px 0 6px; font-size: 14px; font-weight: 800; }
+.md h3 { font-size: 15px; }
+.md p { margin: 6px 0; }
+.md ul, .md ol { margin: 4px 0 8px; padding-left: 20px; }
+.md li { margin: 2px 0; }
+.md li > ul, .md li > ol { margin: 2px 0; }
+.md code { font-family: 'JetBrains Mono', monospace; font-size: 12px; padding: 1px 5px; border-radius: 4px; background: var(--hover); }
+.md pre { padding: 10px 12px; border-radius: 8px; background: var(--hover); overflow-x: auto; }
+.md pre code { padding: 0; background: none; }
+.md blockquote { margin: 8px 0; padding: 4px 12px; border-left: 3px solid var(--border-2); color: var(--muted); }
+.md a { color: var(--accent); }
+@media (max-width: 640px) { .cl-bar .ant-input-affix-wrapper { margin-left: 0; width: 100%; } }

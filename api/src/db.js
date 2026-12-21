@@ -326,6 +326,20 @@ const TABLES = [
     image      MEDIUMBLOB  NOT NULL,
     updated_at DATETIME    NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
   ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
+  // novidades (página Novidades do painel): cópia dos pull requests do GitHub, para funcionar sem rede (lib/changelog.js)
+  `CREATE TABLE IF NOT EXISTS changelog (
+    number      INT          NOT NULL PRIMARY KEY,
+    title       VARCHAR(300) NOT NULL,
+    body        MEDIUMTEXT   NULL,
+    state       VARCHAR(10)  NOT NULL,
+    merged_at   DATETIME     NULL,
+    created_at  DATETIME     NULL,
+    updated_at  DATETIME     NULL,
+    url         VARCHAR(300) NULL,
+    author      VARCHAR(100) NULL,
+    merge_sha   CHAR(40)     NULL,
+    KEY idx_merged (merged_at)
+  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
   // testes de rede feitos pelos utilizadores (sem IP)
   `CREATE TABLE IF NOT EXISTS net_tests (
     id              BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
