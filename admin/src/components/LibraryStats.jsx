@@ -23,7 +23,7 @@ export const ISSUE_INFO = {
   noimdb: { label: 'Sem IMDb ID', hint: 'Sem ligação ao IMDb: não há rating, sinopse nem legendas automáticas.' },
   noplot: { label: 'Sem sinopse', hint: 'Falta a descrição. "Atualizar do IMDb" preenche.' },
   unscanned: { label: 'Por analisar', hint: 'Ainda não se sabe se toca no browser (a análise corre em segundo plano).' },
-  nolang: { label: 'Sem língua', hint: 'Ainda sem língua original: vem do IMDb (em segundo plano), do Whisper ou escolhe-se no editor.' },
+  nolang: { label: 'Sem língua', hint: 'Ainda sem língua original. O Whisper vai detetando (com o Whisper ligado); se não tiver certeza, escolhe-se no editor.' },
 };
 const ORDER = Object.keys(ISSUE_INFO);
 const LEVEL_COLOR = { error: 'var(--error, #ff4d5e)', warning: '#faad14', info: 'var(--muted)' };

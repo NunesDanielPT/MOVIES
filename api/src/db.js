@@ -396,7 +396,8 @@ const COLUMNS = [
   // língua original do título (ISO 639-1, ex.: fr) e de onde veio: imdb · whisper · manual (lib/lang.js)
   ['media', 'lang', 'VARCHAR(8) NULL'],
   ['media', 'lang_src', 'VARCHAR(8) NULL'],
-  ['media', 'lang_at', 'DATETIME NULL'],         // última consulta ao IMDb (para não repetir)
+  ['media', 'lang_at', 'DATETIME NULL'],         // quando se perguntou ao IMDb (só títulos novos)
+  ['media', 'lang_detect_at', 'DATETIME NULL'],  // quando o Whisper tentou detetar a língua (verificação em massa)
   // línguas das faixas de áudio do ficheiro, pela ordem (ex.: "pt,fr"; "" = sem indicação) — lib/compat.js
   ['media', 'audio_langs', 'VARCHAR(120) NULL'],
 ];

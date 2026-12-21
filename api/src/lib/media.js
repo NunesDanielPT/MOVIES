@@ -82,7 +82,7 @@ export async function createMedia(data) {
   const keys = Object.keys(row);
   await pool.query(`INSERT INTO media (${keys.join(', ')}) VALUES (${keys.map(() => '?').join(', ')})`, keys.map((k) => row[k]));
   invalidateCatalog();
-  if (row.imdbid && !row.lang) kickLang();
+  if (row.imdbid && !row.lang) kickLang(row.imdbid); // título novo: pergunta ao IMDb (só agora)
   return getMedia(row.id);
 }
 
@@ -102,7 +102,8 @@ export async function updateMedia(id, data) {
     }
     // IMDb ID novo: a língua automática volta a ser consultada (a manual fica)
     if (patch.imdbid !== undefined && cur && String(cur.imdbid || '') !== String(patch.imdbid || '') && (l === null || (l === undefined && !manual))) relang = true;
-    if (relang) Object.assign(patch, { lang: null, lang_src: null, lang_at: null });
+    if (relang) Object.assign(patch, { lang: null, lang_src: null, lang_at: null, lang_detect_at: null });
+    if (relang) relang = patch.imdbid !== undefined ? patch.imdbid : cur?.imdbid;
   }
   // mudou o que aponta para o ficheiro: o tamanho guardado volta a ser medido (lib/sizes.js)
   if (['file_path', 'disk', 'ext', 'name', 'type', 'season', 'episode', 'imdbid'].some((k) => patch[k] !== undefined)) patch.file_size_at = null;
@@ -114,7 +115,7 @@ export async function updateMedia(id, data) {
     await pool.query(`UPDATE media SET ${keys.map((k) => `${k} = ?`).join(', ')} WHERE id = ?`, [...keys.map((k) => patch[k]), id]);
     invalidateCatalog();
   }
-  if (relang) kickLang();
+  if (relang) kickLang(relang); // (sem IMDb ID: fica para a verificação pelo Whisper)
   return getMedia(id);
 }
 
