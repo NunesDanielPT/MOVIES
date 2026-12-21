@@ -30,7 +30,7 @@ import { queryLogs, getLog, logStats, clearLogs } from '../lib/httplog.js';
 import { auditMiddleware, queryAudit, auditFacets } from '../lib/audit.js';
 import { diagnoseHost, fallbackServers } from '../lib/netfix.js';
 import axios from 'axios';
-import { sizesFor, fileSize, forgetSize } from '../lib/sizes.js';
+import { sizesFor, fileSize, forgetSize, saveSize } from '../lib/sizes.js';
 import { waveform, waveParams } from '../lib/waveform.js';
 import { saveMarkers, saveStart } from '../lib/markers.js';
 import { queueDetect } from '../lib/detect.js';
@@ -228,8 +228,10 @@ r.get('/admin/media', asyncHandler(async (req, res) => {
   const { q, type, disk, sort, page, limit, compat } = req.query;
   const out = await listMedia({ q, type, disk, sort, page, limit, compat, lite: true, admin: true });
   // tamanho de cada ficheiro (Biblioteca → Tabela)
-  const sizes = await sizesFor(out.items).catch(() => ({}));
-  out.items = out.items.map((x) => ({ ...x, size: sizes[x.id] ?? null }));
+  // (o que os discos não devolverem em ~1,5 s fica sem "size" e chega num pedido seguinte)
+  const { sizes, pending } = await sizesFor(out.items).catch(() => ({ sizes: {}, pending: out.items.length }));
+  out.items = out.items.map((x) => (x.id in sizes ? { ...x, size: sizes[x.id] } : x));
+  out.sizes_pending = pending;
   res.json(out);
 }));
 
@@ -239,6 +241,7 @@ r.get('/admin/media/:id', asyncHandler(async (req, res) => {
   let fileExists = false;
   const file = resolveMediaFile(m);
   const size = file ? await fileSize(file) : null;
+  if (file && size != null && Number(m.file_size) !== size) saveSize(m.id, size); // aproveita para guardar
   if (file) fileExists = size != null || await fsp.access(file).then(() => true, () => false);
   res.json({ ...toPublic(m), plot: m.plot, genre: m.genre, file_path: m.file_path, torrent_hash: m.torrent_hash, resolved_file: file, file_exists: fileExists, file_size: size, convert_job: activeJobFor(m.id), compat: m.compat ?? null, intro_start: m.intro_start ?? null, intro_end: m.intro_end ?? null, credits_len: m.credits_len ?? null, start_at: m.start_at ?? null, post_credits: m.post_credits ?? null, markers_src: m.markers_src ?? null, markers_conf: m.markers_conf ?? null, subtitle_sync: m.subtitle_sync ?? null, subtitle_sync_info: m.subtitle_sync_info ?? null, subtitle_src: m.subtitle_src ?? null, subtitle_fix_at: m.subtitle_fix_at ?? null, has_os_hash: !!m.os_hash, whisper_enabled: whisperOn(), whisper_at: m.whisper_at ?? null });
 }));
@@ -588,10 +591,15 @@ r.get('/admin/series', asyncHandler(async (req, res) => {
   try {
     if (list.length) {
       const [eps] = await pool.query("SELECT id, name, disk, type, imdbid, season, episode, ext, file_path FROM media WHERE type = 'series' AND name IN (?)", [list.map((x) => x.name)]);
-      const sizes = await sizesFor(eps);
+      const { sizes } = await sizesFor(eps);
       const tot = {};
-      for (const e of eps) tot[e.name] = (tot[e.name] || 0) + (sizes[e.id] || 0);
-      list.forEach((x) => { x.size = tot[x.name] || null; });
+      const missing = new Set();
+      for (const e of eps) {
+        if (!(e.id in sizes)) missing.add(e.name);
+        tot[e.name] = (tot[e.name] || 0) + (sizes[e.id] || 0);
+      }
+      // série com episódios ainda por medir fica sem "size" (o painel volta a pedir)
+      list.forEach((x) => { if (!missing.has(x.name)) x.size = tot[x.name] || null; });
     }
   } catch { /* sem tamanhos */ }
   res.json(list);
@@ -601,7 +609,7 @@ r.get('/admin/series/:key', asyncHandler(async (req, res) => {
   if (!s) throw new HttpError(404, 'Série não encontrada');
   // tamanho de cada episódio, de cada temporada e da série toda
   const all = s.seasons.flatMap((x) => x.episodes);
-  const sizes = await sizesFor(all).catch(() => ({}));
+  const { sizes } = await sizesFor(all, 4000).catch(() => ({ sizes: {} }));
   let total = 0;
   for (const season of s.seasons) {
     season.size = 0;

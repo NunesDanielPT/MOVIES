@@ -77,6 +77,8 @@ export async function createMedia(data) {
 
 export async function updateMedia(id, data) {
   const patch = pick(data);
+  // mudou o que aponta para o ficheiro: o tamanho guardado volta a ser medido (lib/sizes.js)
+  if (['file_path', 'disk', 'ext', 'name', 'type', 'season', 'episode', 'imdbid'].some((k) => patch[k] !== undefined)) patch.file_size_at = null;
   // legenda nova → volta a ser verificada (a não ser que venha já com o estado, ex.: corrigida à mão)
   if (patch.subtitle !== undefined && data.subtitle_sync === undefined) { patch.subtitle_sync = null; patch.subtitle_sync_info = null; }
   if (patch.subtitle !== undefined && data.subtitle_src === undefined) patch.subtitle_src = null;

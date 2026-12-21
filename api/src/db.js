@@ -362,6 +362,9 @@ const COLUMNS = [
   ['media', 'torrent_hash', 'CHAR(40) NULL'],
   // compatibilidade com o browser (lib/compat.js): NULL = por analisar, '' = ok, 'audio:ac3,…' = problemas
   ['media', 'compat', 'VARCHAR(120) NULL'],
+  // tamanho do ficheiro de vídeo (lib/sizes.js): file_size_at NULL = por medir; file_size NULL com data = ficheiro em falta
+  ['media', 'file_size', 'BIGINT NULL'],
+  ['media', 'file_size_at', 'DATETIME NULL'],
   // séries: intro (segundos desde o início) e créditos (duração em segundos, contada a partir do fim)
   ['media', 'intro_start', 'FLOAT NULL'],
   ['media', 'intro_end', 'FLOAT NULL'],
