@@ -1,9 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
 import { Save, Trash2, Upload, RefreshCw, Captions, X, FileVideo, CheckCircle2, AlertTriangle, Play, Link2, Search, CloudUpload, Ban, Film, Tv, Wand2, Clock, HardDrive, Network, Scissors, AudioLines, Plus, Star } from 'lucide-react';
 import { api, API_BASE, auth, imageUrl, streamUrl, subtitleUrl, API_IS_CROSS_ORIGIN, uploadVideo, formatBytes, parseEpisodeName, epCode } from '../api.js';
-import { Alert, App, Button, Input, Modal, Progress, Segmented, Select, Spin, Switch, Tag, Tooltip } from 'antd';
+import { Alert, Button, Input, Modal, Progress, Segmented, Select, Spin, Switch, Tag, Tooltip } from 'antd';
 import { Poster } from '../components/ui.jsx';
+import { useToast } from '../antd.jsx';
 import { AForm, AField as Field } from '../components/AntdForm.jsx';
+import EditorPage from '../components/EditorPage.jsx';
 import DeleteModal from '../components/DeleteModal.jsx';
 import ImdbPicker from '../components/ImdbPicker.jsx';
 import { ConvertBlock } from '../components/Convert.jsx';
@@ -14,18 +16,13 @@ const SUB_LANGS = [['por', 'Português'], ['pob', 'Português (BR)'], ['eng', 'I
 
 const LANG_OPTS = SUB_LANGS.map(([value, label]) => ({ value, label }));
 const segIcon = (Icon, label) => <span className="seg-label"><Icon size={14} />{label}</span>;
-/** toast(texto, 'success' | 'error' | 'info') sobre o message do Ant Design */
-function useMsg() {
-  const { message } = App.useApp();
-  return (text, type = 'success') => (message[type] || message.success)(text);
-}
 
 const fmtClock = (v) => { const t = Math.round(v); const h = Math.floor(t / 3600), mm = Math.floor((t % 3600) / 60), ss = t % 60; return `${h ? `${h}:` : ''}${String(mm).padStart(h ? 2 : 1, '0')}:${String(ss).padStart(2, '0')}`; };
 
 const EMPTY = { name: '', ext: 'mp4', imdbid: '', type: 'movies', disk: '', hits: 0, imdbrating: '', year: '', season: '', episode: '', plot: '', genre: '', file_path: '', creation_date: '' };
 
-export default function MediaEditor({ id, defaultType = 'movies', onClose, onSaved }) {
-  const toast = useMsg();
+export default function MediaEditor({ id, defaultType = 'movies', onClose, onSaved, backLabel }) {
+  const toast = useToast();
   const [deleting, setDeleting] = useState(false);
   const [osList, setOsList] = useState(null);
   const [osLoading, setOsLoading] = useState(false);
@@ -52,6 +49,12 @@ export default function MediaEditor({ id, defaultType = 'movies', onClose, onSav
   // título de outro servidor do APIMesh (o dono deixou editar): só informação, capa, legendas
   const R = !!m?.remote;
   const busy = epsBusy || (up && (up.phase === 'upload' || up.phase === 'convert'));
+  useEffect(() => { // a meio de um envio, fechar/recarregar o separador pergunta primeiro
+    if (!busy) return undefined;
+    const warn = (e) => { e.preventDefault(); e.returnValue = ''; };
+    window.addEventListener('beforeunload', warn);
+    return () => window.removeEventListener('beforeunload', warn);
+  }, [busy]);
 
   const load = async () => {
     const s = await api('/admin/settings');
@@ -301,18 +304,11 @@ export default function MediaEditor({ id, defaultType = 'movies', onClose, onSav
   const posterSrc = posterUrl || (m?.image ? imageUrl(id, bust) : null);
 
   return (
-    <Modal
-      open
-      width={1060}
-      className="media-editor-modal"
-      keyboard={!(syncing || marking || audioOpen)}
-      mask={{ closable: false }}
-      onCancel={busy ? () => toast('Espera pelo fim do envio, ou cancela-o', 'info') : onClose}
-      title={(
-        <div className="antd-modal-title">{id ? (R ? `Editar em ${m.peer_name}` : 'Editar') : 'Adicionar à biblioteca'}
-          <div className="antd-modal-sub">{id ? (R ? `${m?.type === 'series' ? 'Episódio' : 'Filme'} do servidor ${m.peer_name} (APIMesh) · as alterações ficam lá` : `${m?.type === 'series' ? 'Episódio' : 'Filme'} · ${id}`) : 'Envia o vídeo daqui, ou regista um ficheiro que já está num dos discos'}</div>
-        </div>
-      )}
+    <EditorPage
+      onBack={busy ? () => toast('Espera pelo fim do envio, ou cancela-o', 'info') : onClose}
+      backLabel={backLabel}
+      title={id ? (R ? `Editar em ${m?.peer_name || ''}` : (form?.name || 'Editar')) : 'Adicionar à biblioteca'}
+      sub={id ? (m ? (R ? `${m.type === 'series' ? 'Episódio' : 'Filme'} do servidor ${m.peer_name} (APIMesh) · as alterações ficam lá` : `${m.type === 'series' ? `Episódio ${m.season != null ? epCode(m.season, m.episode) : ''}` : 'Filme'} · ${id}`) : '') : 'Envia o vídeo daqui, ou regista um ficheiro que já está num dos discos'}
       footer={form && (
         <div className="editor-foot">
           {id && !R && <Button danger type="text" className="mr-auto" onClick={() => setDeleting(true)} icon={<Trash2 size={15} />}>Apagar</Button>}
@@ -568,7 +564,7 @@ export default function MediaEditor({ id, defaultType = 'movies', onClose, onSav
         onClose={() => setDeleting(false)}
         onConfirm={remove}
       />
-    </Modal>
+    </EditorPage>
   );
 }
 
@@ -729,7 +725,7 @@ function useAlive() {
 
 /** procura no OpenSubtitles uma legenda que bata certo com este ficheiro (hash primeiro) e troca a padrão */
 function ReplaceSubtitle({ id, onDone }) {
-  const toast = useMsg();
+  const toast = useToast();
   const [busy, setBusy] = useState(null);
   const alive = useAlive();
   async function run() {
@@ -753,7 +749,7 @@ function ReplaceSubtitle({ id, onDone }) {
 
 /** gerar a legenda com o Whisper (contentor movies-whisper): na língua falada ou traduzida para inglês */
 function WhisperGenerate({ id, onDone }) {
-  const toast = useMsg();
+  const toast = useToast();
   const [busy, setBusy] = useState(null);
   const [task, setTask] = useState('transcribe');
   const alive = useAlive();

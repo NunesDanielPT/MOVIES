@@ -2,25 +2,26 @@ import { useEffect, useRef, useState } from 'react';
 import { Save, Trash2, Pencil, Captions, Eye, RefreshCw, Wand2, X, VolumeX, Clapperboard, HardDrive, ArrowRightLeft, Network } from 'lucide-react';
 import { useConvertJobs, isMp4, ConvertState, cancelJob, confirmReconvert, CompatBadge, needsFix, fixCompat } from '../components/Convert.jsx';
 import { api, imageUrl, epCode, timeAgo, formatBytes } from '../api.js';
-import { Alert, App, Button, Checkbox, Input, Modal, Segmented, Select, Spin, Tag, Tooltip } from 'antd';
+import { Alert, App, Button, Checkbox, Input, Segmented, Select, Spin, Tag, Tooltip } from 'antd';
 import { Poster } from '../components/ui.jsx';
 import { AForm, AField as Field } from '../components/AntdForm.jsx';
 
 /** toast/confirm com a mesma forma de ui.jsx, mas do Ant Design (os helpers de Convert.jsx recebem-nos) */
 function useAntdFeedback() {
-  const { message, modal } = App.useApp();
-  const toast = (text, type = 'success') => (message[type] || message.success)(text);
+  const { modal } = App.useApp();
+  const toast = useToast();
   const confirm = ({ title, message: content, confirmLabel, danger }) => modal.confirm({ title, content, okText: confirmLabel || 'Confirmar', cancelText: 'Cancelar', okButtonProps: { danger: !!danger } });
   return { toast, confirm };
 }
 import ImdbPicker from '../components/ImdbPicker.jsx';
-import MediaEditor from './MediaEditor.jsx';
+import EditorPage from '../components/EditorPage.jsx';
+import { useToast } from '../antd.jsx';
 import DeleteModal from '../components/DeleteModal.jsx';
 import BulkDeleteModal from '../components/BulkDeleteModal.jsx';
 import MarkersEditor from '../components/MarkersEditor.jsx';
 import { useRangeSelect, noTextSelect } from '../components/rangeSelect.js';
 
-export default function SeriesModal({ name, onClose, onChanged }) {
+export default function SeriesEditor({ name, onClose, onChanged, onEditEpisode }) {
   const { toast, confirm } = useAntdFeedback();
   const [s, setS] = useState(null);
   const [form, setForm] = useState(null);
@@ -28,7 +29,6 @@ export default function SeriesModal({ name, onClose, onChanged }) {
   const [posterUrl, setPosterUrl] = useState('');
   const [showImdb, setShowImdb] = useState(false);
   const [saving, setSaving] = useState(false);
-  const [editingEp, setEditingEp] = useState(null);
   const [deleting, setDeleting] = useState(false);
   const [bust, setBust] = useState(Date.now());
   const [sel, setSel] = useState(() => new Set()); // episódios escolhidos (ids)
@@ -184,18 +184,10 @@ export default function SeriesModal({ name, onClose, onChanged }) {
   }
 
   return (
-    <Modal
-      open
-      width={1060}
-      className="media-editor-modal"
-      mask={{ closable: false }}
-      keyboard={!(editingEp || marking || bulkDel)}
-      onCancel={onClose}
-      title={(
-        <div className="antd-modal-title">{s?.name || name}
-          <div className="antd-modal-sub">{s ? `${R ? `Do servidor ${s.peer_name} (APIMesh) · ` : ''}${s.seasons.length} temporada(s) · ${s.episodes} episódio(s)` : ''}</div>
-        </div>
-      )}
+    <EditorPage
+      onBack={onClose}
+      title={s?.name || name}
+      sub={s ? `Série · ${R ? `do servidor ${s.peer_name} (APIMesh) · ` : ''}${s.seasons.length} temporada(s) · ${s.episodes} episódio(s)` : ''}
       footer={form && (
         <div className="editor-foot">
           {R ? <span className="small muted mr-auto"><Network size={13} /> Alterações gravadas em {s.peer_name}</span>
@@ -315,15 +307,12 @@ export default function SeriesModal({ name, onClose, onChanged }) {
                   {e.has_subtitle ? <span className={`badge ${e.subtitle_sync === 'unsure' || e.subtitle_sync === 'mismatch' ? 'warn' : ''}`} title={`Legenda${{ ok: ' · sincronização verificada', auto: ' · acertada automaticamente', manual: ' · acertada à mão', unsure: ' · sincronização por confirmar', mismatch: ' · parece de outra versão', few: ' · poucas frases para verificar' }[e.subtitle_sync] || ''}`}><Captions size={12} /></span> : <span className="badge dim" title="Sem legenda"><Captions size={12} /></span>}
                   <span className="badge" title="Visualizações"><Eye size={12} />{e.hits}</span>
                   <Button size="small" type="text" className={e.intro_start != null || e.credits_len != null ? 'mk-has' : ''} icon={<Clapperboard size={15} />} onClick={() => setMarking(e)} title={e.intro_start != null || e.credits_len != null ? `Intro e créditos ${e.markers_src === 'auto' ? `detetados automaticamente (${Math.round((e.markers_conf || 0) * 100)}%)` : 'marcados'}${e.intro_start != null ? ` · intro ${Math.round(e.intro_start)}–${Math.round(e.intro_end)} s` : ''}${e.credits_len != null ? ` · créditos ${Math.round(e.credits_len)} s antes do fim` : ''}` : 'Marcar intro e créditos'} />
-                  <Button size="small" type="text" onClick={() => setEditingEp(e.id)} title="Editar episódio" icon={<Pencil size={15} />} />
+                  <Button size="small" type="text" onClick={() => onEditEpisode(e.id)} title="Editar episódio" icon={<Pencil size={15} />} />
                 </div>
               ))}
             </div>
           </div>
         </div>
-      )}
-      {editingEp && (
-        <MediaEditor id={editingEp} onClose={() => setEditingEp(null)} onSaved={() => { setEditingEp(null); load(); onChanged(); }} />
       )}
       {marking && (
         <MarkersEditor media={{ ...marking, name: s?.name || marking.name }} siblings={allEps} remote={R} onClose={() => setMarking(null)} onSaved={() => load()} />
@@ -341,7 +330,7 @@ export default function SeriesModal({ name, onClose, onChanged }) {
         />
       )}
       <DeleteModal open={deleting} title="Apagar série" name={`${name} (todos os episódios)`} onClose={() => setDeleting(false)} onConfirm={removeSeries} />
-    </Modal>
+    </EditorPage>
   );
 }
 

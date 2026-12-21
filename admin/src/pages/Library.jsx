@@ -1,25 +1,29 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useRangeSelect, noTextSelect } from '../components/rangeSelect.js';
-import { useSearchParams } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { Film, Tv, Plus, Captions, Star, Eye, Clapperboard, LayoutGrid, Rows3, Trash2, Pencil, X, Network, HardDrive, Layers, RefreshCw, Wand2, ArrowRightLeft, VolumeX, ListFilter, Lock } from 'lucide-react';
 import { api, imageUrl, timeAgo, formatBytes } from '../api.js';
 import { Alert, App, Button, Input, Modal, Segmented, Select, Spin, Tag } from 'antd';
 import { Empty, Poster, useConfirm } from '../components/ui.jsx';
 import ResponsiveTable from '../components/ResponsiveTable.jsx';
 import { useConvertJobs, isMp4, ConvertState, cancelJob, confirmReconvert, CompatBadge, needsFix, fixCompat } from '../components/Convert.jsx';
-import MediaEditor from './MediaEditor.jsx';
-import SeriesModal from './SeriesModal.jsx';
 import BulkDeleteModal from '../components/BulkDeleteModal.jsx';
 import ImdbBulkModal from '../components/ImdbBulkModal.jsx';
 
+// filtros da biblioteca guardados no browser: ao voltar de editar (ou noutro dia) fica tudo como estava
+const FILTERS_KEY = 'movies.admin.libfilters';
+const SCROLL_KEY = 'movies.admin.libscroll';
+const savedFilters = () => { try { return JSON.parse(localStorage.getItem(FILTERS_KEY) || '{}') || {}; } catch { return {}; } };
+
 export default function Library() {
   const [params, setParams] = useSearchParams();
-  const tab = params.get('tab') === 'series' ? 'series' : 'movies';
-  const [q, setQ] = useState(params.get('q') || '');
-  const [sort, setSort] = useState('recent');
+  const navigate = useNavigate();
+  const [saved] = useState(savedFilters);
+  const tabParam = params.get('tab') || saved.tab;
+  const tab = tabParam === 'series' ? 'series' : 'movies';
+  const [q, setQ] = useState(() => params.get('q') ?? (params.get('tab') && params.get('tab') !== saved.tab ? '' : saved.q || ''));
+  const [sort, setSort] = useState(saved.sort || 'recent');
   const [items, setItems] = useState(null);
-  const [editing, setEditing] = useState(null); // id | 'new'
-  const [series, setSeries] = useState(null);
   const [bust, setBust] = useState(Date.now());
   const [view, setView] = useState(() => { try { return localStorage.getItem('movies.admin.libview') || 'grid'; } catch { return 'grid'; } });
   const [selected, setSelected] = useState(new Set());
@@ -29,7 +33,12 @@ export default function Library() {
   const [bulkImdb, setBulkImdb] = useState(false);
   // compatibilidade com o browser (sem som, vídeo que não toca…) — ver api/src/lib/compat.js
   const [compat, setCompat] = useState(null);
-  const [onlyBad, setOnlyBad] = useState(false);
+  const [onlyBad, setOnlyBad] = useState(!!saved.onlyBad);
+  useEffect(() => { try { localStorage.setItem(FILTERS_KEY, JSON.stringify({ tab, q, sort, onlyBad })); } catch { /* */ } }, [tab, q, sort, onlyBad]);
+  // abrir um título / série / novo: guarda onde se estava na lista, para voltar ao mesmo sítio
+  const go = (to) => { try { sessionStorage.setItem(SCROLL_KEY, String(window.scrollY)); } catch { /* */ } navigate(to); };
+  const setEditing = (id) => go(id === 'new' ? `/biblioteca/novo?tipo=${tab}` : `/biblioteca/editar/${id}`);
+  const setSeries = (name) => go(`/biblioteca/serie/${encodeURIComponent(name)}`);
   const loadCompat = useCallback(() => api('/admin/compat').then(setCompat).catch(() => {}), []);
   const { message } = App.useApp();
   // os ajudantes de Convert.jsx recebem toast(msg, tipo)
@@ -82,6 +91,13 @@ export default function Library() {
     const id = setTimeout(load, q ? 250 : 0);
     return () => clearTimeout(id);
   }, [load, q]);
+  // de volta da edição: repõe a posição na lista quando ela acabar de carregar
+  useEffect(() => {
+    if (!items) return;
+    let y = null;
+    try { y = sessionStorage.getItem(SCROLL_KEY); sessionStorage.removeItem(SCROLL_KEY); } catch { /* */ }
+    if (y != null) requestAnimationFrame(() => window.scrollTo(0, Number(y) || 0));
+  }, [items]);
 
   const lastDone = useRef(null);
   useEffect(() => {
@@ -309,14 +325,6 @@ export default function Library() {
         </div>
       )}
 
-      {editing && (
-        <MediaEditor
-          id={editing === 'new' ? null : editing}
-          defaultType={tab}
-          onClose={() => setEditing(null)}
-          onSaved={(newId) => { setEditing(typeof newId === 'string' ? newId : null); refresh(); }}
-        />
-      )}
       {deleting && (
         <BulkDeleteModal
           selection={deleting}
@@ -326,13 +334,6 @@ export default function Library() {
       )}
       {bulkImdb && <ImdbBulkModal onClose={() => setBulkImdb(false)} onDone={refresh} />}
       {remoteInfo && <RemoteInfo it={remoteInfo} onClose={() => setRemoteInfo(null)} />}
-      {series && (
-        <SeriesModal
-          name={series}
-          onClose={() => setSeries(null)}
-          onChanged={(newName) => { if (newName === null) setSeries(null); else if (newName) setSeries(newName); refresh(); loadCompat(); }}
-        />
-      )}
     </div>
   );
 }

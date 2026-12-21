@@ -37,6 +37,8 @@ const Settings = antdPage(() => import('./pages/Settings.jsx'));
 const Discover = antdPage(() => import('./pages/Discover.jsx'));
 const Migration = antdPage(() => import('./pages/Migration.jsx'));
 const Mesh = antdPage(() => import('./pages/Mesh.jsx'));
+const TitleEdit = antdPage(() => import('./pages/TitleEdit.jsx'));
+const SeriesEdit = antdPage(() => import('./pages/SeriesEdit.jsx'));
 // a versão clássica usa a tabela de dispositivos da Segurança (antd), por isso também vem dentro do tema
 const UsersClassic = antdPage(() => import('./pages/UsersClassic.jsx'));
 
@@ -100,6 +102,9 @@ export default function App() {
             <Route path="/logs" element={<Logs />} />
             <Route path="/auditoria" element={<Audit />} />
             <Route path="/biblioteca" element={<Library />} />
+            <Route path="/biblioteca/novo" element={<TitleEdit />} />
+            <Route path="/biblioteca/editar/:id" element={<TitleEdit />} />
+            <Route path="/biblioteca/serie/*" element={<SeriesEdit />} />
             <Route path="/pedidos" element={<Requests />} />
             <Route path="/utilizadores" element={<Users />} />
             <Route path="/utilizadores-classico" element={<UsersClassic />} />

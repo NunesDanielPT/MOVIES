@@ -2,6 +2,7 @@
  * Ant Design (piloto): tema escuro com as cores e as fontes do painel.
  * Só as páginas embrulhadas em <AntdProvider> usam componentes antd; o resto do painel fica como está.
  */
+import { useEffect } from 'react';
 import { App as AntApp, ConfigProvider, theme } from 'antd';
 import ptPT from 'antd/locale/pt_PT';
 
@@ -44,10 +45,35 @@ export const antdTheme = {
   },
 };
 
+// mensagens recentes: ao mudar de página (ex.: guardar e voltar à lista) a página seguinte mostra-as outra vez,
+// porque as da página anterior desaparecem com ela
+const recent = [];
+const CARRY_MS = 3000;
+
+/** toast(texto, 'success' | 'error' | 'info') sobre o message do Ant Design; sobrevive a uma mudança de página */
+export function useToast() {
+  const { message } = AntApp.useApp();
+  return (text, type = 'success') => {
+    (message[type] || message.success)(text);
+    recent.push({ text, type, at: Date.now() });
+  };
+}
+
+function CarryOver() {
+  const { message } = AntApp.useApp();
+  useEffect(() => {
+    const now = Date.now();
+    const keep = recent.filter((r) => now - r.at < CARRY_MS);
+    recent.length = 0;
+    keep.forEach((r) => (message[r.type] || message.success)(r.text));
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  return null;
+}
+
 export function AntdProvider({ children }) {
   return (
     <ConfigProvider theme={antdTheme} locale={ptPT}>
-      <AntApp component={false}>{children}</AntApp>
+      <AntApp component={false}><CarryOver />{children}</AntApp>
     </ConfigProvider>
   );
 }
