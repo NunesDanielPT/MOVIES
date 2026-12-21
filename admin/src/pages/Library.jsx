@@ -10,6 +10,7 @@ import { useConvertJobs, isMp4, ConvertState, cancelJob, confirmReconvert, Compa
 import BulkDeleteModal from '../components/BulkDeleteModal.jsx';
 import ImdbBulkModal from '../components/ImdbBulkModal.jsx';
 import CompatPending from '../components/CompatPending.jsx';
+import LibraryStats, { ISSUE_INFO } from '../components/LibraryStats.jsx';
 
 // filtros da biblioteca guardados no browser: ao voltar de editar (ou noutro dia) fica tudo como estava
 const FILTERS_KEY = 'movies.admin.libfilters';
@@ -40,7 +41,10 @@ export default function Library() {
   const [compat, setCompat] = useState(null);
   const [showPending, setShowPending] = useState(false);
   const [onlyBad, setOnlyBad] = useState(!!saved.onlyBad);
-  useEffect(() => { try { localStorage.setItem(FILTERS_KEY, JSON.stringify({ tab, q, sort, onlyBad })); } catch { /* */ } }, [tab, q, sort, onlyBad]);
+  // filtro por problema, escolhido no resumo do topo (sem legenda, sem poster, sem som…)
+  const [issue, setIssue] = useState(() => (ISSUE_INFO[saved.issue] ? saved.issue : null));
+  const [statsKey, setStatsKey] = useState(0);
+  useEffect(() => { try { localStorage.setItem(FILTERS_KEY, JSON.stringify({ tab, q, sort, onlyBad, issue })); } catch { /* */ } }, [tab, q, sort, onlyBad, issue]);
   // abrir um título / série / novo: guarda onde se estava na lista, para voltar ao mesmo sítio
   const go = (to) => { try { sessionStorage.setItem(SCROLL_KEY, String(window.scrollY)); } catch { /* */ } navigate(to); };
   const setEditing = (id) => go(id === 'new' ? `/biblioteca/novo?tipo=${tab}` : `/biblioteca/editar/${id}`);
@@ -81,9 +85,12 @@ export default function Library() {
         lq.set('type', 'movies');
         lq.set('limit', '500');
         if (onlyBad) lq.set('compat', 'bad');
+        if (issue) lq.set('issue', issue);
         return (await api(`/admin/media?${lq}`)).items;
       }
-      const list = await api(`/admin/series?${qs}`);
+      const sq = new URLSearchParams(qs);
+      if (issue) sq.set('issue', issue);
+      const list = await api(`/admin/series?${sq}`);
       return onlyBad ? list.filter((s) => s.compat_bad > 0) : list;
     };
     const getNetwork = () => api(`/admin/mesh/library?${new URLSearchParams({ ...Object.fromEntries(qs), type: tab })}`).catch(() => []);
@@ -93,7 +100,7 @@ export default function Library() {
       return setItems([...l, ...n]);
     }
     setItems(await getLocal());
-  }, [tab, q, sort, source, onlyBad]);
+  }, [tab, q, sort, source, onlyBad, issue]);
 
   useEffect(() => {
     const id = setTimeout(load, q ? 250 : 0);
@@ -119,7 +126,7 @@ export default function Library() {
 
   const lastDone = useRef(null);
   useEffect(() => {
-    if (lastDone.current !== null && doneCount > lastDone.current) setTimeout(() => { load(); loadCompat(); }, 1500);
+    if (lastDone.current !== null && doneCount > lastDone.current) setTimeout(() => { load(); loadCompat(); setStatsKey((k) => k + 1); }, 1500);
     lastDone.current = doneCount;
     /* eslint-disable-next-line */
   }, [doneCount]);
@@ -197,6 +204,16 @@ export default function Library() {
 
   const setTab = (t) => { setParams({ tab: t }); setQ(''); setSelected(new Set()); };
   const refresh = () => { setBust(Date.now()); load(); };
+  // clique num problema do resumo: mostra só esses (no separador escolhido); outro clique no mesmo tira o filtro
+  const pickIssue = (key, t) => {
+    const off = issue === key && t === tab;
+    setIssue(off ? null : key);
+    setSelected(new Set());
+    if (!off) {
+      if (t !== tab) { setParams({ tab: t }); setQ(''); }
+      if (source !== 'local') changeSource('local');
+    }
+  };
 
   return (
     <div className="page">
@@ -210,6 +227,8 @@ export default function Library() {
           <Button type="primary" icon={<Plus size={16} />} onClick={() => setEditing('new')}>Adicionar manualmente</Button>
         </div>
       </div>
+
+      <LibraryStats onIssue={pickIssue} activeIssue={issue} reloadKey={statsKey} />
 
       <CompatPending open={showPending} onClose={() => setShowPending(false)} hasList={!!compat?.pendingList} expected={compat?.pending} onChanged={() => { loadCompat(); load(true); }} />
       {compat && (compat.fixable > 0 || compat.pending > 0) && (
@@ -263,6 +282,11 @@ export default function Library() {
           <Segmented value={source} onChange={changeSource} options={[{ value: 'local', label: 'Os meus', icon: <HardDrive size={14} /> }, { value: 'network', label: 'Rede', icon: <Network size={14} /> }, { value: 'all', label: 'Todos', icon: <Layers size={14} /> }]} />
         </div>
         <Segmented value={view} onChange={changeView} options={[{ value: 'grid', label: 'Posters', icon: <LayoutGrid size={14} /> }, { value: 'table', label: 'Tabela', icon: <Rows3 size={14} /> }]} />
+        {issue && (
+          <Tag color="processing" closable onClose={(e) => { e.preventDefault(); setIssue(null); }} className="antd-tag-icon libstats-filter">
+            <ListFilter size={12} />Só: {ISSUE_INFO[issue].label}{tab === 'series' ? ' (séries com episódios assim)' : ''}
+          </Tag>
+        )}
       </div>
 
       {selected.size > 0 && (
@@ -288,7 +312,9 @@ export default function Library() {
       ) : items.length === 0 ? (
         <div className="card">{source === 'network'
           ? <Empty icon={Network} title="Nada na rede">Liga-te a outros servidores em APIMesh para veres aqui o que eles têm.</Empty>
-          : <Empty icon={Clapperboard} title="Nada por aqui">Importa a partir de um torrent ou adiciona manualmente.</Empty>}</div>
+          : issue
+            ? <Empty icon={ListFilter} title={`Nenhum ${tab === 'movies' ? 'filme' : 'episódio'} com "${ISSUE_INFO[issue].label}"`}><Button size="small" onClick={() => setIssue(null)}>Tirar o filtro</Button></Empty>
+            : <Empty icon={Clapperboard} title="Nada por aqui">Importa a partir de um torrent ou adiciona manualmente.</Empty>}</div>
       ) : view === 'table' ? (
         <div className="card table-card">
           <ResponsiveTable

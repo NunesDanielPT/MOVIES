@@ -1548,3 +1548,29 @@ html:has(.editor-page) { scroll-padding-bottom: 90px; }
   .dash-mini .ant-statistic-content { font-size: 20px; }
   .dash-speed .ant-statistic-content { font-size: 13px; }
 }
+
+/* ---------- Biblioteca: resumo e análise de problemas (Ant Design) ---------- */
+.libstats > .ant-row { margin-bottom: 12px; }
+.libstats-issues .ant-card-head { flex-wrap: wrap; }
+.libstats-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 6px 18px; }
+.libstats-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 4px 6px; border-radius: 8px; min-width: 0; }
+.libstats-row.active { background: var(--accent-soft); }
+.libstats-label { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; min-width: 0; overflow-wrap: anywhere; cursor: help; }
+.libstats-label i { width: 8px; height: 8px; border-radius: 50%; flex: none; }
+.libstats-counts { display: inline-flex; gap: 6px; flex: none; }
+.libstats-counts .ant-btn { min-width: 58px; font-variant-numeric: tabular-nums; }
+.libstats-counts .ant-btn svg { vertical-align: -1px; }
+.libstats-note { margin-top: 10px; }
+.libstats-filter { margin: 0; }
+.libstats-issues .ant-card-head-title { overflow: visible; white-space: normal; }
+@media (max-width: 760px) {
+  .libstats-grid { grid-template-columns: 1fr; }
+  .libstats .dash-stat-icon { display: none; }
+  .libstats-issues .ant-card-head-title .muted { display: none; }
+  /* aviso de compatibilidade: os botões passam para baixo do texto (antes espremiam o texto numa coluna) */
+  .compat-alert.ant-alert { flex-wrap: wrap; }
+  .compat-alert .ant-alert-section { flex: 1 1 calc(100% - 40px); min-width: 0; }
+  .compat-alert .ant-alert-actions { margin-inline-start: 0; flex-basis: 100%; margin-top: 8px; }
+  .compat-alert .ant-alert-actions .row-actions { flex-wrap: wrap; }
+  .libstats-counts .ant-btn { min-width: 50px; padding-inline: 6px; }
+}
