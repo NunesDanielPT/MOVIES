@@ -8,7 +8,7 @@ import ptPT from 'antd/locale/pt_PT';
 
 // as mesmas cores de styles.css (:root)
 const C = {
-  bg: '#08090b', panel: '#121419', panel2: '#171a20', hover: '#1c2028', border: '#22262e', border2: '#2c313b',
+  bg: '#08090b', bg2: '#0e1014', panel: '#121419', panel2: '#171a20', hover: '#1c2028', border: '#22262e', border2: '#2c313b',
   text: '#eceef2', muted: '#8a92a0', accent: '#e50914', info: '#4ea1ff', success: '#2fd17c', warn: '#f5b638', error: '#ff4d5e',
 };
 
@@ -42,6 +42,14 @@ export const antdTheme = {
     Button: { primaryShadow: 'none', defaultShadow: 'none', dangerShadow: 'none', fontWeight: 600 },
     Segmented: { itemSelectedBg: C.accent, itemSelectedColor: '#fff', trackBg: C.panel2 },
     Tag: { defaultBg: C.panel2 },
+    Layout: { bodyBg: C.bg, siderBg: C.bg2, headerBg: C.bg2 },
+    Menu: {
+      darkItemBg: 'transparent', darkSubMenuItemBg: 'transparent', darkPopupBg: C.panel2,
+      darkItemColor: C.muted, darkItemHoverColor: C.text, darkItemHoverBg: C.hover,
+      darkItemSelectedBg: 'rgba(229, 9, 20, 0.14)', darkItemSelectedColor: '#fff', darkGroupTitleColor: C.muted,
+      itemBorderRadius: 9, itemHeight: 38, itemMarginInline: 0, itemMarginBlock: 2, subMenuItemBorderRadius: 9,
+      iconSize: 18, collapsedIconSize: 18, collapsedWidth: 48, fontWeight: 600,
+    },
   },
 };
 
