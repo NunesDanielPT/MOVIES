@@ -30,7 +30,7 @@ import { queryLogs, getLog, logStats, clearLogs } from '../lib/httplog.js';
 import { auditMiddleware, queryAudit, auditFacets } from '../lib/audit.js';
 import { diagnoseHost, fallbackServers } from '../lib/netfix.js';
 import axios from 'axios';
-import { sizesFor, fileSize, forgetSize } from '../lib/sizes.js';
+import { sizesFor, fileSize, forgetSize, saveSize } from '../lib/sizes.js';
 import { waveform, waveParams } from '../lib/waveform.js';
 import { saveMarkers, saveStart } from '../lib/markers.js';
 import { queueDetect } from '../lib/detect.js';
@@ -241,6 +241,7 @@ r.get('/admin/media/:id', asyncHandler(async (req, res) => {
   let fileExists = false;
   const file = resolveMediaFile(m);
   const size = file ? await fileSize(file) : null;
+  if (file && size != null && Number(m.file_size) !== size) saveSize(m.id, size); // aproveita para guardar
   if (file) fileExists = size != null || await fsp.access(file).then(() => true, () => false);
   res.json({ ...toPublic(m), plot: m.plot, genre: m.genre, file_path: m.file_path, torrent_hash: m.torrent_hash, resolved_file: file, file_exists: fileExists, file_size: size, convert_job: activeJobFor(m.id), compat: m.compat ?? null, intro_start: m.intro_start ?? null, intro_end: m.intro_end ?? null, credits_len: m.credits_len ?? null, start_at: m.start_at ?? null, post_credits: m.post_credits ?? null, markers_src: m.markers_src ?? null, markers_conf: m.markers_conf ?? null, subtitle_sync: m.subtitle_sync ?? null, subtitle_sync_info: m.subtitle_sync_info ?? null, subtitle_src: m.subtitle_src ?? null, subtitle_fix_at: m.subtitle_fix_at ?? null, has_os_hash: !!m.os_hash, whisper_enabled: whisperOn(), whisper_at: m.whisper_at ?? null });
 }));
