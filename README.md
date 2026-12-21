@@ -182,6 +182,10 @@ Um contentor à parte, `movies-whisper` ([`portainer/stack-whisper.yml`](portain
 - **Modelos**: `small` é rápido e cabe em qualquer gráfica; `medium` ou `large-v3-turbo` escrevem melhor e precisam de ~2–3 GB na gráfica (uma GTX 1650 tem 4 GB). Descarregam-se sozinhos na primeira vez.
 - **Sem gráfica NVIDIA**, o serviço corre no processador (int8), mas é lento: um filme pode demorar mais do que a duração dele. Por isso a opção vem desligada.
 
+### 🔌 Ligações
+
+No topo de **Definições**, o quadro *Ligações* mostra se a API consegue falar com cada serviço: MySQL, Redis, uTorrent, Jackett/Torznab e Whisper. Para cada um mostra o estado (ligado, com aviso, sem ligação ou desligado), o endereço (sem palavras-passe), o motivo quando falha e o tempo de resposta. Os testes correm todos ao mesmo tempo, cada um com um limite de 7 s, e o quadro atualiza-se sozinho de 30 em 30 s enquanto a página está aberta (`GET /api/admin/connections`).
+
 ### 🎬 IMDb
 
  a pesquisa usa o endpoint público `https://v3.sg.media-imdb.com/suggestion/x/{search}.json?includeVideos=0` (título, ano, poster — sem chave). Com uma chave OMDb opcional também preenche rating, sinopse e géneros; nos filmes vindos da API YTS esses dados já vêm incluídos.

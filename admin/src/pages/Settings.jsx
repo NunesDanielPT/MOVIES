@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Save, Plug, Globe, Download, Database, HardDrive, FolderSync, CheckCircle2, AlertTriangle, ListChecks, ExternalLink, Magnet, Captions, FileVideo, Clock, Square, Ban, Film, AudioLines } from 'lucide-react';
+import { Save, Plug, Globe, Download, Database, HardDrive, FolderSync, CheckCircle2, AlertTriangle, ListChecks, ExternalLink, Magnet, Captions, FileVideo, Clock, Square, Ban, Film, AudioLines, Network, RefreshCw } from 'lucide-react';
 import { api, timeAgo, SITE_URL } from '../api.js';
 import FfmpegSettings from '../components/FfmpegSettings.jsx';
 import { Field, Spinner, useToast, Progress } from '../components/ui.jsx';
@@ -87,6 +87,8 @@ export default function Settings() {
       </div>
 
       <div className="settings-grid">
+        <ConnectionsCard />
+
         <section className="card pad">
           <h3 className="section-title"><Globe size={17} />Site</h3>
           <div className="form-grid">
@@ -272,6 +274,51 @@ export default function Settings() {
         </section>
       </div>
     </div>
+  );
+}
+
+/** estado das ligações aos serviços de que a API depende (MySQL, Redis, uTorrent, Jackett, Whisper) */
+const CONN_STATE = { ok: 'Ligado', warn: 'Com aviso', error: 'Sem ligação', off: 'Desligado' };
+function ConnectionsCard() {
+  const [rows, setRows] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const [at, setAt] = useState(null);
+  async function check() {
+    setBusy(true);
+    try { setRows(await api('/admin/connections')); setAt(new Date()); } catch (e) { setRows([{ key: 'api', name: 'API', role: '', target: '', state: 'error', detail: e.message }]); }
+    finally { setBusy(false); }
+  }
+  useEffect(() => {
+    check();
+    const t = setInterval(check, 30000); // atualiza sozinho enquanto a página está aberta
+    return () => clearInterval(t);
+  }, []);
+  return (
+    <section className="card pad span-2">
+      <div className="conn-head">
+        <h3 className="section-title"><Network size={17} />Ligações</h3>
+        <span className="small muted">{at ? `verificado às ${at.toLocaleTimeString('pt-PT')} · atualiza a cada 30 s` : ''}</span>
+        <button className="btn btn-sm btn-ghost ml-auto" onClick={check} disabled={busy}>{busy ? <Spinner /> : <RefreshCw size={14} />}Verificar</button>
+      </div>
+      {!rows ? <div className="loading-block"><Spinner /></div> : (
+        <div className="conn-table-wrap">
+          <table className="table conn-table">
+            <thead><tr><th>Serviço</th><th>Estado</th><th>Endereço</th><th>Detalhe</th><th className="num">Tempo</th></tr></thead>
+            <tbody>
+              {rows.map((r) => (
+                <tr key={r.key}>
+                  <td><b>{r.name}</b>{r.role && <span className="small muted block">{r.role}</span>}</td>
+                  <td><span className={`conn-state ${r.state}`}><span className="conn-dot" />{CONN_STATE[r.state] || r.state}</span></td>
+                  <td className="mono small">{r.target}</td>
+                  <td className="small">{r.detail}</td>
+                  <td className="num small muted">{r.state === 'off' || r.ms == null ? '' : `${r.ms} ms`}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </section>
   );
 }
 

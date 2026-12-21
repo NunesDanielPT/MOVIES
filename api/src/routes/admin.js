@@ -13,6 +13,7 @@ import { listMedia, getMedia, createMedia, updateMedia, deleteMedia, toPublic, l
 import { toVttDataUri, retimeVttDataUri } from '../lib/subtitles.js';
 import { queueAlign, queueAlignMany, queueReplace, queueGenerate } from '../lib/subalign.js';
 import { whisperOn, whisperHealth } from '../lib/whisper.js';
+import { connectionsStatus } from '../lib/connections.js';
 import { imageUrlToDataUri } from '../lib/omdb.js';
 import { testTmdb } from '../lib/tmdb.js';
 import { searchTitles, getTitle, imdbSuggest, imdbTrending } from '../lib/imdb.js';
@@ -1472,6 +1473,11 @@ r.put('/admin/settings', asyncHandler(async (req, res) => {
 r.post('/admin/settings/test-tmdb', asyncHandler(async (req, res) => {
   const k = String(req.body?.key || '').trim();
   res.json(await testTmdb(k && k !== SECRET_MASK ? k : S.tmdb?.key));
+}));
+
+// quadro de ligações (Definições): MySQL, Redis, uTorrent, Jackett, Whisper — testados ao mesmo tempo
+r.get('/admin/connections', asyncHandler(async (req, res) => {
+  res.json(await connectionsStatus());
 }));
 
 r.post('/admin/settings/test-utorrent', asyncHandler(async (req, res) => {
