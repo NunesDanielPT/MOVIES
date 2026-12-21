@@ -7,7 +7,6 @@ import {
   ListChecks, PanelLeftClose, PanelLeftOpen, FolderOpen, UserCog, Wrench, Smartphone, Tv,
 } from 'lucide-react';
 import { AntdProvider } from './antd.jsx';
-import BrandMark from './components/BrandMark.jsx';
 import { api, formatSpeed, SITE_URL } from './api.js';
 import { useSite } from './App.jsx';
 
@@ -79,8 +78,9 @@ export default function Shell({ me, onLogout, children }) {
 
   const brand = (small) => (
     <div className={`brand side-brand ${small ? 'side-brand-mini' : ''}`}>
-      <BrandMark />
-      {!small && <><span className="brand-name">{siteName}</span><span className="brand-tag">admin</span></>}
+      {small
+        ? <span className="brand-name" title={siteName}>{(siteName || 'M').slice(0, 1)}</span>
+        : <><span className="brand-name">{siteName}</span><span className="brand-tag">admin</span></>}
     </div>
   );
 
@@ -183,12 +183,20 @@ function SideMenu({ mini, counters, selected, openKeys, onOpenChange }) {
   );
 }
 
+/** velocidade curta para o menu encolhido: 0, 812, 94K, 1.2M */
+function shortSpeed(n) {
+  n = Number(n) || 0;
+  if (n < 1024) return String(Math.round(n));
+  const [v, u] = n < 1024 ** 2 ? [n / 1024, 'K'] : n < 1024 ** 3 ? [n / 1024 ** 2, 'M'] : [n / 1024 ** 3, 'G'];
+  return `${v < 10 ? v.toFixed(1) : Math.round(v)}${u}`;
+}
+
 function SideBottom({ mini, summary }) {
   const speedTitle = summary ? `uTorrent ligado · ↓ ${formatSpeed(summary.downloadSpeed)} · ↑ ${formatSpeed(summary.uploadSpeed)}` : 'uTorrent desligado';
   const speed = mini ? (
     <div className={`speed-box mini ${summary ? '' : 'offline'}`}>
       <div className="speed-box-head"><span className="dot" /></div>
-      {summary && <div className="speed-mini mono"><ArrowDown size={11} />{formatSpeed(summary.downloadSpeed).replace(/\/s$/, '')}</div>}
+      {summary && <div className="speed-mini mono"><ArrowDown size={10} />{shortSpeed(summary.downloadSpeed)}</div>}
     </div>
   ) : (
     <div className={`speed-box row ${summary ? '' : 'offline'}`} title={speedTitle}>

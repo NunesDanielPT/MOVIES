@@ -42,6 +42,11 @@ input, select, textarea { font: inherit; color: inherit; }
 ::selection { background: var(--accent); color: #fff; }
 ::-webkit-scrollbar { width: 10px; height: 10px; }
 ::-webkit-scrollbar-thumb { background: #262a33; border-radius: 10px; border: 2px solid var(--bg); }
+::-webkit-scrollbar-thumb:hover { background: #343a46; }
+::-webkit-scrollbar-track, ::-webkit-scrollbar-corner { background: transparent; }
+/* barras de deslocamento escuras em todo o painel (o Chrome/Edge recentes e o Firefox usam estas) */
+html { scrollbar-color: #2c313b var(--bg); }
+* { scrollbar-color: #2c313b transparent; }
 
 /* ---------- utilitários ---------- */
 .muted { color: var(--muted); }
@@ -77,7 +82,9 @@ input, select, textarea { font: inherit; color: inherit; }
 .side-foot { flex: none; display: flex; flex-direction: column; gap: 2px; padding: 0 14px 10px; border-top: 1px solid var(--border); }
 .side-foot .me { border-top: 0; }
 .side-inner.mini .side-scroll { padding: 20px 14px 12px; }
-.side-brand { min-height: 32px; }
+.side-brand { min-height: 32px; padding: 0 12px; }
+.side-brand .brand-name { font-size: 29px; }
+.side-brand-mini .brand-name { font-size: 30px; }
 .side-brand-mini { justify-content: center; padding: 0; }
 .side-nav .ant-menu { border-inline-end: 0 !important; background: transparent; }
 .side-nav .ant-menu-item, .side-nav .ant-menu-submenu-title { padding-inline-start: 12px !important; }
@@ -100,9 +107,10 @@ input, select, textarea { font: inherit; color: inherit; }
 .side-collapse.ant-btn { justify-content: flex-start; color: var(--muted); padding-inline: 12px; font-size: 13px; }
 .side-collapse.ant-btn:hover { color: var(--text) !important; }
 .mini .side-collapse.ant-btn, .side-icon-btn.ant-btn { justify-content: center; padding-inline: 0; width: 100%; color: var(--muted); }
-.speed-box.mini { padding: 9px 4px; justify-items: center; }
+.speed-box.mini { padding: 8px 2px; justify-items: center; gap: 5px; }
 .speed-box.mini .speed-box-head { justify-content: center; }
-.speed-mini { display: flex; align-items: center; gap: 2px; font-size: 10px; color: var(--muted); white-space: nowrap; }
+.speed-mini { display: flex; align-items: center; gap: 1px; font-size: 10px; line-height: 1; color: var(--text); white-space: nowrap; letter-spacing: -0.03em; }
+.speed-mini svg { color: var(--muted); flex: none; }
 .side-link.mini { justify-content: center; padding: 6px 0; }
 .mini .me { justify-content: center; padding: 10px 0 4px; }
 .nav-drawer .ant-drawer-content { background: var(--bg-2); }
@@ -131,8 +139,10 @@ input, select, textarea { font: inherit; color: inherit; }
 .speed-box-head { display: flex; align-items: center; gap: 8px; font-size: 12px; font-weight: 700; color: var(--muted); }
 .speed-box-row { display: flex; align-items: center; gap: 8px; color: var(--muted); }
 .speed-box-row .mono { color: var(--text); }
-.speed-box.row { grid-template-columns: auto 1fr 1fr; align-items: center; gap: 10px; padding: 8px 12px; }
-.speed-box.row .speed-box-row { gap: 4px; font-size: 12px; }
+.speed-box.row { grid-template-columns: auto minmax(0, 1fr) minmax(0, 1fr); align-items: center; gap: 8px; padding: 8px 10px; }
+.speed-box.row .speed-box-row { gap: 3px; font-size: 11px; white-space: nowrap; min-width: 0; }
+.speed-box.row .speed-box-row svg { flex: none; }
+.speed-box.row .mono { font-size: 11px; letter-spacing: -0.02em; overflow: hidden; text-overflow: ellipsis; }
 .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--success); box-shadow: 0 0 0 3px var(--success-soft); }
 .speed-box.offline .dot { background: var(--error); box-shadow: 0 0 0 3px var(--error-soft); }
 .side-link { display: flex; align-items: center; gap: 8px; padding: 6px 12px; color: var(--muted); font-size: 13px; }
