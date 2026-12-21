@@ -331,7 +331,7 @@ function WhisperSettings({ s, set, bind, bindSel }) {
             <AField label="Modelo" hint="small: rápido e cabe em qualquer gráfica · medium / large-v3-turbo: melhor texto (precisam de ~2–3 GB na gráfica). Descarrega-se sozinho na 1.ª vez.">
               <Select {...bindSel('whisper_model')} options={['tiny', 'base', 'small', 'medium', 'large-v3-turbo', 'large-v3'].map((m) => ({ value: m, label: m }))} />
             </AField>
-            <AField label="Legendas geradas" hint="Em português: o Whisper passa a fala para inglês e o próprio contentor traduz para português de Portugal (um filme já falado em português fica tal como é dito). Na língua falada, um filme em inglês dá uma legenda em inglês.">
+            <AField label="Legendas geradas" hint="Em português: o Whisper escreve o que é dito e o próprio contentor traduz para português de Portugal (de outra língua, passa pelo inglês). Um filme já falado em português fica tal como é dito. Na língua falada, um filme em inglês dá uma legenda em inglês.">
               <Select {...bindSel('whisper_task')} options={opts([['transcribe', 'Na língua falada'], ['translate', 'Traduzidas para inglês'], ['pt', 'Traduzidas para português']])} />
             </AField>
           </div>

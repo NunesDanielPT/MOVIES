@@ -13,12 +13,14 @@ Usado pela API (movies-api) para:
          {"type":"info","language":"en","probability":0.98,"duration":5423.1}
          {"type":"seg","s":12.3,"e":15.8,"text":"…","words":[[12.3,12.6],…]}
          {"type":"done","segments":812}   ou   {"type":"error","error":"…"}
-  POST /translate              corpo JSON {"lines": ["…", …], "to": "pt"} → {"lines": ["…", …]}
-       inglês → português de Portugal (OPUS-MT tc-big en-pt, CTranslate2, no processador; vem na imagem, em /opt/mt)
+  POST /translate              corpo JSON {"lines": ["…", …], "from": "fr", "to": "pt"} → {"lines": ["…", …]}
+       → português de Portugal, no processador, com modelos OPUS-MT (CTranslate2) que vêm na imagem, em /opt/mt:
+         inglês → português: tc-big-en-pt; outra língua → inglês (tc-bible-big-mul-…, centenas de línguas) → português.
+       422 {"error":"unsupported"} quando o modelo não conhece a língua (a API pede então o inglês ao Whisper)
 
 Variáveis: WHISPER_MODEL (small), WHISPER_DEVICE (auto|cuda|cpu), WHISPER_COMPUTE_TYPE (auto),
            WHISPER_MODELS_DIR (/models), WHISPER_IDLE_UNLOAD (300 s; liberta a memória da gráfica), PORT (9000),
-           MT_DIR (/opt/mt — modelos de tradução, uma pasta por par: en-pt)
+           MT_DIR (/opt/mt — modelos de tradução: en-pt e mul-en)
 Um pedido de cada vez (a gráfica só tem 4 GB numa GTX 1650); os outros esperam pela vez.
 """
 import json
@@ -38,8 +40,9 @@ MODELS_DIR = os.environ.get("WHISPER_MODELS_DIR", "/models")
 IDLE_UNLOAD = float(os.environ.get("WHISPER_IDLE_UNLOAD", "300"))
 MAX_BODY = 2 * 1024 ** 3  # 2 GB de som chega para qualquer filme
 MT_DIR = os.environ.get("MT_DIR", "/opt/mt")
-# alvo → (pasta do modelo, marcador da língua de chegada): >>por<< = português europeu (>>pob<< seria o do Brasil)
-MT_PAIRS = {"pt": ("en-pt", ">>por<<")}
+# modelo → (pasta, marcador da língua de chegada). >>por<< = português europeu (>>pob<< seria o do Brasil).
+# O multilíngue também sabe português, mas sai com muito português do Brasil: por isso passa-se pelo inglês.
+MT_MODELS = {"en-pt": ("en-pt", ">>por<<"), "mul-en": ("mul-en", ">>eng<<")}
 
 state = {"model": None, "name": None, "device": None, "compute": None, "note": "", "busy": False, "last": 0.0}
 lock = threading.Lock()  # um reconhecimento de cada vez
@@ -119,38 +122,73 @@ def idle_watch():
                     unload()
 
 
+def mt_has(name):
+    return os.path.isfile(os.path.join(MT_DIR, MT_MODELS[name][0], "model.bin"))
+
+
 def mt_available():
-    return [to for to, (d, _) in MT_PAIRS.items() if os.path.isfile(os.path.join(MT_DIR, d, "model.bin"))]
+    """línguas de chegada possíveis ("pt") e de partida ("en" ou "any")"""
+    if not mt_has("en-pt"):
+        return {"to": [], "from": []}
+    return {"to": ["pt"], "from": ["any"] if mt_has("mul-en") else ["en"]}
 
 
-def get_translator(to):
+def get_translator(name):
     """(tradutor, tokenizador de partida, tokenizador de chegada, marcador) — carregado na 1.ª vez"""
-    if to in mt["models"]:
-        return mt["models"][to]
+    if name in mt["models"]:
+        return mt["models"][name]
     import ctranslate2
     import sentencepiece as spm
-    folder, tag = MT_PAIRS[to]
+    folder, tag = MT_MODELS[name]
     d = os.path.join(MT_DIR, folder)
     threads = max(1, min(8, (os.cpu_count() or 2) // 2))
     tr = ctranslate2.Translator(d, device="cpu", compute_type="int8", inter_threads=1, intra_threads=threads)
     item = (tr, spm.SentencePieceProcessor(model_file=os.path.join(d, "source.spm")),
             spm.SentencePieceProcessor(model_file=os.path.join(d, "target.spm")), tag)
-    mt["models"][to] = item
+    mt["models"][name] = item
     log(f"tradutor {folder} carregado (processador, {threads} threads)")
     return item
 
 
-def translate_lines(lines, to):
-    tr, sp_src, sp_tgt, tag = get_translator(to)
+def run_model(name, lines):
+    tr, sp_src, sp_tgt, tag = get_translator(name)
     out = [""] * len(lines)
     todo = [(i, l.strip()) for i, l in enumerate(lines) if l and l.strip()]
     for k in range(0, len(todo), 32):  # lotes de 32 frases
         part = todo[k:k + 32]
-        toks = [[tag] + sp_src.encode(l, out_type=str)[:400] for _, l in part]
-        res = tr.translate_batch(toks, beam_size=4, max_decoding_length=512)
+        # Marian: marcador da língua + texto + </s> (sem o </s> alguns modelos ficam em ciclo)
+        toks = [[tag] + sp_src.encode(l, out_type=str)[:400] + ["</s>"] for _, l in part]
+        res = tr.translate_batch(toks, beam_size=4, max_decoding_length=256, no_repeat_ngram_size=3)
         for (i, _), r in zip(part, res):
             out[i] = sp_tgt.decode(r.hypotheses[0]).strip()
     return out
+
+
+def looks_untranslated(src, en):
+    """o modelo não conhece a língua: devolve "⁇" ou o texto quase igual ao original"""
+    bad = 0
+    for a, b in zip(src, en):
+        if not a.strip():
+            continue
+        if "\u2047" in b or not b.strip():
+            bad += 1
+            continue
+        non_latin = sum(1 for ch in b if ch.isalpha() and ord(ch) > 0x24F)
+        letters = sum(1 for ch in b if ch.isalpha()) or 1
+        if non_latin / letters > 0.3:
+            bad += 1
+    total = sum(1 for a in src if a.strip()) or 1
+    return bad / total > 0.2
+
+
+def translate_lines(lines, to, src="en"):
+    """→ português de Portugal. Outra língua passa primeiro para inglês. None = língua desconhecida do modelo"""
+    if src and src != "en":
+        en = run_model("mul-en", lines)
+        if looks_untranslated(lines, en):
+            return None
+        lines = en
+    return [x.replace("\u2047", "").strip() for x in run_model("en-pt", lines)]
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -182,7 +220,8 @@ class Handler(BaseHTTPRequestHandler):
             "busy": state["busy"],
             "note": state["note"],
             "models": MODELS,
-            "translate": mt_available(),  # línguas para onde sabe traduzir (a partir do inglês)
+            "translate": mt_available()["to"],        # línguas para onde sabe traduzir
+            "translate_from": mt_available()["from"],  # ["any"] = de qualquer língua; ["en"] = só do inglês
         })
 
     def read_body(self, out):
@@ -236,19 +275,26 @@ class Handler(BaseHTTPRequestHandler):
         except ValueError:
             return self.send_json(400, {"error": "JSON inválido"})
         lines, to = body.get("lines"), str(body.get("to") or "pt")
+        src = str(body.get("from") or "en").lower()
         if not isinstance(lines, list) or not all(isinstance(x, str) for x in lines):
             return self.send_json(400, {"error": "lines: lista de textos"})
-        if to not in mt_available():
+        can = mt_available()
+        if to not in can["to"]:
             return self.send_json(400, {"error": f"sem modelo de tradução para '{to}' (imagem antiga do movies-whisper?)"})
+        if src != "en" and "any" not in can["from"]:
+            return self.send_json(422, {"error": "unsupported", "detail": "só traduz a partir do inglês"})
         t0 = time.time()
         try:
             with mt_lock:
-                out = translate_lines(lines, to)
+                out = translate_lines(lines, to, src)
                 mt["last"] = time.time()
         except Exception as e:
             log("erro na tradução:", e)
             return self.send_json(500, {"error": str(e)[:500]})
-        log(f"tradução en→{to}: {len(lines)} frases em {time.time() - t0:.1f} s")
+        if out is None:
+            log(f"tradução {src}→{to}: língua desconhecida do modelo")
+            return self.send_json(422, {"error": "unsupported", "detail": f"o tradutor não conhece '{src}'"})
+        log(f"tradução {src}→{to}: {len(lines)} frases em {time.time() - t0:.1f} s")
         self.send_json(200, {"lines": out})
 
     def do_POST(self):
@@ -330,7 +376,7 @@ def main():
     threading.Thread(target=idle_watch, daemon=True).start()
     port = int(os.environ.get("PORT", "9000"))
     log(f"Whisper pronto na porta {port} — {pick_device()} ({cuda_count()} gráfica(s) NVIDIA), modelo por defeito {DEFAULT_MODEL}"
-        f", tradução: {', '.join('en→' + x for x in mt_available()) or 'nenhuma'}")
+        f", tradução: {('de ' + '/'.join(mt_available()['from']) + ' para ' + '/'.join(mt_available()['to'])) if mt_available()['to'] else 'nenhuma'}")
     ThreadingHTTPServer(("0.0.0.0", port), Handler).serve_forever()
 
 

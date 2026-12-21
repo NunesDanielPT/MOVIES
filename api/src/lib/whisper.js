@@ -6,7 +6,7 @@
  *   - speechFromTranscript: o sinal "há voz" exato (lib/subalign.js usa-o quando a deteção pelo som
  *     não tem confiança: música alta, ação, pouco diálogo)
  *   - transcriptToVtt: uma legenda nova, na língua falada, traduzida para inglês ou para português
- *     (o Whisper só traduz para inglês; para português, o próprio serviço traduz depois o inglês — translateTranscript)
+ *     (o Whisper só traduz para inglês; para português, o contentor traduz a transcrição — translateTranscript)
  *
  * O resultado fica em cache no disco (WHISPER_CACHE, por defeito /cache/whisper): o som de um ficheiro não muda,
  * por isso o filme só é ouvido uma vez por tipo (transcrição / tradução) e modelo.
@@ -164,14 +164,16 @@ export async function transcribe(file, { task = 'transcribe', language = null, s
 }
 
 /**
- * transcrição em inglês → a mesma, com o texto traduzido (to = 'pt': português de Portugal).
- * Os tempos ficam os do Whisper (sem tempos por palavra: as frases mudam de tamanho). Fica em cache como o resto.
+ * transcrição (em qualquer língua) → a mesma, com o texto traduzido (to = 'pt': português de Portugal).
+ * O contentor passa uma língua que não o inglês primeiro para inglês. → null se o tradutor não conhecer a língua
+ * (aí usa-se o inglês do próprio Whisper). Os tempos ficam os do Whisper (sem tempos por palavra). Fica em cache.
  */
 export async function translateTranscript(file, tr, { to = 'pt', onProgress } = {}) {
-  const key = await cacheKey(file, `translate-${to}`, tr.model);
+  const from = String(tr.language || 'en').toLowerCase();
+  const key = await cacheKey(file, `translate-${tr.task}-${from}-${to}-v2`, tr.model);
   try { return JSON.parse(await fsp.readFile(key, 'utf8')); } catch { /* ainda não */ }
-  onProgress?.(99, `a traduzir ${tr.segments.length} frases para português`);
-  const body = Buffer.from(JSON.stringify({ to, lines: tr.segments.map((x) => x.text) }), 'utf8');
+  onProgress?.(99, `a traduzir ${tr.segments.length} frases para português${from !== 'en' ? ` (${from} → inglês → português)` : ''}`);
+  const body = Buffer.from(JSON.stringify({ from, to, lines: tr.segments.map((x) => x.text) }), 'utf8');
   const res = await new Promise((resolve, reject) => {
     let u;
     try { u = new URL(`${S.whisper.url}/translate`); } catch { return reject(new HttpError(400, 'URL do Whisper inválido')); }
@@ -183,11 +185,12 @@ export async function translateTranscript(file, tr, { to = 'pt', onProgress } = 
   const txt = await readAll(res);
   let data = null;
   try { data = JSON.parse(txt); } catch { /* não é JSON */ }
+  if (res.statusCode === 422 && data?.error === 'unsupported') return null;
   if (res.statusCode === 404) throw new HttpError(502, 'Este movies-whisper ainda não traduz para português — atualiza a imagem do contentor');
   if (res.statusCode !== 200) throw new HttpError(502, `Whisper (tradução): ${data?.error || txt.slice(0, 200) || res.statusCode}`);
   const lines = data?.lines;
   if (!Array.isArray(lines) || lines.length !== tr.segments.length) throw new HttpError(502, 'Whisper (tradução): resposta inesperada');
-  const out = { ...tr, task: `translate-${to}`, segments: tr.segments.map((x, i) => ({ s: x.s, e: x.e, text: lines[i] || x.text })) };
+  const out = { ...tr, task: `translate-${to}`, from, segments: tr.segments.map((x, i) => ({ s: x.s, e: x.e, text: lines[i] || x.text })) };
   await fsp.mkdir(WHISPER_CACHE, { recursive: true }).catch(() => {});
   await fsp.writeFile(key, JSON.stringify(out)).catch(() => {});
   return out;
