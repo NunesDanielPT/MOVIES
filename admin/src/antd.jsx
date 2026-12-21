@@ -2,7 +2,8 @@
  * Ant Design (piloto): tema escuro com as cores e as fontes do painel.
  * Só as páginas embrulhadas em <AntdProvider> usam componentes antd; o resto do painel fica como está.
  */
-import { useEffect } from 'react';
+import { useCallback, useEffect } from 'react';
+import { ToastCtx, ConfirmCtx } from './components/ui.jsx';
 import { App as AntApp, ConfigProvider, theme } from 'antd';
 import ptPT from 'antd/locale/pt_PT';
 
@@ -78,10 +79,31 @@ function CarryOver() {
   return null;
 }
 
+/**
+ * useToast()/useConfirm() de components/ui.jsx dentro do Ant Design: as peças antigas (e as janelas
+ * próprias, como Sincronizar legenda) mostram as mesmas mensagens e confirmações que o resto do painel.
+ */
+function Bridge({ children }) {
+  const { message, modal } = AntApp.useApp();
+  const toast = useCallback((text, type = 'success') => {
+    (message[type] || message.success)(text);
+    recent.push({ text, type, at: Date.now() });
+  }, [message]);
+  const confirm = useCallback(({ title, message: content, confirmLabel, danger } = {}) => modal.confirm({
+    title, content, okText: confirmLabel || 'Confirmar', cancelText: 'Cancelar', okButtonProps: { danger: !!danger },
+    zIndex: 1300, // por cima das janelas próprias (z-index 1200)
+  }), [modal]);
+  return (
+    <ToastCtx.Provider value={toast}>
+      <ConfirmCtx.Provider value={confirm}>{children}</ConfirmCtx.Provider>
+    </ToastCtx.Provider>
+  );
+}
+
 export function AntdProvider({ children }) {
   return (
     <ConfigProvider theme={antdTheme} locale={ptPT}>
-      <AntApp component={false}><CarryOver />{children}</AntApp>
+      <AntApp component={false}><CarryOver /><Bridge>{children}</Bridge></AntApp>
     </ConfigProvider>
   );
 }

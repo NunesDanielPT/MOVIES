@@ -24,7 +24,11 @@ export default function Library() {
   const tab = tabParam === 'series' ? 'series' : 'movies';
   const [q, setQ] = useState(() => params.get('q') ?? (params.get('tab') && params.get('tab') !== saved.tab ? '' : saved.q || ''));
   const [sort, setSort] = useState(saved.sort || 'recent');
-  const [items, setItems] = useState(null);
+  // a lista guarda o separador a que pertence: ao trocar Filmes ↔ Séries nunca se mostra a do outro
+  // (as chaves dos filmes não servem para as séries e o React queixava-se de chaves repetidas)
+  const [loaded, setLoaded] = useState(null);
+  const items = loaded && loaded.tab === tab ? loaded.list : null;
+  const loadSeq = useRef(0);
   const [bust, setBust] = useState(Date.now());
   const [view, setView] = useState(() => { try { return localStorage.getItem('movies.admin.libview') || 'grid'; } catch { return 'grid'; } });
   const [selected, setSelected] = useState(new Set());
@@ -66,7 +70,9 @@ export default function Library() {
 
   // silent = recarrega sem o spinner (ex.: enquanto a análise de som/vídeo avança)
   const load = useCallback(async (silent = false) => {
-    if (silent !== true) setItems(null);
+    const seq = ++loadSeq.current;
+    const setItems = (list) => { if (seq === loadSeq.current) setLoaded({ tab, list }); };
+    if (silent !== true) setLoaded(null);
     const qs = new URLSearchParams({ sort });
     if (q) qs.set('q', q);
     const getLocal = async () => {
@@ -195,7 +201,7 @@ export default function Library() {
         </div>
       </div>
 
-      <CompatPending open={showPending} onClose={() => setShowPending(false)} onChanged={() => { loadCompat(); load(true); }} />
+      <CompatPending open={showPending} onClose={() => setShowPending(false)} hasList={!!compat?.pendingList} expected={compat?.pending} onChanged={() => { loadCompat(); load(true); }} />
       {compat && (compat.fixable > 0 || compat.pending > 0) && (
         <Alert
           className="mb compat-alert"

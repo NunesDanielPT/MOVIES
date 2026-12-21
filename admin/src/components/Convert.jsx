@@ -1,7 +1,11 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Wand2, Square, Clock, CheckCircle2, AlertTriangle, RefreshCw, VolumeX, MonitorX } from 'lucide-react';
 import { api } from '../api.js';
-import { Progress, Spinner, useToast, useConfirm } from './ui.jsx';
+import { Button, Progress, Spin } from 'antd';
+import { useToast, useConfirm } from './ui.jsx';
+
+const Spinner = () => <Spin size="small" className="inline-spin" />;
+const StopLink = ({ onClick, children }) => <Button type="link" size="small" className="link-inline" onClick={onClick}>{children}</Button>;
 
 export const isMp4 = (ext) => String(ext || '').replace(/^\./, '').toLowerCase() === 'mp4';
 
@@ -100,26 +104,26 @@ export function ConvertState({ job, onCancel }) {
   if (!job) return null;
   if (job.purpose === 'disk-move') {
     // mover para outro disco
-    if (job.state === 'running') return <span className="convert-state running"><Spinner size={12} />a mover {Math.round(job.progress || 0)}%{onCancel && job.cancellable && <button className="link-btn" onClick={onCancel}>parar</button>}</span>;
+    if (job.state === 'running') return <span className="convert-state running"><Spinner />a mover {Math.round(job.progress || 0)}%{onCancel && job.cancellable && <StopLink onClick={onCancel}>parar</StopLink>}</span>;
     if (job.state === 'error') return <span className="convert-state err" title={job.error}><AlertTriangle size={13} />não moveu</span>;
     if (job.state === 'done') return <span className="convert-state ok"><CheckCircle2 size={13} />movido</span>;
     return null;
   }
   if (job.kind === 'file') {
     // cópia/ligação do torrent para a biblioteca
-    if (job.state === 'queued') return <span className="convert-state"><Clock size={13} />na fila de cópia{onCancel && <button className="link-btn" onClick={onCancel}>cancelar</button>}</span>;
-    if (job.state === 'running') return <span className="convert-state running"><Spinner size={12} />a copiar {Math.round(job.progress || 0)}%{onCancel && job.cancellable && <button className="link-btn" onClick={onCancel}>parar</button>}</span>;
+    if (job.state === 'queued') return <span className="convert-state"><Clock size={13} />na fila de cópia{onCancel && <StopLink onClick={onCancel}>cancelar</StopLink>}</span>;
+    if (job.state === 'running') return <span className="convert-state running"><Spinner />a copiar {Math.round(job.progress || 0)}%{onCancel && job.cancellable && <StopLink onClick={onCancel}>parar</StopLink>}</span>;
     if (job.state === 'error') return <span className="convert-state err" title={job.error}><AlertTriangle size={13} />cópia falhou</span>;
     return null;
   }
   if (job.state === 'queued') {
-    return <span className="convert-state"><Clock size={13} />na fila{onCancel && <button className="link-btn" onClick={onCancel}>cancelar</button>}</span>;
+    return <span className="convert-state"><Clock size={13} />na fila{onCancel && <StopLink onClick={onCancel}>cancelar</StopLink>}</span>;
   }
   if (job.state === 'running') {
     return (
       <span className="convert-state running">
-        <Spinner size={12} />{job.phase && job.phase !== 'a converter' ? `${job.phase.startsWith('a copiar o') ? 'a copiar MP4' : 'a copiar'} ` : ''}{(job.progress || 0).toFixed(0)}%{job.speed ? ` · ${job.speed}x` : ''}
-        {onCancel && <button className="link-btn" onClick={onCancel}>parar</button>}
+        <Spinner />{job.phase && job.phase !== 'a converter' ? `${job.phase.startsWith('a copiar o') ? 'a copiar MP4' : 'a copiar'} ` : ''}{(job.progress || 0).toFixed(0)}%{job.speed ? ` · ${job.speed}x` : ''}
+        {onCancel && <StopLink onClick={onCancel}>parar</StopLink>}
       </span>
     );
   }
@@ -172,15 +176,15 @@ export function ConvertBlock({ media, onDone }) {
         <div className="small"><b>Não toca bem no browser:</b> {compatText(media.compat)}.</div>
         <div className="small muted">A correção converte só o que falha (ex.: o áudio para AAC) e copia o resto tal como está.</div>
         {job?.state === 'error' && <div className="small err">Última tentativa falhou: {job.error}</div>}
-        <button className="btn btn-sm btn-primary" disabled={starting || !media.file_exists} onClick={async () => {
+        <Button size="small" type="primary" loading={starting} disabled={!media.file_exists} icon={<Wand2 size={14} />} onClick={async () => {
           setStarting(true);
           try {
             const r = await api('/admin/compat/fix', { method: 'POST', body: { ids: [media.id] } });
             if (r.jobs?.[0]) { setJob(r.jobs[0]); toast('Na fila para corrigir'); } else toast(r.skipped?.[0]?.error || 'Nada a corrigir', 'info');
           } catch (e) { toast(e.message, 'error'); } finally { setStarting(false); }
         }}>
-          {starting ? <Spinner size={14} /> : <Wand2 size={14} />}Corrigir
-        </button>
+          Corrigir
+        </Button>
       </div>
     );
   }
@@ -189,9 +193,9 @@ export function ConvertBlock({ media, onDone }) {
   if (isMp4(media.ext) && !busy) {
     return (
       <div className="reconvert">
-        <button className="btn btn-sm btn-ghost" disabled={starting || !media.file_exists} onClick={() => start(true)} title="Volta a codificar com as definições atuais do ffmpeg">
-          {starting ? <Spinner size={14} /> : <RefreshCw size={14} />}Reconverter
-        </button>
+        <Button size="small" loading={starting} disabled={!media.file_exists} onClick={() => start(true)} title="Volta a codificar com as definições atuais do ffmpeg" icon={<RefreshCw size={14} />}>
+          Reconverter
+        </Button>
         {job?.state === 'done' && <span className="small ok">reconvertido</span>}
         {job?.state === 'error' && <span className="small err" title={job.error}>falhou</span>}
       </div>
@@ -208,19 +212,19 @@ export function ConvertBlock({ media, onDone }) {
           </div>
           {job?.state === 'error' && <div className="small err">Última tentativa falhou: {job.error}</div>}
           {job?.state === 'cancelled' && <div className="small muted">A última conversão foi parada.</div>}
-          <button className="btn btn-sm btn-primary" disabled={starting || !media.file_exists} onClick={() => start(false)}>
-            {starting ? <Spinner size={14} /> : <Wand2 size={14} />}Converter para MP4
-          </button>
+          <Button size="small" type="primary" loading={starting} disabled={!media.file_exists} onClick={() => start(false)} icon={<Wand2 size={14} />}>
+            Converter para MP4
+          </Button>
           {!media.file_exists && <div className="small muted">O ficheiro não existe no disco.</div>}
         </>
       ) : (
         <>
           <div className="small"><b>{job.state === 'queued' ? 'Na fila de conversão…' : job.phase && job.phase !== 'a converter' ? `${job.phase[0].toUpperCase()}${job.phase.slice(1)}…` : job.force ? 'A reconverter…' : 'A converter para MP4…'}</b> {job.state === 'running' && <span className="mono">{(job.progress || 0).toFixed(1)}%{job.speed ? ` · ${job.speed}x` : ''}</span>}</div>
-          {job.state === 'running' && <Progress value={job.progress || 0} state="info" />}
+          {job.state === 'running' && <Progress percent={Math.round(job.progress || 0)} showInfo={false} size="small" status="active" />}
           {job.method && job.state === 'running' && <div className="small muted">{job.method}</div>}
-          <button className="btn btn-sm btn-ghost" onClick={async () => { await cancelJob(job.id, toast); setJob({ ...job, state: 'cancelled' }); }}>
-            <Square size={13} />{job.state === 'queued' ? 'Tirar da fila' : 'Parar conversão'}
-          </button>
+          <Button size="small" onClick={async () => { await cancelJob(job.id, toast); setJob({ ...job, state: 'cancelled' }); }} icon={<Square size={13} />}>
+            {job.state === 'queued' ? 'Tirar da fila' : 'Parar conversão'}
+          </Button>
         </>
       )}
     </div>

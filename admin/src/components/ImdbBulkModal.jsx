@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { RefreshCw, CheckCircle2, AlertTriangle, Ban } from 'lucide-react';
 import { api } from '../api.js';
-import { Modal, Spinner, Progress, useToast } from './ui.jsx';
+import { Alert, Button, Modal, Progress, Radio } from 'antd';
+import { useToast } from './ui.jsx';
 
 /** Biblioteca → Atualizar do IMDb (todos os títulos, em segundo plano) */
 export default function ImdbBulkModal({ onClose, onDone }) {
@@ -38,40 +39,39 @@ export default function ImdbBulkModal({ onClose, onDone }) {
 
   const running = job?.state === 'running';
   const pct = job?.total ? (job.processed / job.total) * 100 : running ? 0 : 100;
-  const Opt = ({ k, v, label, hint }) => (
-    <label className={`opt ${opts[k] === v ? 'active' : ''}`}>
-      <input type="radio" checked={opts[k] === v} onChange={() => setOpts((o) => ({ ...o, [k]: v }))} disabled={running} />
-      <span><b>{label}</b>{hint && <span className="small muted block">{hint}</span>}</span>
-    </label>
+  // um grupo de opções (Radio do Ant Design): cada opção com título e, se houver, uma explicação
+  const Group = ({ k, items, row }) => (
+    <Radio.Group className={`bulk-radio ${row ? 'row' : ''}`} value={opts[k]} disabled={running}
+      onChange={(e) => setOpts((o) => ({ ...o, [k]: e.target.value }))}>
+      {items.map(([v, label, hint]) => (
+        <Radio key={v} value={v} className={opts[k] === v ? 'active' : ''}>
+          <b>{label}</b>{hint && <span className="small muted block">{hint}</span>}
+        </Radio>
+      ))}
+    </Radio.Group>
   );
 
   return (
-    <Modal open onClose={onClose} title="Atualizar do IMDb" subtitle="Rating, sinopse, géneros, ano e poster de todos os títulos — corre em segundo plano"
+    <Modal open onCancel={onClose} width={620}
+      title={<div className="antd-modal-title">Atualizar do IMDb<div className="antd-modal-sub">Rating, sinopse, géneros, ano e poster de todos os títulos — corre em segundo plano</div></div>}
       footer={<>
         {running
-          ? <button className="btn btn-danger-ghost" onClick={() => api('/admin/media/refresh-imdb-all/cancel', { method: 'POST' }).then(setJob)}><Ban size={15} />Parar</button>
-          : <button className="btn btn-ghost" onClick={onClose}>Fechar</button>}
-        <button className="btn btn-primary" disabled={running || starting} onClick={start}>{running || starting ? <Spinner /> : <RefreshCw size={15} />}{job && !running ? 'Correr de novo' : 'Atualizar'}</button>
+          ? <Button danger onClick={() => api('/admin/media/refresh-imdb-all/cancel', { method: 'POST' }).then(setJob)} icon={<Ban size={15} />}>Parar</Button>
+          : <Button onClick={onClose}>Fechar</Button>}
+        <Button type="primary" loading={running || starting} onClick={start} icon={<RefreshCw size={15} />}>{job && !running ? 'Correr de novo' : 'Atualizar'}</Button>
       </>}>
       <div className="bulk-opts">
         <div className="section-label">Dados</div>
-        <Opt k="fields" v="missing" label="Só preencher o que falta" hint="Não mexe no que já editaste à mão." />
-        <Opt k="fields" v="all" label="Substituir tudo pelo IMDb" hint="Rating, sinopse, géneros e ano ficam iguais aos do IMDb." />
+        <Group k="fields" items={[['missing', 'Só preencher o que falta', 'Não mexe no que já editaste à mão.'], ['all', 'Substituir tudo pelo IMDb', 'Rating, sinopse, géneros e ano ficam iguais aos do IMDb.']]} />
         <div className="section-label mt">Posters</div>
-        <Opt k="posters" v="missing" label="Só nos títulos sem poster" />
-        <Opt k="posters" v="all" label="Substituir todos os posters" />
-        <Opt k="posters" v="none" label="Não mexer nos posters" />
+        <Group k="posters" items={[['missing', 'Só nos títulos sem poster'], ['all', 'Substituir todos os posters'], ['none', 'Não mexer nos posters']]} />
         <div className="section-label mt">Quais</div>
-        <div className="row-gap">
-          <Opt k="type" v="all" label="Todos" />
-          <Opt k="type" v="movies" label="Só filmes" />
-          <Opt k="type" v="series" label="Só séries" />
-        </div>
+        <Group k="type" row items={[['all', 'Todos'], ['movies', 'Só filmes'], ['series', 'Só séries']]} />
       </div>
 
       {job && (
         <div className="bulk-job mt">
-          <div className="disk-bar"><Progress value={pct} state={job.state === 'error' ? 'error' : job.state === 'done' ? 'success' : 'info'} /><span className="mono small">{job.processed}/{job.total}</span></div>
+          <div className="disk-bar"><Progress percent={Math.round(pct)} showInfo={false} status={job.state === 'error' ? 'exception' : job.state === 'done' ? 'success' : 'active'} /><span className="mono small">{job.processed}/{job.total}</span></div>
           <div className="mig-counts small">
             {job.state === 'done' && <span className="ok"><CheckCircle2 size={14} />Concluído</span>}
             {job.state === 'cancelled' && <span className="muted"><Ban size={14} />Parado</span>}
@@ -82,7 +82,7 @@ export default function ImdbBulkModal({ onClose, onDone }) {
             {job.skipped > 0 && <span className="muted">{job.skipped} já estavam completos</span>}
           </div>
           {running && job.current && <div className="small muted">A tratar: {job.current}</div>}
-          {job.errors?.length > 0 && <ul className="mig-errors small">{job.errors.map((e, i) => <li key={i}>{e}</li>)}</ul>}
+          {job.errors?.length > 0 && <Alert type="error" showIcon title={`${job.errors.length} erro(s)`} description={<ul className="mig-errors small">{job.errors.map((e, i) => <li key={i}>{e}</li>)}</ul>} />}
         </div>
       )}
       <p className="small muted mt">Cada título é consultado uma vez (numa série serve para todos os episódios). Com a chave do OMDb em Definições, o rating, a sinopse e os géneros vêm primeiro do OMDb.</p>

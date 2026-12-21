@@ -9,7 +9,8 @@
 import { createContext, useCallback, useContext, useRef, useState } from 'react';
 import { Server, HardDrive } from 'lucide-react';
 import { api } from '../api.js';
-import { Modal, useToast } from './ui.jsx';
+import { Button, Modal } from 'antd';
+import { useToast } from './ui.jsx';
 
 const Ctx = createContext(async () => '');
 export const useDownloadTarget = () => useContext(Ctx);
@@ -56,16 +57,16 @@ export function DownloadTargetProvider({ children }) {
   try { last = localStorage.getItem(LAST) || ''; } catch { /* sem storage */ }
 
   const opt = (id, name, sub, Icon, ok = true) => (
-    <button key={id || 'local'} className={`target-opt ${last === id ? 'last' : ''}`} disabled={!ok} onClick={() => close(id)} autoFocus={last === id}>
-      <Icon size={18} />
+    <Button key={id || 'local'} block size="large" className={`target-opt ${last === id ? 'last' : ''}`} disabled={!ok} onClick={() => close(id)} autoFocus={last === id}
+      type={last === id ? 'primary' : 'default'} ghost={last === id} icon={<Icon size={18} />}>
       <span className="grow"><b>{name}</b><span className="small muted">{sub}</span></span>
-    </button>
+    </Button>
   );
 
   return (
     <Ctx.Provider value={pick}>
       {children}
-      <Modal open={!!state} onClose={() => close(null)} title="Descarregar onde?" size="sm">
+      <Modal open={!!state} onCancel={() => close(null)} title="Descarregar onde?" footer={null} width={460} destroyOnHidden zIndex={1300}>
         {state && (
           <div className="target-list">
             {state.title && <p className="small muted" style={{ margin: '0 0 4px' }}>{state.title}</p>}

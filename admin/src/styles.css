@@ -404,7 +404,7 @@ input[type='checkbox'], input[type='radio'] { accent-color: var(--accent); width
 .meta-poster-year { position: absolute; right: 7px; bottom: 7px; padding: 2px 7px; border-radius: 6px; background: rgba(0, 0, 0, 0.78); color: #fff; font-size: 11.5px; font-weight: 700; }
 @media (max-width: 560px) { .meta-preview { grid-template-columns: 96px minmax(0, 1fr); } .meta-poster, .meta-poster .poster { width: 96px; } .meta-poster .poster { height: 144px; } }
 .imdb-search { display: flex; gap: 8px; margin-bottom: 10px; }
-.imdb-search .search { min-width: 0; }
+.imdb-search .search, .imdb-search .grow { min-width: 0; }
 .w-year { width: 80px; flex: none; }
 .imdb-results { display: grid; gap: 4px; max-height: 380px; overflow: auto; padding-right: 4px; }
 .imdb-result { display: flex; align-items: center; gap: 12px; padding: 7px; border-radius: 9px; border: 1px solid transparent; background: none; text-align: left; cursor: pointer; }
@@ -1023,13 +1023,16 @@ input[type='checkbox'], input[type='radio'] { accent-color: var(--accent); width
   .modal-body .result-poster { display: none; }
   .torrent-row { gap: 6px 8px; flex-wrap: wrap; }
   .torrent-row > .grow.ellipsis { flex: 1 1 calc(100% - 70px); order: 0; white-space: normal; word-break: break-word; }
-  .torrent-row > .btn-primary, .torrent-row > .pill { margin-left: auto; }
+  .torrent-row > .btn-primary, .torrent-row > .pill, .torrent-row > .ant-btn-primary, .torrent-row > .ant-tag-success { margin-left: auto; }
   .tgroup-head { flex-wrap: wrap; }
   .tgroup .torrent-list { padding: 0 6px 8px; }
   /* torrents a toda a largura do cartão (por baixo do poster) */
   .result:not(.modal-body .result) .result-body > .tgroups,
   .result:not(.modal-body .result) .result-body > .no-torrents,
-  .result:not(.modal-body .result) .result-body > .result-err { margin-left: -76px; }
+  .result:not(.modal-body .result) .result-body > .result-err,
+  .result:not(.modal-body .result) .result-body > .season-browser { margin-left: -76px; }
+  .ep-browse-row { flex-wrap: wrap; gap: 6px 10px; }
+  .ep-browse-row > .ant-btn { margin-left: auto; }
   .no-torrents { flex-direction: column; align-items: flex-start; gap: 8px; }
 
   /* janelas: ecrã inteiro */
@@ -1095,6 +1098,7 @@ input[type='checkbox'], input[type='radio'] { accent-color: var(--accent); width
 
 /* ---------- temporadas e episódios (Procurar) ---------- */
 .season-browser { display: grid; gap: 12px; margin: 4px 0 14px; padding: 14px; border-radius: var(--radius-sm); background: var(--panel-2, rgba(255,255,255,0.03)); border: 1px solid var(--border); }
+.season-browser, .season-browser > * { min-width: 0; }
 .season-tabs { display: flex; gap: 6px; flex-wrap: wrap; }
 .season-tab { display: inline-flex; align-items: center; gap: 8px; padding: 7px 12px; border-radius: 8px; border: 1px solid var(--border); background: transparent; color: var(--muted); font-weight: 700; font-size: 13px; cursor: pointer; }
 .season-tab:hover { color: var(--text); border-color: var(--border-2); }
@@ -1110,7 +1114,7 @@ input[type='checkbox'], input[type='radio'] { accent-color: var(--accent); width
 .season-block-head { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; }
 .missing-list { display: grid; gap: 6px; }
 .missing-row { display: flex; align-items: center; gap: 10px; min-width: 0; }
-.missing-row select { min-width: 0; }
+.missing-row select, .missing-row .ant-select { min-width: 0; flex: 1 1 auto; }
 .missing-row.sent { opacity: 0.6; }
 .ep-code { font-size: 12.5px; font-weight: 700; color: var(--muted); flex: none; width: 62px; }
 .ep-browse { display: grid; gap: 4px; }
@@ -1284,10 +1288,9 @@ input[type='checkbox'], input[type='radio'] { accent-color: var(--accent); width
 
 /* ---------- descarregar onde? (APIMesh) ---------- */
 .target-list { display: grid; gap: 8px; }
-.target-opt { display: flex; align-items: center; gap: 12px; width: 100%; padding: 12px 14px; border-radius: var(--radius-sm); border: 1px solid var(--border-2); background: var(--panel-2); color: var(--text); text-align: left; cursor: pointer; font: inherit; }
-.target-opt:hover { border-color: var(--accent); background: var(--hover); }
-.target-opt.last { border-color: rgba(229, 9, 20, 0.5); }
+.target-opt.ant-btn { height: auto; justify-content: flex-start; text-align: left; padding: 12px 14px; white-space: normal; }
 .target-opt .grow { display: grid; gap: 2px; }
+.target-opt.ant-btn-background-ghost .grow b { color: var(--text); }
 .target-opt svg { color: var(--accent-2); flex: none; }
 .sync-state { margin: 2px 0; }
 .sync-state.ok b { color: var(--success); }
@@ -1494,3 +1497,19 @@ html:has(.editor-page) { scroll-padding-bottom: 90px; }
   .cp-item { grid-template-columns: auto minmax(0, 1fr); }
   .cp-item > .ant-tag, .cp-item > .row-actions { grid-column: 2; justify-self: start; }
 }
+
+/* mensagens do Ant Design por cima das janelas próprias (z-index 1200) */
+.ant-message { z-index: 2100 !important; }
+.antd-w-180 { width: 180px; }
+.modal-foot-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; text-align: left; }
+.modal-foot-row .mr-auto { margin-right: auto; }
+.del-files-check .ant-checkbox-label, .del-files-check > span:last-child { color: var(--error); font-weight: 600; }
+.inline-spin.ant-spin { display: inline-flex; vertical-align: -2px; }
+/* Atualizar do IMDb: opções em Radio do Ant Design, com o aspeto de cartões */
+.bulk-radio { display: grid; gap: 6px; }
+.bulk-radio.row { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.bulk-radio .ant-radio-wrapper { margin: 0; align-items: flex-start; padding: 9px 12px; border-radius: 9px; border: 1px solid var(--border); background: var(--bg-2); }
+.bulk-radio .ant-radio-wrapper.active { border-color: var(--accent); background: var(--accent-soft); }
+.bulk-radio .ant-radio { align-self: flex-start; margin-top: 3px; }
+.disk-bar .ant-progress { flex: 1; margin: 0; }
+@media (max-width: 560px) { .bulk-radio.row { grid-template-columns: 1fr; } }

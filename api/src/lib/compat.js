@@ -117,6 +117,7 @@ export async function compatSummary() {
   return {
     total: n(r.total), pending: n(r.pending), ok: n(r.ok), audio: n(r.audio), video: n(r.video),
     container: n(r.container), errors: n(r.errors), fixable: n(r.fixable), scanning: scanner.running, skipped: scanner.missing.size,
+    pendingList: true, // o painel pode pedir GET /admin/compat/pending
   };
 }
 

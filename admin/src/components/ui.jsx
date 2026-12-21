@@ -4,7 +4,9 @@ import { X, CheckCircle2, AlertTriangle, Info, Loader2 } from 'lucide-react';
 
 /* ---------------- Toasts ---------------- */
 
-const ToastCtx = createContext(() => {});
+// dentro do painel (AntdProvider) estes dois contextos passam a usar o message/modal do Ant Design;
+// os providers daqui só servem fora dele (ecrã de entrada)
+export const ToastCtx = createContext(() => {});
 export const useToast = () => useContext(ToastCtx);
 
 export function ToastProvider({ children }) {
@@ -70,7 +72,7 @@ export function Modal({ open, onClose, title, subtitle, children, footer, size =
 
 /* ---------------- Confirm ---------------- */
 
-const ConfirmCtx = createContext(async () => false);
+export const ConfirmCtx = createContext(async () => false);
 export const useConfirm = () => useContext(ConfirmCtx);
 
 export function ConfirmProvider({ children }) {

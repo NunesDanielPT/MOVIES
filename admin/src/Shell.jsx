@@ -9,6 +9,7 @@ import {
 import { AntdProvider } from './antd.jsx';
 import { api, formatSpeed, SITE_URL } from './api.js';
 import { useSite } from './App.jsx';
+import { DownloadTargetProvider } from './components/DownloadTarget.jsx';
 
 const COLLAPSED_KEY = 'movies.admin.navcollapsed';
 const OPEN_KEY = 'movies.admin.navopen';
@@ -115,7 +116,7 @@ export default function Shell({ me, onLogout, children }) {
             {side(collapsed)}
           </Layout.Sider>
         )}
-        <Layout.Content className="main">{children}</Layout.Content>
+        <Layout.Content className="main"><DownloadTargetProvider>{children}</DownloadTargetProvider></Layout.Content>
       </Layout>
     </AntdProvider>
   );

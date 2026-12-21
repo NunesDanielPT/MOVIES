@@ -4,18 +4,18 @@ import { Alert, App, Button, Modal, Spin, Tag, Tooltip } from 'antd';
 import { Film, Tv, Pencil, ScanSearch, HardDrive, FileWarning, Clock } from 'lucide-react';
 import { api, epCode } from '../api.js';
 
-/** os títulos sem ffprobe: a API nova diz porquê; a antiga só deixa ver quais (compat vazio na lista) */
-async function loadPending() {
-  try {
-    return (await api('/admin/compat/pending')).items;
-  } catch (e) {
-    if (!/404|não encontrad|not found/i.test(e.message)) throw e;
-  }
+/**
+ * Os títulos sem ffprobe. A API nova (pendingList no resumo) diz quais e porquê; com a antiga
+ * percorre a lista da Biblioteca aos poucos (páginas pequenas: a lista calcula o tamanho de cada
+ * ficheiro e páginas grandes davam 504) e pára assim que encontra os que faltam.
+ */
+async function loadPending({ hasList, expected }) {
+  if (hasList) return (await api('/admin/compat/pending')).items;
   const out = [];
-  for (let page = 1; page <= 40; page++) {
-    const d = await api(`/admin/media?limit=500&page=${page}`);
+  for (let page = 1; page <= 100; page++) {
+    const d = await api(`/admin/media?limit=100&page=${page}`);
     out.push(...d.items.filter((m) => m.compat === null).map((m) => ({ ...m, reason: 'unknown' })));
-    if (page >= (d.pages || 1)) break;
+    if (page >= (d.pages || 1) || (expected && out.length >= expected)) break;
   }
   return out;
 }
@@ -27,7 +27,7 @@ const REASON = {
 };
 
 /** Biblioteca → aviso "A analisar a biblioteca… faltam N" → "Ver quais" */
-export default function CompatPending({ open, onClose, onChanged }) {
+export default function CompatPending({ open, onClose, onChanged, hasList, expected }) {
   const { message } = App.useApp();
   const navigate = useNavigate();
   const [items, setItems] = useState(null);
@@ -38,8 +38,8 @@ export default function CompatPending({ open, onClose, onChanged }) {
     if (!open) return;
     setItems(null);
     setError('');
-    loadPending().then(setItems).catch((e) => setError(e.message));
-  }, [open]);
+    loadPending({ hasList, expected }).then(setItems).catch((e) => setError(e.message));
+  }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
 
   async function analyze(m) {
     setBusy((b) => ({ ...b, [m.id]: true }));
