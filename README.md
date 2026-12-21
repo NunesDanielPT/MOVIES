@@ -182,9 +182,9 @@ Um contentor à parte, `movies-whisper` ([`portainer/stack-whisper.yml`](portain
 - **Modelos**: `small` é rápido e cabe em qualquer gráfica; `medium` ou `large-v3-turbo` escrevem melhor e precisam de ~2–3 GB na gráfica (uma GTX 1650 tem 4 GB). Descarregam-se sozinhos na primeira vez.
 - **Sem gráfica NVIDIA**, o serviço corre no processador (int8), mas é lento: um filme pode demorar mais do que a duração dele. Por isso a opção vem desligada.
 
-### 🐜 Piloto Ant Design (painel)
+### 🐜 Ant Design (painel)
 
-A página **Utilizadores** do painel está feita em [Ant Design](https://ant.design) 6, com o tema escuro e as cores do painel (`admin/src/antd.jsx`): tabela com pesquisa, filtro por função, ordenação e paginação, e formulário com validação. O Ant Design só se descarrega quando se abre essa página (~270 KB comprimidos), por isso o resto do painel não fica mais pesado. A versão anterior continua em `/admin/utilizadores-classico` para comparar. É um teste: o resto do painel não mudou.
+O painel está a passar para [Ant Design](https://ant.design) 6, com o tema escuro e as cores do painel (`admin/src/antd.jsx`). Já estão feitas: **Utilizadores** (tabela com pesquisa, filtro por função, ordenação, paginação e formulário com validação), **Pedidos**, **Tarefas**, **Logs** e **Auditoria** (tabelas, filtros, janelas de detalhe com separadores e confirmações antes de apagar ou parar). Estas páginas carregam-se só quando se abrem (`antdPage` em `admin/src/App.jsx`) e partilham o mesmo pedaço do Ant Design (~270 KB comprimidos), por isso o resto do painel não fica mais pesado. A versão anterior de Utilizadores continua em `/admin/utilizadores-classico` para comparar.
 
 ### 🔌 Ligações
 

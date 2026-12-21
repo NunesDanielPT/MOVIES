@@ -12,21 +12,32 @@ import Login from './pages/Login.jsx';
 import Dashboard from './pages/Dashboard.jsx';
 import Torrents from './pages/Torrents.jsx';
 import Library from './pages/Library.jsx';
-import Requests from './pages/Requests.jsx';
 import UsersClassic from './pages/UsersClassic.jsx';
-// piloto Ant Design: carregado só quando se abre a página (o resto do painel não fica mais pesado)
-const UsersAntd = lazy(() => import('./pages/UsersAntd.jsx'));
 import Settings from './pages/Settings.jsx';
-import Tasks from './pages/Tasks.jsx';
 import Discover from './pages/Discover.jsx';
 import Disks from './pages/Disks.jsx';
 import Migration from './pages/Migration.jsx';
 import Mesh from './pages/Mesh.jsx';
 import Security from './pages/Security.jsx';
 import Traffic from './pages/Traffic.jsx';
-import Logs from './pages/Logs.jsx';
-import Audit from './pages/Audit.jsx';
 import { Spinner } from './components/ui.jsx';
+
+/**
+ * Páginas em Ant Design: cada uma é carregada só quando se abre, já dentro do tema (AntdProvider).
+ * O antd fica num pedaço partilhado entre elas, por isso o resto do painel não fica mais pesado.
+ */
+function antdPage(load) {
+  const Page = lazy(() => Promise.all([import('./antd.jsx'), load()])
+    .then(([{ AntdProvider }, m]) => ({ default: (props) => <AntdProvider><m.default {...props} /></AntdProvider> })));
+  return function AntdRoute(props) {
+    return <Suspense fallback={<div className="page"><div className="loading-block"><Spinner size={22} /></div></div>}><Page {...props} /></Suspense>;
+  };
+}
+const Users = antdPage(() => import('./pages/Users.jsx'));
+const Requests = antdPage(() => import('./pages/Requests.jsx'));
+const Tasks = antdPage(() => import('./pages/Tasks.jsx'));
+const Logs = antdPage(() => import('./pages/Logs.jsx'));
+const Audit = antdPage(() => import('./pages/Audit.jsx'));
 
 const SiteCtx = createContext({ siteName: 'MOVIESFLIX' });
 export const useSite = () => useContext(SiteCtx);
@@ -89,7 +100,7 @@ export default function App() {
             <Route path="/auditoria" element={<Audit />} />
             <Route path="/biblioteca" element={<Library />} />
             <Route path="/pedidos" element={<Requests />} />
-            <Route path="/utilizadores" element={<Suspense fallback={<div className="page"><div className="loading-block"><Spinner size={22} /></div></div>}><UsersAntd /></Suspense>} />
+            <Route path="/utilizadores" element={<Users />} />
             <Route path="/utilizadores-classico" element={<UsersClassic />} />
             <Route path="/seguranca" element={<Security />} />
             <Route path="/trafego" element={<Traffic />} />

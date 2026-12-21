@@ -1,17 +1,19 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ShieldCheck, Search, RefreshCw, ArrowRight, AlertTriangle, Copy } from 'lucide-react';
+import { ShieldCheck, RefreshCw, ArrowRight, AlertTriangle, Copy } from 'lucide-react';
+import { App, Button, Descriptions, Input, Modal, Select, Table, Tag, Tooltip } from 'antd';
 import { api, timeAgo } from '../api.js';
-import { Modal, Spinner, Empty, useToast } from '../components/ui.jsx';
+import { Empty } from '../components/ui.jsx';
 
 const ENTITY = { media: 'Título', series: 'Série', torrent: 'Torrent', request: 'Pedido', user: 'Utilizador', settings: 'Definições', disk: 'Disco', search: 'Pesquisa', migration: 'Migração', logs: 'Logs', system: 'Sistema' };
 
 export default function Audit() {
+  const { message } = App.useApp();
   const [items, setItems] = useState(null);
   const [facets, setFacets] = useState({ users: [], actions: [] });
   const [f, setF] = useState({ user: '', action: '', q: '' });
   const [more, setMore] = useState(true);
+  const [loadingMore, setLoadingMore] = useState(false);
   const [detail, setDetail] = useState(null);
-  const toast = useToast();
   const qTimer = useRef();
 
   const params = useCallback((extra = {}) => {
@@ -25,8 +27,8 @@ export default function Audit() {
       const r = await api(`/admin/audit?${params()}`);
       setItems(r);
       setMore(r.length >= 100);
-    } catch (e) { toast(e.message, 'error'); }
-  }, [params, toast]);
+    } catch (e) { message.error(e.message); }
+  }, [params, message]);
 
   useEffect(() => { api('/admin/audit/facets').then(setFacets).catch(() => {}); }, []);
   useEffect(() => {
@@ -35,12 +37,52 @@ export default function Audit() {
   }, [load, f.q]);
 
   async function loadMore() {
-    const r = await api(`/admin/audit?${params({ before: items[items.length - 1].id })}`);
-    setItems((l) => [...l, ...r]);
-    setMore(r.length >= 100);
+    setLoadingMore(true);
+    try {
+      const r = await api(`/admin/audit?${params({ before: items[items.length - 1].id })}`);
+      setItems((l) => [...l, ...r]);
+      setMore(r.length >= 100);
+    } catch (e) { message.error(e.message); } finally { setLoadingMore(false); }
   }
 
-  const set = (k) => (e) => setF((x) => ({ ...x, [k]: e.target.value }));
+  const set = (k) => (v) => setF((x) => ({ ...x, [k]: v?.target ? v.target.value : (v ?? '') }));
+
+  const columns = [
+    {
+      title: 'Quando', dataIndex: 'ts', width: 170,
+      render: (ts) => <div className="small"><div>{new Date(ts).toLocaleString('pt-PT')}</div><div className="muted">{timeAgo(ts)}</div></div>,
+    },
+    {
+      title: 'Utilizador', dataIndex: 'username', width: 150,
+      render: (u, a) => <div className="small"><b>{u || '—'}</b>{a.ip && <div className="muted mono">{a.ip}</div>}</div>,
+    },
+    {
+      title: 'Ação', dataIndex: 'label', width: 220,
+      render: (label, a) => <div className="small"><b>{label}</b><div className="mono muted">{a.action}</div></div>,
+    },
+    {
+      title: 'Sobre', key: 'entity', width: 240,
+      render: (_, a) => (
+        <span className="small">
+          {a.entity_type && <Tag>{ENTITY[a.entity_type] || a.entity_type}</Tag>}
+          {a.entity_name || <span className="mono muted">{a.entity_id || ''}</span>}
+        </span>
+      ),
+    },
+    {
+      title: 'Resumo', key: 'summary', ellipsis: true,
+      render: (_, a) => (
+        <div className="small audit-sum">
+          {a.summary && <div className="ellipsis" title={a.summary}>{a.summary}</div>}
+          {a.changes?.changes?.length > 0 && <div className="muted ellipsis">{a.changes.changes.slice(0, 3).map((c) => c.field).join(', ')}{a.changes.changes.length > 3 ? '…' : ''} alterado(s)</div>}
+        </div>
+      ),
+    },
+    {
+      title: 'Resultado', dataIndex: 'ok', width: 110, align: 'center',
+      render: (ok, a) => (ok ? <Tag color="success">{a.status || 'ok'}</Tag> : <Tag color="error">{a.status || 'erro'}</Tag>),
+    },
+  ];
 
   return (
     <div className="page">
@@ -51,44 +93,29 @@ export default function Audit() {
         </div>
       </div>
 
-      <div className="toolbar">
-        <select className="input w-sort" value={f.user} onChange={set('user')}>
-          <option value="">Todos os utilizadores</option>
-          {facets.users.map((u) => <option key={u} value={u}>{u}</option>)}
-        </select>
-        <select className="input w-action" value={f.action} onChange={set('action')}>
-          <option value="">Todas as ações</option>
-          {facets.actions.map((a) => <option key={a.action} value={a.action}>{a.label} ({a.n})</option>)}
-        </select>
-        <div className="search"><Search size={16} /><input placeholder="Título, utilizador, resumo…" value={f.q} onChange={set('q')} /></div>
-        <button className="icon-btn" onClick={load} title="Atualizar"><RefreshCw size={16} /></button>
+      <div className="antd-toolbar">
+        <Select
+          className="antd-w-200" value={f.user || undefined} onChange={set('user')} allowClear showSearch
+          placeholder="Todos os utilizadores" options={facets.users.map((u) => ({ value: u, label: u }))}
+        />
+        <Select
+          className="antd-w-280" value={f.action || undefined} onChange={set('action')} allowClear showSearch optionFilterProp="label"
+          placeholder="Todas as ações" options={facets.actions.map((a) => ({ value: a.action, label: `${a.label} (${a.n})` }))}
+        />
+        <Input.Search className="antd-w-280" allowClear placeholder="Título, utilizador, resumo…" value={f.q} onChange={set('q')} />
+        <Tooltip title="Atualizar"><Button icon={<RefreshCw size={15} />} onClick={load} /></Tooltip>
       </div>
 
       <div className="card table-card">
-        {!items ? <div className="loading-block"><Spinner size={22} /></div> : items.length === 0 ? (
-          <Empty icon={ShieldCheck} title="Sem registos">As ações feitas no painel aparecem aqui.</Empty>
-        ) : (
-          <table className="table audit-table">
-            <thead><tr><th className="w-time">Quando</th><th>Utilizador</th><th>Ação</th><th>Sobre</th><th>Resumo</th><th className="w-status-s">Resultado</th></tr></thead>
-            <tbody>
-              {items.map((a) => (
-                <tr key={a.id} className={a.ok ? '' : 'row-error'} onClick={() => setDetail(a)}>
-                  <td className="small"><div>{new Date(a.ts).toLocaleString('pt-PT')}</div><div className="muted">{timeAgo(a.ts)}</div></td>
-                  <td className="small"><b>{a.username || '—'}</b>{a.ip && <div className="muted mono">{a.ip}</div>}</td>
-                  <td><div className="small"><b>{a.label}</b></div><span className="mono small muted">{a.action}</span></td>
-                  <td className="small">{a.entity_type && <span className="tag">{ENTITY[a.entity_type] || a.entity_type}</span>} {a.entity_name || <span className="mono muted">{a.entity_id || ''}</span>}</td>
-                  <td className="small audit-sum">
-                    {a.summary && <div className="ellipsis" title={a.summary}>{a.summary}</div>}
-                    {a.changes?.changes?.length > 0 && <div className="muted ellipsis">{a.changes.changes.slice(0, 3).map((c) => c.field).join(', ')}{a.changes.changes.length > 3 ? '…' : ''} alterado(s)</div>}
-                  </td>
-                  <td>{a.ok ? <span className="pill pill-success">{a.status || 'ok'}</span> : <span className="pill pill-error">{a.status || 'erro'}</span>}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        )}
+        <Table
+          rowKey="id" size="middle" columns={columns} dataSource={items || []} loading={!items} pagination={false}
+          scroll={{ x: 1000 }} tableLayout="fixed"
+          rowClassName={(a) => `antd-row-click${a.ok ? '' : ' antd-row-error'}`}
+          onRow={(a) => ({ onClick: () => setDetail(a) })}
+          locale={{ emptyText: items ? <Empty icon={ShieldCheck} title="Sem registos">As ações feitas no painel aparecem aqui.</Empty> : ' ' }}
+        />
       </div>
-      {items && more && <div className="center mt"><button className="btn btn-ghost" onClick={loadMore}>Carregar mais</button></div>}
+      {items && more && items.length > 0 && <div className="center mt"><Button onClick={loadMore} loading={loadingMore}>Carregar mais</Button></div>}
       {detail && <AuditDetail a={detail} onClose={() => setDetail(null)} />}
     </div>
   );
@@ -101,28 +128,35 @@ function show(v) {
 }
 
 function AuditDetail({ a, onClose }) {
-  const toast = useToast();
+  const { message } = App.useApp();
   const changes = a.changes?.changes;
-  const copy = () => navigator.clipboard?.writeText(JSON.stringify(a, null, 2)).then(() => toast('Copiado', 'info'));
+  const copy = () => navigator.clipboard?.writeText(JSON.stringify(a, null, 2)).then(() => message.info('Copiado'));
   return (
-    <Modal open onClose={onClose} size="lg" title={a.label} subtitle={`${new Date(a.ts).toLocaleString('pt-PT')} · ${a.username || '—'}${a.ip ? ` · ${a.ip}` : ''} · ${a.action}`}>
-      <div className="kv">
-        <div className="kv-row"><span className="kv-k">Sobre</span><span className="kv-v">{ENTITY[a.entity_type] || a.entity_type || '—'} {a.entity_name && <b>{a.entity_name}</b>} {a.entity_id && <span className="mono small muted">{a.entity_id}</span>}</span></div>
-        {a.summary && <div className="kv-row"><span className="kv-k">Resumo</span><span className="kv-v">{a.summary}</span></div>}
-        <div className="kv-row"><span className="kv-k">Resultado</span><span className="kv-v">{a.ok ? <span className="ok">sucesso ({a.status || 200})</span> : <span className="err"><AlertTriangle size={13} />falhou ({a.status})</span>}</span></div>
-      </div>
+    <Modal
+      open onCancel={onClose} footer={null} width={880}
+      title={<div><div>{a.label}</div><div className="small muted antd-modal-sub">{`${new Date(a.ts).toLocaleString('pt-PT')} · ${a.username || '—'}${a.ip ? ` · ${a.ip}` : ''} · ${a.action}`}</div></div>}
+    >
+      <Descriptions
+        column={1} size="small" bordered
+        items={[
+          { key: 'about', label: 'Sobre', children: <span>{ENTITY[a.entity_type] || a.entity_type || '—'} {a.entity_name && <b>{a.entity_name}</b>} {a.entity_id && <span className="mono small muted">{a.entity_id}</span>}</span> },
+          ...(a.summary ? [{ key: 'sum', label: 'Resumo', children: a.summary }] : []),
+          { key: 'res', label: 'Resultado', children: a.ok ? <span className="ok">sucesso ({a.status || 200})</span> : <span className="err"><AlertTriangle size={13} />falhou ({a.status})</span> },
+        ]}
+      />
 
       {changes?.length > 0 && (
         <>
           <div className="section-label mt">O que mudou</div>
-          <table className="table changes">
-            <thead><tr><th>Campo</th><th>Antes</th><th /><th>Depois</th></tr></thead>
-            <tbody>
-              {changes.map((c) => (
-                <tr key={c.field}><td className="mono small"><b>{c.field}</b></td><td className="small chg-before">{show(c.before)}</td><td><ArrowRight size={14} className="muted" /></td><td className="small chg-after">{show(c.after)}</td></tr>
-              ))}
-            </tbody>
-          </table>
+          <Table
+            rowKey="field" size="small" pagination={false} dataSource={changes}
+            columns={[
+              { title: 'Campo', dataIndex: 'field', width: 180, render: (v) => <b className="mono small">{v}</b> },
+              { title: 'Antes', dataIndex: 'before', render: (v) => <span className="small chg-before">{show(v)}</span> },
+              { title: '', key: 'arrow', width: 34, render: () => <ArrowRight size={14} className="muted" /> },
+              { title: 'Depois', dataIndex: 'after', render: (v) => <span className="small chg-after">{show(v)}</span> },
+            ]}
+          />
         </>
       )}
       {a.changes && !changes && (a.changes.before || a.changes.after) && (
@@ -134,7 +168,10 @@ function AuditDetail({ a, onClose }) {
       {a.meta && (
         <>
           <div className="section-label mt">Pedido (body / query / resultado)</div>
-          <div className="pre-wrap"><button className="icon-btn pre-copy" onClick={copy} title="Copiar tudo"><Copy size={13} /></button><pre className="pre">{JSON.stringify(a.meta, null, 2)}</pre></div>
+          <div className="pre-wrap">
+            <Tooltip title="Copiar tudo"><Button className="pre-copy" size="small" type="text" icon={<Copy size={13} />} onClick={copy} /></Tooltip>
+            <pre className="pre">{JSON.stringify(a.meta, null, 2)}</pre>
+          </div>
         </>
       )}
     </Modal>

@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  ScrollText, ArrowDownLeft, ArrowUpRight, Search, RefreshCw, Trash2, Activity, AlertTriangle, CheckCircle2, Copy, Wifi, Globe, Clock, Clapperboard,
+  ScrollText, ArrowDownLeft, ArrowUpRight, RefreshCw, Trash2, Activity, AlertTriangle, CheckCircle2, Copy, Wifi, Globe, Clock, Clapperboard,
 } from 'lucide-react';
+import { App, Button, Card, Input, Modal, Popconfirm, Segmented, Select, Spin, Switch, Table, Tabs, Tag, Tooltip } from 'antd';
 import { api, timeAgo } from '../api.js';
-import { Modal, Segmented, Spinner, Empty, useToast, useConfirm } from '../components/ui.jsx';
+import { Empty } from '../components/ui.jsx';
 
 const fmtSecs = (sec) => {
   const t = Math.round(Number(sec) || 0);
@@ -17,14 +18,52 @@ const fmtTs = (ts) => {
   return { time: d.toLocaleTimeString('pt-PT', { hour12: false }) + '.' + String(d.getMilliseconds()).padStart(3, '0'), date: d.toLocaleDateString('pt-PT') };
 };
 
+const jobTone = (l) => (l.ok ? 'success' : l.error_code === 'CANCELADA' ? 'default' : 'error');
+
+const LOG_COLUMNS = [
+  {
+    title: 'Quando', dataIndex: 'ts', width: 180,
+    render: (ts) => { const t = fmtTs(ts); return <span className="mono small nowrap"><span>{t.time}</span><span className="muted log-date">{t.date}</span></span>; },
+  },
+  {
+    title: '', dataIndex: 'direction', width: 40, align: 'center',
+    render: (d) => (d === 'job' ? <Clapperboard size={16} className="dir-job" title="Conversão (ffmpeg)" /> : d === 'out' ? <ArrowUpRight size={16} className="dir-out" title="Enviado" /> : <ArrowDownLeft size={16} className="dir-in" title="Recebido" />),
+  },
+  { title: 'Origem', dataIndex: 'source', width: 130, ellipsis: true, render: (v) => <Tag className="antd-tag-ellipsis" title={v}>{v}</Tag> },
+  {
+    title: 'Pedido', key: 'req',
+    render: (_, l) => {
+      const target = l.direction === 'job' ? (l.path || '') : `${l.direction === 'out' ? `${l.host}${l.port ? `:${l.port}` : ''}` : ''}${l.path || ''}`;
+      return (
+        <div className="log-req">
+          <span className={`method m-${(l.method || '').toLowerCase()}`}>{l.method}</span>
+          <span className="mono small ellipsis" title={l.url}>{target}</span>
+        </div>
+      );
+    },
+  },
+  {
+    title: 'Estado', key: 'status', width: 96, align: 'center',
+    render: (_, l) => (l.direction === 'job'
+      ? <Tag color={jobTone(l)}>{l.ok ? 'OK' : l.error_code}</Tag>
+      : l.status ? <Tag color={l.ok ? 'success' : 'error'}>{l.status}</Tag> : <Tag color="error">{l.error_code || 'falhou'}</Tag>),
+  },
+  {
+    title: 'Duração', dataIndex: 'duration_ms', width: 90, align: 'right',
+    render: (ms, l) => <span className="mono small nowrap">{ms != null ? (l.direction === 'job' ? fmtSecs(ms / 1000) : `${ms} ms`) : '—'}</span>,
+  },
+  { title: 'Utilizador', dataIndex: 'username', width: 110, ellipsis: true, render: (u) => <span className="small" title={u || ''}>{u || <span className="muted">—</span>}</span> },
+  { title: 'Erro', dataIndex: 'error_message', width: 220, ellipsis: true, render: (m) => <span className="small" title={m || ''}>{m ? <span className="log-errmsg">{m}</span> : <span className="muted">—</span>}</span> },
+];
+
 export default function Logs() {
-  const toast = useToast();
-  const confirm = useConfirm();
+  const { message } = App.useApp();
   const [items, setItems] = useState(null);
   const [stats, setStats] = useState(null);
   const [filter, setFilter] = useState({ ok: '', direction: '', source: '', q: '' });
   const [auto, setAuto] = useState(false);
   const [more, setMore] = useState(true);
+  const [loadingMore, setLoadingMore] = useState(false);
   const [detail, setDetail] = useState(null);
   const [diag, setDiag] = useState(null);
   const [diagLoading, setDiagLoading] = useState(false);
@@ -42,8 +81,8 @@ export default function Logs() {
       setItems(r.items);
       setMore(r.items.length >= 100);
       api('/admin/logs/stats').then(setStats).catch(() => {});
-    } catch (e) { toast(e.message, 'error'); }
-  }, [params, toast]);
+    } catch (e) { message.error(e.message); }
+  }, [params, message]);
 
   useEffect(() => {
     clearTimeout(qTimer.current);
@@ -57,25 +96,29 @@ export default function Logs() {
   }, [auto, load]);
 
   async function loadMore() {
-    const last = items[items.length - 1];
-    const r = await api(`/admin/logs?${params({ before: last.id })}`);
-    setItems((l) => [...l, ...r.items]);
-    setMore(r.items.length >= 100);
+    setLoadingMore(true);
+    try {
+      const last = items[items.length - 1];
+      const r = await api(`/admin/logs?${params({ before: last.id })}`);
+      setItems((l) => [...l, ...r.items]);
+      setMore(r.items.length >= 100);
+    } catch (e) { message.error(e.message); } finally { setLoadingMore(false); }
   }
 
   async function clear() {
-    if (!(await confirm({ title: 'Limpar todos os logs?', message: 'Os logs dos pedidos são apagados. A auditoria não é afetada.', confirmLabel: 'Limpar', danger: true }))) return;
-    await api('/admin/logs', { method: 'DELETE' });
-    toast('Logs limpos');
-    load();
+    try {
+      await api('/admin/logs', { method: 'DELETE' });
+      message.success('Logs limpos');
+      load();
+    } catch (e) { message.error(e.message); }
   }
 
   async function runDiag() {
     setDiagLoading(true);
-    try { setDiag(await api('/admin/diagnostics/network', { method: 'POST' })); } catch (e) { toast(e.message, 'error'); } finally { setDiagLoading(false); }
+    try { setDiag(await api('/admin/diagnostics/network', { method: 'POST' })); } catch (e) { message.error(e.message); } finally { setDiagLoading(false); }
   }
 
-  const set = (k) => (v) => setFilter((f) => ({ ...f, [k]: v?.target ? v.target.value : v }));
+  const set = (k) => (v) => setFilter((f) => ({ ...f, [k]: v?.target ? v.target.value : (v ?? '') }));
   const sources = [...new Set((stats?.bySource || []).map((s) => s.source))];
 
   return (
@@ -86,8 +129,10 @@ export default function Logs() {
           <p className="muted">Tudo o que a API recebe e pede a outros serviços (IMDb, API de filmes, Torznab, uTorrent, OpenSubtitles…), com headers, payloads, hosts e erros.</p>
         </div>
         <div className="head-actions">
-          <button className="btn btn-ghost" onClick={runDiag} disabled={diagLoading}>{diagLoading ? <Spinner /> : <Wifi size={16} />}Diagnóstico de rede</button>
-          <button className="btn btn-danger-ghost" onClick={clear}><Trash2 size={15} />Limpar</button>
+          <Button icon={<Wifi size={16} />} loading={diagLoading} onClick={runDiag}>Diagnóstico de rede</Button>
+          <Popconfirm title="Limpar todos os logs?" description="Os logs dos pedidos são apagados. A auditoria não é afetada." okText="Limpar" cancelText="Cancelar" okButtonProps={{ danger: true }} onConfirm={clear}>
+            <Button danger icon={<Trash2 size={15} />}>Limpar</Button>
+          </Popconfirm>
         </div>
       </div>
 
@@ -108,8 +153,8 @@ export default function Logs() {
           <div className="section-label">Erros mais frequentes (24 h)</div>
           {stats.topErrors.map((e, i) => (
             <button key={i} className="top-error" onClick={() => setFilter((f) => ({ ...f, ok: '0', source: e.source }))}>
-              <span className="pill pill-error"><span className="pill-dot" />{e.code}</span>
-              <span className="tag">{e.source}</span>
+              <Tag color="error">{e.code}</Tag>
+              <Tag>{e.source}</Tag>
               <span className="grow ellipsis small">{e.message || '—'}</span>
               <span className="mono small">{e.n}×</span>
               <span className="small muted">{timeAgo(e.last)}</span>
@@ -118,58 +163,28 @@ export default function Logs() {
         </div>
       )}
 
-      <div className="toolbar">
+      <div className="antd-toolbar">
         <Segmented value={filter.ok} onChange={set('ok')} options={[{ value: '', label: 'Todos' }, { value: '0', label: 'Erros' }, { value: '1', label: 'Sucesso' }]} />
-        <Segmented value={filter.direction} onChange={set('direction')} options={[{ value: '', label: 'Tudo' }, { value: 'in', label: 'Recebidos', icon: ArrowDownLeft }, { value: 'out', label: 'Enviados', icon: ArrowUpRight }, { value: 'job', label: 'Conversões', icon: Clapperboard }]} />
-        <select className="input w-sort" value={filter.source} onChange={set('source')}>
-          <option value="">Todas as origens</option>
-          {sources.map((s) => <option key={s} value={s}>{s}</option>)}
-        </select>
-        <div className="search"><Search size={16} /><input placeholder="URL, host, erro, utilizador…" value={filter.q} onChange={set('q')} /></div>
-        <label className="check-inline"><input type="checkbox" checked={auto} onChange={(e) => setAuto(e.target.checked)} /><span>Atualizar a cada 5 s</span></label>
-        <button className="icon-btn" onClick={load} title="Atualizar"><RefreshCw size={16} /></button>
+        <Segmented
+          value={filter.direction} onChange={set('direction')}
+          options={[{ value: '', label: 'Tudo' }, { value: 'in', label: 'Recebidos', icon: <ArrowDownLeft size={14} /> }, { value: 'out', label: 'Enviados', icon: <ArrowUpRight size={14} /> }, { value: 'job', label: 'Conversões', icon: <Clapperboard size={14} /> }]}
+        />
+        <Select className="antd-w-200" value={filter.source || undefined} onChange={set('source')} allowClear showSearch placeholder="Todas as origens" options={sources.map((x) => ({ value: x, label: x }))} />
+        <Input.Search className="antd-w-280" allowClear placeholder="URL, host, erro, utilizador…" value={filter.q} onChange={set('q')} />
+        <label className="antd-switch-label"><Switch size="small" checked={auto} onChange={setAuto} />Atualizar a cada 5 s</label>
+        <Tooltip title="Atualizar"><Button icon={<RefreshCw size={15} />} onClick={load} /></Tooltip>
       </div>
 
       <div className="card table-card logs-wrap">
-        {!items ? <div className="loading-block"><Spinner size={22} /></div> : items.length === 0 ? (
-          <Empty icon={ScrollText} title="Sem logs">Nada corresponde aos filtros.</Empty>
-        ) : (
-          <table className="table logs-table">
-            <colgroup>
-              <col className="c-time" /><col className="c-dir" /><col className="c-src" /><col /><col className="c-status" /><col className="c-ms" /><col className="c-user" /><col className="c-err" />
-            </colgroup>
-            <thead>
-              <tr><th>Quando</th><th /><th>Origem</th><th>Pedido</th><th className="ta-c">Estado</th><th className="ta-r">Duração</th><th>Utilizador</th><th>Erro</th></tr>
-            </thead>
-            <tbody>
-              {items.map((l) => {
-                const t = fmtTs(l.ts);
-                const target = l.direction === 'job' ? (l.path || '') : `${l.direction === 'out' ? `${l.host}${l.port ? `:${l.port}` : ''}` : ''}${l.path || ''}`;
-                return (
-                  <tr key={l.id} className={l.ok ? '' : 'row-error'} onClick={() => setDetail(l.id)}>
-                    <td className="mono small nowrap"><span>{t.time}</span><span className="muted log-date">{t.date}</span></td>
-                    <td className="ta-c">{l.direction === 'job' ? <Clapperboard size={16} className="dir-job" title="Conversão (ffmpeg)" /> : l.direction === 'out' ? <ArrowUpRight size={16} className="dir-out" title="Enviado" /> : <ArrowDownLeft size={16} className="dir-in" title="Recebido" />}</td>
-                    <td><span className="tag ellipsis-tag" title={l.source}>{l.source}</span></td>
-                    <td>
-                      <div className="log-req">
-                        <span className={`method m-${(l.method || '').toLowerCase()}`}>{l.method}</span>
-                        <span className="mono small ellipsis" title={l.url}>{target}</span>
-                      </div>
-                    </td>
-                    <td className="ta-c">{l.direction === 'job'
-                      ? <span className={`pill pill-${l.ok ? 'success' : l.error_code === 'CANCELADA' ? 'muted' : 'error'}`}>{l.ok ? 'OK' : l.error_code}</span>
-                      : l.status ? <span className={`pill pill-${l.ok ? 'success' : 'error'}`}>{l.status}</span> : <span className="pill pill-error">{l.error_code || 'falhou'}</span>}</td>
-                    <td className="mono small ta-r nowrap">{l.duration_ms != null ? (l.direction === 'job' ? fmtSecs(l.duration_ms / 1000) : `${l.duration_ms} ms`) : '—'}</td>
-                    <td className="small ellipsis" title={l.username || ''}>{l.username || <span className="muted">—</span>}</td>
-                    <td className="small ellipsis" title={l.error_message || ''}>{l.error_message ? <span className="log-errmsg">{l.error_message}</span> : <span className="muted">—</span>}</td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        )}
+        <Table
+          rowKey="id" size="small" columns={LOG_COLUMNS} dataSource={items || []} loading={!items} pagination={false}
+          scroll={{ x: 1100 }} tableLayout="fixed"
+          rowClassName={(l) => `antd-row-click${l.ok ? '' : ' antd-row-error'}`}
+          onRow={(l) => ({ onClick: () => setDetail(l.id) })}
+          locale={{ emptyText: items ? <Empty icon={ScrollText} title="Sem logs">Nada corresponde aos filtros.</Empty> : ' ' }}
+        />
       </div>
-      {items && more && <div className="center mt"><button className="btn btn-ghost" onClick={loadMore}>Carregar mais</button></div>}
+      {items && more && items.length > 0 && <div className="center mt"><Button onClick={loadMore} loading={loadingMore}>Carregar mais</Button></div>}
 
       {detail && <LogDetail id={detail} onClose={() => setDetail(null)} />}
     </div>
@@ -187,11 +202,7 @@ function Stat({ icon: Icon, label, value, tone = 'muted' }) {
 
 function DiagCard({ diag, onClose }) {
   return (
-    <div className="card pad diag">
-      <div className="card-head">
-        <h3><Wifi size={17} />Diagnóstico de rede</h3>
-        <button className="btn btn-sm btn-ghost" onClick={onClose}>Fechar</button>
-      </div>
+    <Card className="diag mb" size="small" title={<span className="antd-card-title"><Wifi size={17} />Diagnóstico de rede</span>} extra={<Button size="small" onClick={onClose}>Fechar</Button>}>
       <table className="table">
         <thead><tr><th>Serviço</th><th>Host</th><th>DNS do sistema</th><th>DNS {diag.fallbackServers.join(' / ')}</th><th>HTTP</th></tr></thead>
         <tbody>
@@ -207,18 +218,27 @@ function DiagCard({ diag, onClose }) {
         </tbody>
       </table>
       <p className="small muted mt-s">Se o DNS do sistema falhar mas o DNS {diag.fallbackServers[0]} funcionar, a API já usa o segundo sozinha. Se os dois falharem, o contentor não tem saída para a internet (firewall/rede).</p>
-    </div>
+    </Card>
+  );
+}
+
+/** janela de detalhe (antd) com título e subtítulo */
+function DetailModal({ title, sub, onClose, children }) {
+  return (
+    <Modal open onCancel={onClose} footer={null} width={900} title={<div><div className="antd-modal-title">{title}</div>{sub && <div className="small muted antd-modal-sub">{sub}</div>}</div>}>
+      {children}
+    </Modal>
   );
 }
 
 function LogDetail({ id, onClose }) {
-  const toast = useToast();
+  const { message } = App.useApp();
   const [l, setL] = useState(null);
   const [tab, setTab] = useState('resumo');
-  useEffect(() => { api(`/admin/logs/${id}`).then(setL).catch((e) => { toast(e.message, 'error'); onClose(); }); /* eslint-disable-next-line */ }, [id]);
+  useEffect(() => { api(`/admin/logs/${id}`).then(setL).catch((e) => { message.error(e.message); onClose(); }); /* eslint-disable-next-line */ }, [id]);
 
   const d = l?.details || {};
-  const copy = (text) => navigator.clipboard?.writeText(typeof text === 'string' ? text : JSON.stringify(text, null, 2)).then(() => toast('Copiado', 'info'));
+  const copy = (text) => navigator.clipboard?.writeText(typeof text === 'string' ? text : JSON.stringify(text, null, 2)).then(() => message.info('Copiado'));
   if (l?.direction === 'job') return <ConversionDetail l={l} d={d} onClose={onClose} copy={copy} />;
   const tabs = [
     { value: 'resumo', label: 'Resumo' },
@@ -230,14 +250,14 @@ function LogDetail({ id, onClose }) {
   ];
 
   return (
-    <Modal open onClose={onClose} size="lg" title={l ? `${l.method} ${l.direction === 'out' ? `${l.host}${l.port ? `:${l.port}` : ''}` : ''}${l.path || ''}` : 'Log'} subtitle={l ? `${new Date(l.ts).toLocaleString('pt-PT')} · ${l.direction === 'out' ? 'enviado pela API' : 'recebido pela API'} · ${l.source}` : ''}>
-      {!l ? <div className="loading-block"><Spinner /></div> : (
+    <DetailModal onClose={onClose} title={l ? `${l.method} ${l.direction === 'out' ? `${l.host}${l.port ? `:${l.port}` : ''}` : ''}${l.path || ''}` : 'Log'} sub={l ? `${new Date(l.ts).toLocaleString('pt-PT')} · ${l.direction === 'out' ? 'enviado pela API' : 'recebido pela API'} · ${l.source}` : ''}>
+      {!l ? <div className="loading-block"><Spin /></div> : (
         <>
-          <Segmented value={tab} onChange={setTab} options={tabs} />
+          <Tabs size="small" activeKey={tab} onChange={setTab} items={tabs.map((t) => ({ key: t.value, label: t.label }))} />
           <div className="mt-s">
             {tab === 'resumo' && (
               <div className="kv">
-                <KV k="Estado" v={l.status ? <span className={`pill pill-${l.ok ? 'success' : 'error'}`}>{l.status}</span> : <span className="pill pill-error">sem resposta</span>} />
+                <KV k="Estado" v={l.status ? <Tag color={l.ok ? 'success' : 'error'}>{l.status}</Tag> : <Tag color="error">sem resposta</Tag>} />
                 <KV k="Direção" v={l.direction === 'out' ? 'Enviado (API → serviço externo)' : 'Recebido (browser → API)'} />
                 <KV k="Origem" v={l.source} />
                 <KV k="Método" v={l.method} />
@@ -258,7 +278,7 @@ function LogDetail({ id, onClose }) {
           </div>
         </>
       )}
-    </Modal>
+    </DetailModal>
   );
 }
 
@@ -267,7 +287,7 @@ function KV({ k, v, copy, onCopy }) {
     <div className="kv-row">
       <span className="kv-k">{k}</span>
       <span className="kv-v">{v}</span>
-      {copy && <button className="icon-btn" onClick={() => onCopy(copy)}><Copy size={13} /></button>}
+      {copy && <Button size="small" type="text" icon={<Copy size={13} />} onClick={() => onCopy(copy)} />}
     </div>
   );
 }
@@ -292,7 +312,7 @@ function Pre({ value, onCopy }) {
   const text = typeof value === 'string' ? value : JSON.stringify(value, null, 2);
   return (
     <div className="pre-wrap">
-      <button className="icon-btn pre-copy" onClick={() => onCopy(text)} title="Copiar"><Copy size={13} /></button>
+      <Tooltip title="Copiar"><Button className="pre-copy" size="small" type="text" icon={<Copy size={13} />} onClick={() => onCopy(text)} /></Tooltip>
       <pre className="pre">{text}</pre>
     </div>
   );
@@ -308,12 +328,12 @@ function ConversionDetail({ l, d, onClose, copy }) {
   const tabs = [{ value: 'resumo', label: 'Resumo' }, ...attempts.map((a, i) => ({ value: `a${i}`, label: `Tentativa ${i + 1}` })), { value: 'json', label: 'JSON' }];
   const v = inp.video || {};
   return (
-    <Modal open onClose={onClose} size="lg" title={l.path || 'Conversão'} subtitle={`${new Date(l.ts).toLocaleString('pt-PT')} · conversão ffmpeg${l.host ? ` · ${l.host}` : ''}`}>
-      <Segmented value={tab} onChange={setTab} options={tabs} />
+    <DetailModal onClose={onClose} title={l.path || 'Conversão'} sub={`${new Date(l.ts).toLocaleString('pt-PT')} · conversão ffmpeg${l.host ? ` · ${l.host}` : ''}`}>
+      <Tabs size="small" activeKey={tab} onChange={setTab} items={tabs.map((t) => ({ key: t.value, label: t.label }))} />
       <div className="mt-s">
         {tab === 'resumo' && (
           <div className="kv">
-            <KV k="Resultado" v={<span className={`pill pill-${l.ok ? 'success' : l.error_code === 'CANCELADA' ? 'muted' : 'error'}`}>{l.ok ? 'Convertido' : l.error_code}</span>} />
+            <KV k="Resultado" v={<Tag color={jobTone(l)}>{l.ok ? 'Convertido' : l.error_code}</Tag>} />
             {l.error_message && <KV k={l.ok ? 'Aviso' : 'Erro'} v={<span className={l.ok ? 'warn' : 'err'}>{l.error_message}</span>} />}
             <KV k="Duração" v={<span className={short ? 'err' : ''}><b>{inp.durationText || '—'}</b> no original → <b>{out.durationText || '—'}</b> no MP4</span>} />
             <KV k="Tamanho" v={`${fmtSize(inp.size)} → ${fmtSize(out.size)}`} />
@@ -340,6 +360,6 @@ function ConversionDetail({ l, d, onClose, copy }) {
         ))}
         {tab === 'json' && <Pre value={l} onCopy={copy} />}
       </div>
-    </Modal>
+    </DetailModal>
   );
 }
