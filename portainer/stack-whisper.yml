@@ -1,0 +1,43 @@
+# ─────────────────────────────────────────────────────────────────────────────
+# MOVIESFLIX — Whisper (OPCIONAL): reconhecimento de voz para as legendas
+#
+# Só vale a pena num servidor com gráfica NVIDIA (ex.: GTX 1650): um filme demora minutos.
+# Sem gráfica também funciona (no processador), mas um filme pode demorar mais do que a duração dele.
+# Sem este stack tudo continua a funcionar: as legendas acertam-se só pela deteção de voz no som.
+#
+# 1. Portainer → Stacks → Add stack → cola este ficheiro → Deploy (no MESMO servidor do movies-api,
+#    ou noutro — aí muda o URL no painel para http://IP:9000 e abre a porta em baixo).
+# 2. Admin → Definições → Whisper → liga "Usar o Whisper nas legendas" → Testar ligação → Guardar.
+#
+# Precisa (só com NVIDIA): driver NVIDIA recente (≥ 535) e o NVIDIA Container Toolkit no servidor.
+# SEM gráfica NVIDIA: apaga o bloco "deploy:" em baixo (senão o Docker recusa arrancar o contentor).
+# Os modelos (0,5–3 GB) descarregam-se sozinhos na 1.ª vez para ${DATA_PATH}/whisper-models.
+# ─────────────────────────────────────────────────────────────────────────────
+services:
+  movies-whisper:
+    image: ghcr.io/${GHCR_OWNER:-nunesdanielpt}/movies-whisper:${TAG:-latest}
+    container_name: movies-whisper
+    restart: unless-stopped
+    environment:
+      TZ: ${TZ:-Europe/Lisbon}
+      WHISPER_DEVICE: ${WHISPER_DEVICE:-auto}          # auto | cuda | cpu
+      WHISPER_MODEL: ${WHISPER_MODEL:-small}           # o painel escolhe o modelo em cada pedido; este é o de reserva
+      WHISPER_IDLE_UNLOAD: ${WHISPER_IDLE_UNLOAD:-300} # liberta a memória da gráfica após 5 min parado (fica para o NVENC)
+    volumes:
+      - ${DATA_PATH:-/srv/moviesflix}/whisper-models:/models
+    # ports:
+    #   - "9000:9000"   # só se o movies-api estiver noutra máquina
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]
+    networks: [movies]
+
+networks:
+  movies:
+    # a rede do stack principal (o movies-api chega aqui por http://movies-whisper:9000)
+    name: ${NETWORK_NAME:-movies}
+    external: true

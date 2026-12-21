@@ -172,6 +172,20 @@ Legendas com atraso ou adiantamento corrigem-se sozinhas (`api/src/lib/subalign.
 - **Limites do OpenSubtitles**: os pedidos vão numa fila única, com pelo menos 1 s entre eles e a respeitar o `Retry-After` quando o servidor responde 429/503. As pesquisas ficam em cache 1 h e as legendas descarregadas ficam em memória. Os downloads por dia contam-se (Definições → *Downloads por dia*, `OPENSUBTITLES_DAILY_LIMIT`, 100 por defeito). As tarefas automáticas só gastam metade e no máximo 3 por título, e cada título só volta a ser tentado 30 dias depois. Se o servidor disser que o limite da conta acabou, as tarefas automáticas param até ao dia seguinte (UTC); à mão ainda podes tentar.
 - Títulos importados antes desta versão e já convertidos não têm o hash do original. Para esses, a procura faz-se só por IMDb/release.
 
+#### 🎙️ Whisper (opcional, melhor com gráfica NVIDIA)
+
+Um contentor à parte, `movies-whisper` ([`portainer/stack-whisper.yml`](portainer/stack-whisper.yml), faster-whisper), ouve o filme e devolve o que é dito, com o tempo de cada palavra. Liga-se em **Definições → Whisper**. **Desligado** (por defeito, ou num servidor sem gráfica), tudo funciona como antes, só com a deteção de voz no som.
+
+- **Acertar legendas difíceis.** Quando a deteção pelo som fica "sem confiança" ou acha que a legenda é "de outra versão" (música alta, cenas de ação, pouco diálogo), compara-se outra vez com as palavras do Whisper, que são exatas. Com isto acerta também o atraso e a velocidade (25 fps) nesses casos, e confirma as legendas que são mesmo de outra versão. Na troca pelo OpenSubtitles, as candidatas também são comparadas com o Whisper.
+- **Gerar legendas.** No editor há o botão *Gerar com o Whisper*, na língua falada ou traduzida para inglês (o Whisper só traduz para inglês). Se o título não tem legenda, a gerada fica a padrão; senão, entra como outra língua. Uma legenda a sério na mesma língua nunca é substituída. Com *Gerar sozinho para os títulos sem legenda*, isto corre em Tarefas para os títulos que ficaram sem nenhuma.
+- **Uma vez por ficheiro.** O que o Whisper ouviu fica em cache (`/cache/whisper`), por isso a segunda vez é instantânea. O serviço faz um pedido de cada vez e liberta a memória da gráfica 5 minutos depois, para não estorvar a conversão com NVENC.
+- **Modelos**: `small` é rápido e cabe em qualquer gráfica; `medium` ou `large-v3-turbo` escrevem melhor e precisam de ~2–3 GB na gráfica (uma GTX 1650 tem 4 GB). Descarregam-se sozinhos na primeira vez.
+- **Sem gráfica NVIDIA**, o serviço corre no processador (int8), mas é lento: um filme pode demorar mais do que a duração dele. Por isso a opção vem desligada.
+
+### 🔌 Ligações
+
+No topo de **Definições**, o quadro *Ligações* mostra se a API consegue falar com cada serviço: MySQL, Redis, uTorrent, Jackett/Torznab e Whisper. Para cada um mostra o estado (ligado, com aviso, sem ligação ou desligado), o endereço (sem palavras-passe), o motivo quando falha e o tempo de resposta. Os testes correm todos ao mesmo tempo, cada um com um limite de 7 s, e o quadro atualiza-se sozinho de 30 em 30 s enquanto a página está aberta (`GET /api/admin/connections`).
+
 ### 🎬 IMDb
 
  a pesquisa usa o endpoint público `https://v3.sg.media-imdb.com/suggestion/x/{search}.json?includeVideos=0` (título, ano, poster — sem chave). Com uma chave OMDb opcional também preenche rating, sinopse e géneros; nos filmes vindos da API YTS esses dados já vêm incluídos.

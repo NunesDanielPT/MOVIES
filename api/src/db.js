@@ -385,6 +385,7 @@ const COLUMNS = [
   ['media', 'subtitle_src', 'VARCHAR(40) NULL'],
   ['media', 'subtitle_fix_at', 'DATETIME NULL'],
   ['media', 'subtitle_fix_tried', 'VARCHAR(600) NULL'],
+  ['media', 'whisper_at', 'DATETIME NULL'],          // quando o Whisper gerou (ou tentou gerar) uma legenda
   // onde o vídeo começa a sério (segundos): salta publicidade/lixo do início sem mexer no ficheiro
   ['media', 'start_at', 'FLOAT NULL'],
   // língua da legenda padrão (a de media.subtitle), ex.: por, eng

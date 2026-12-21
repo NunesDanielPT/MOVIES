@@ -1264,3 +1264,17 @@ input[type='checkbox'], input[type='radio'] { accent-color: var(--accent); width
 .sync-state { margin: 2px 0; }
 .sync-state.ok b { color: var(--success); }
 .sync-state.warn b { color: var(--warn); }
+
+/* Definições → Ligações */
+.conn-head { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 10px; }
+.conn-head .section-title { margin: 0; }
+.conn-table-wrap { overflow-x: auto; border: 1px solid var(--border); border-radius: 12px; }
+.conn-table td { vertical-align: top; }
+.conn-table .num { text-align: right; white-space: nowrap; }
+.conn-table td.mono { word-break: break-all; }
+.conn-state { display: inline-flex; align-items: center; gap: 8px; font-weight: 700; font-size: 13px; white-space: nowrap; }
+.conn-dot { width: 8px; height: 8px; border-radius: 50%; flex: none; }
+.conn-state.ok { color: var(--success); } .conn-state.ok .conn-dot { background: var(--success); box-shadow: 0 0 0 3px var(--success-soft); }
+.conn-state.warn { color: var(--warn); } .conn-state.warn .conn-dot { background: var(--warn); box-shadow: 0 0 0 3px var(--warn-soft); }
+.conn-state.error { color: var(--error); } .conn-state.error .conn-dot { background: var(--error); box-shadow: 0 0 0 3px var(--error-soft); }
+.conn-state.off { color: var(--muted); } .conn-state.off .conn-dot { background: var(--muted); opacity: 0.5; }

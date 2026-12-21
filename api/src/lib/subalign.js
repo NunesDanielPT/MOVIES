@@ -16,6 +16,10 @@
  * Troca (findReplacement): com 'mismatch'/'unsure', procura outra no OpenSubtitles — primeiro as feitas para
  * este ficheiro (hash), depois as do mesmo release — e fica com a primeira que bater certo.
  * Tempo novo de cada frase = tempo × scale + offset.
+ *
+ * Whisper (opcional, Definições → Legendas): quando a deteção pelo som não tem confiança ('unsure') ou acha
+ * que é outra versão ('mismatch'), o filme é ouvido pelo Whisper (palavra a palavra) e compara-se outra vez
+ * com esse sinal, que é exato. Também gera legendas novas (generateSubtitle). Desligado = só a deteção pelo som.
  */
 import fsp from 'node:fs/promises';
 import { spawnLow, fft } from './detect.js';
@@ -27,6 +31,9 @@ import { trackData } from './subtracks.js';
 import { searchSubtitles, fetchSubtitle, movieHash, downloadBudget, releaseTokens } from './opensubs.js';
 import { updateMedia } from './media.js';
 import { startSubsTask, subsBusy } from './jobs.js';
+import { whisperOn, whisperHealth, transcribe, speechFromTranscript, transcriptToVtt, isWhisperVtt, lang3 } from './whisper.js';
+import { addTrack, listTracks } from './subtracks.js';
+import { toVttDataUri } from './subtitles.js';
 
 const RATE = 8000;
 const N = 256;               // janela de 32 ms
@@ -323,7 +330,35 @@ export function alignCues(a, cues) {
 export async function alignSubtitle(file, text, opts = {}) {
   const cues = parseCues(text);
   const a = await audioSignal(file, opts);
-  return alignCues(a, cues);
+  return whisperCheck(file, cues, alignCues(a, cues), opts);
+}
+
+/** sinal "há voz" do Whisper (transcrição em cache no disco; null se desligado ou se falhar) */
+async function whisperSignal(file, { stopped, onProgress } = {}) {
+  if (!whisperOn()) return null;
+  try {
+    return speechFromTranscript(await transcribe(file, { stopped, onProgress: (pct, t) => onProgress?.(t) }));
+  } catch (e) {
+    if (e.cancelled) throw e;
+    console.warn('[subalign] Whisper:', e.message);
+    return { error: e.message };
+  }
+}
+
+/**
+ * 2.ª opinião: sem confiança / outra versão pela deteção do som → compara com o sinal do Whisper.
+ * Fica com o do Whisper quando é mais seguro (acertou, ou confirmou que é outra versão).
+ */
+async function whisperCheck(file, cues, r, opts = {}) {
+  if (!whisperOn() || (r.verdict !== 'unsure' && r.verdict !== 'mismatch')) return r;
+  opts.onProgress?.('o Whisper está a ouvir o filme');
+  const w = await whisperSignal(file, opts);
+  if (!w || w.error) return { ...r, info: `${r.info} (Whisper indisponível)`.slice(0, 250), whisperError: w?.error };
+  const x = alignCues(w, cues);
+  x.engine = 'whisper';
+  x.info = `${x.info} · Whisper`;
+  if (x.verdict === 'ok' || x.verdict === 'fixed' || (x.verdict === 'mismatch' && r.verdict === 'unsure')) return x;
+  return { ...r, info: `${r.info} · o Whisper também não acertou`.slice(0, 250), whisper: { verdict: x.verdict, z: x.z } };
 }
 
 /* ------------------------------------------------------------------ títulos da biblioteca */
@@ -349,13 +384,15 @@ async function subtitleText(m, source) {
  * Alinha a legenda de um título. apply = grava a correção na legenda padrão (só com resultado "fixed")
  * e o estado em media.subtitle_sync. → resultado de alignCues (+ applied)
  */
-export async function alignMedia(m, { source = 'main', apply = false, stopped } = {}) {
+export async function alignMedia(m, { source = 'main', apply = false, stopped, onProgress } = {}) {
   const file = resolveMediaFile(m);
   if (!file) throw new HttpError(400, 'Sem ficheiro');
   try { await fsp.access(file); } catch { throw new HttpError(404, 'O ficheiro não está no disco'); }
   const text = await subtitleText(m, source);
   if (!text) throw new HttpError(400, 'Não foi possível ler a legenda');
-  const r = await alignSubtitle(file, text, { stopped });
+  // legenda gerada pelo próprio Whisper: já sai com os tempos do som
+  if (isWhisperVtt(text)) return { verdict: 'ok', offset: 0, scale: 1, z: 0, before: 1, after: 1, segments: [], info: 'gerada pelo Whisper (tempos do próprio som)', applied: false };
+  const r = await alignSubtitle(file, text, { stopped, onProgress });
   r.applied = false;
   if (apply && (!source || source === 'main')) {
     if (r.verdict === 'fixed') {
@@ -435,7 +472,7 @@ export async function findReplacement(m, { auto = false, maxTries = auto ? 3 : 6
         continue;
       }
       tried.add(c.id);
-      a ||= await audioSignal(file, { stopped });
+      if (!a) { const w = await whisperSignal(file, { stopped }); a = w && !w.error ? w : await audioSignal(file, { stopped }); }
       const r = alignCues(a, parseCues(sub.vtt));
       results.push({ id: c.id, release: c.release || c.name, byHash: c.byHash, verdict: r.verdict, z: r.z, info: r.info });
       if (r.verdict === 'ok' || r.verdict === 'fixed') {
@@ -491,6 +528,57 @@ export function queueReplace(m) {
   });
 }
 
+/* ------------------------------------------------------------------ gerar com o Whisper */
+
+/**
+ * Gera uma legenda com o Whisper: na língua falada (task 'transcribe') ou em inglês ('translate').
+ * Sem legenda → fica a padrão; com legenda → entra como outra língua. Nunca substitui uma legenda a sério
+ * na mesma língua (só uma gerada antes pelo Whisper). → { lang, cues, main, info }
+ */
+export async function generateSubtitle(m, { task = S.whisper?.task || 'transcribe', stopped, onProgress } = {}) {
+  if (!whisperOn()) throw new HttpError(400, 'O Whisper está desligado (Definições → Legendas)');
+  const file = resolveMediaFile(m);
+  if (!file) throw new HttpError(400, 'Sem ficheiro');
+  try { await fsp.access(file); } catch { throw new HttpError(404, 'O ficheiro não está no disco'); }
+  const mark = () => pool.query('UPDATE media SET whisper_at = NOW() WHERE id = ?', [m.id]).catch(() => {});
+  const tr = await transcribe(file, { task, stopped, onProgress });
+  if (tr.segments.length < 5) { await mark(); throw new HttpError(422, `Quase sem fala reconhecida (${tr.segments.length} frase(s)) — não se gerou legenda`); }
+  const lang = task === 'translate' ? 'eng' : lang3(tr.language);
+  const dataUri = toVttDataUri(Buffer.from(transcriptToVtt(tr), 'utf8'), 'whisper.vtt');
+  const cues = parseCues(dataUriToText(dataUri)).length;
+  const info = `gerada pelo Whisper (${tr.model}${task === 'translate' ? ', traduzida para inglês' : ''}) · ${cues} frases`.slice(0, 250);
+  const cur = await getFull(m.id);
+  if (!cur) throw new HttpError(404, 'Título não encontrado');
+  const keep = () => new HttpError(409, `Já há uma legenda em ${lang} — a gerada pelo Whisper não a substitui (apaga-a primeiro se a quiseres trocar)`);
+  let main = false;
+  if (cur.subtitle && cur.subtitle_lang === lang) {
+    if (!isWhisperVtt(dataUriToText(cur.subtitle))) throw keep();
+    await updateMedia(m.id, { subtitle: dataUri, subtitle_src: 'whisper', subtitle_sync: 'ok', subtitle_sync_info: info });
+    main = true;
+  } else {
+    const same = (await listTracks(m.id)).extra.find((t) => t.lang === lang);
+    if (same && !isWhisperVtt(dataUriToText(await trackData(m.id, same.id)))) throw keep();
+    const t = await addTrack(m.id, dataUri, lang);
+    main = !!t.main;
+    if (main) await updateMedia(m.id, { subtitle_src: 'whisper', subtitle_sync: 'ok', subtitle_sync_info: info });
+  }
+  await mark();
+  return { lang, cues, main, info, language: tr.language };
+}
+
+/** um título: gerar a legenda com o Whisper (painel) — o resultado fica em job.result */
+export function queueGenerate(m, { task } = {}) {
+  return startSubsTask({
+    label: `Whisper · gerar legenda: ${label(m)}`,
+    run: async ({ progress, stopped, done, set }) => {
+      progress(1, 'a preparar o som');
+      const r = await generateSubtitle(await getFull(m.id) || m, { task, stopped, onProgress: (p, t) => progress(p, t) });
+      set({ result: r });
+      done(`${r.main ? 'legenda padrão' : 'nova língua'} (${r.lang}): ${r.info}`);
+    },
+  });
+}
+
 const getFull = async (id) => { const [[m]] = await pool.query('SELECT * FROM media WHERE id = ?', [id]); return m || null; };
 
 /** um título, na fila das legendas; o resultado fica em job.result (o painel mostra e deixa aplicar) */
@@ -499,7 +587,7 @@ export function queueAlign(m, { source = 'main', apply = false } = {}) {
     label: `Acertar legenda: ${label(m)}`,
     run: async ({ progress, stopped, done, set }) => {
       progress(5, 'a ler o som');
-      const r = await alignMedia(await getFull(m.id) || m, { source, apply, stopped });
+      const r = await alignMedia(await getFull(m.id) || m, { source, apply, stopped, onProgress: (t) => progress(30, t) });
       set({ result: r });
       done(r.applied ? `corrigida: ${r.info}` : r.info);
     },
@@ -517,7 +605,7 @@ export function queueAlignMany(ids, { name = 'vários títulos', auto = false, r
         if (!m?.subtitle) continue;
         progress((i / ids.length) * 100, label(m));
         try {
-          const r = await alignMedia(m, { apply: true, stopped });
+          const r = await alignMedia(m, { apply: true, stopped, onProgress: (t) => progress((i / ids.length) * 100, `${label(m)}: ${t}`) });
           count[r.verdict]++;
           // não bate certo → outra do OpenSubtitles (respeita o limite diário; as automáticas só usam metade)
           if (replace && canReplace(m, r.verdict, auto)) {
@@ -542,45 +630,78 @@ const scanner = { timer: null, busy: false, skip: new Map() }; // skip: id → q
 const RETRY_MS = 6 * 60 * 60 * 1000;
 
 async function scanOnce() {
-  if (scanner.busy || !S.subtitleAutoSync || subsBusy()) return;
+  if (scanner.busy || subsBusy() || !(S.subtitleAutoSync || (whisperOn() && S.whisper.autoGenerate))) return;
   scanner.busy = true;
   try {
     const now = Date.now();
     for (const [id, t] of scanner.skip) if (now - t > RETRY_MS) scanner.skip.delete(id);
     const skip = [...scanner.skip.keys()].slice(0, 1000);
+    if (!S.subtitleAutoSync) { await queueAutoGenerate(skip); return; }
     // legendas por verificar, de títulos já assentes (10 min depois de importados — cópia/conversão a acabar)
     const [rows] = await pool.query(
       `SELECT id FROM media WHERE subtitle IS NOT NULL AND subtitle_sync IS NULL AND creation_date < NOW() - INTERVAL 10 MINUTE
        ${skip.length ? `AND id NOT IN (${skip.map(() => '?').join(',')})` : ''} ORDER BY creation_date DESC LIMIT 10`, skip);
     if (rows.length) { queueAlignMany(rows.map((r) => r.id), { name: 'biblioteca', auto: true }); return; }
     // já verificadas mas sem bater certo (ex.: o limite de downloads acabou nesse dia) → tentar a troca outra vez
-    if (!S.subtitleAutoReplace || !(await downloadBudget()).autoLeft) return;
-    const [bad] = await pool.query(
-      `SELECT id FROM media WHERE subtitle IS NOT NULL AND imdbid IS NOT NULL AND subtitle_sync IN ('mismatch', 'unsure')
-          AND (subtitle_src IS NULL OR subtitle_src NOT IN ('upload', 'embedded'))
-          AND (subtitle_fix_at IS NULL OR subtitle_fix_at < NOW() - INTERVAL ${FIX_RETRY_DAYS} DAY)
-       ${skip.length ? `AND id NOT IN (${skip.map(() => '?').join(',')})` : ''} ORDER BY creation_date DESC LIMIT 3`, skip);
-    if (!bad.length) return;
-    startSubsTask({
-      label: `Automático · Trocar legendas que não batem certo (${bad.length})`,
-      run: async ({ progress, stopped, done }) => {
-        let ok = 0;
-        for (let i = 0; i < bad.length && !stopped(); i++) {
-          progress((i / bad.length) * 100);
-          const m = await getFull(bad[i].id);
-          if (!m) continue;
-          const x = await replaceSubtitle(m, { auto: true, maxTries: 3, stopped }).catch((e) => { if (e.cancelled) throw e; scanner.skip.set(m.id, Date.now()); return null; });
-          if (x?.replaced) ok++;
-          if (x?.limitHit) break;
-        }
-        done(`${ok} de ${bad.length} trocada(s)`);
-      },
-    });
+    if (S.subtitleAutoReplace && (await downloadBudget()).autoLeft && await queueRetryReplace(skip)) return;
+    // títulos sem nenhuma legenda → gerar com o Whisper (se ligado e com o contentor a responder)
+    await queueAutoGenerate(skip);
   } catch (e) {
     console.warn('[subalign]', e.message);
   } finally {
     scanner.busy = false;
   }
+}
+
+async function queueAutoGenerate(skip) {
+  if (!whisperOn() || !S.whisper.autoGenerate) return false;
+  if (!(await whisperHealth().catch(() => null))?.ok) return false;
+  const [rows] = await pool.query(
+    `SELECT id FROM media m WHERE subtitle IS NULL AND whisper_at IS NULL AND file_path IS NOT NULL
+        AND creation_date < NOW() - INTERVAL 30 MINUTE
+        AND NOT EXISTS (SELECT 1 FROM media_subtitles t WHERE t.media_id = m.id)
+     ${skip.length ? `AND id NOT IN (${skip.map(() => '?').join(',')})` : ''} ORDER BY creation_date DESC LIMIT 1`, skip);
+  if (!rows.length) return false;
+  const m = await getFull(rows[0].id);
+  if (!m) return false;
+  startSubsTask({
+    label: `Automático · Whisper · gerar legenda: ${label(m)}`,
+    run: async ({ progress, stopped, done }) => {
+      try {
+        const r = await generateSubtitle(m, { stopped, onProgress: (p, t) => progress(p, t) });
+        done(`${r.lang}: ${r.info}`);
+      } catch (e) {
+        if (!e.cancelled) scanner.skip.set(m.id, Date.now()); // serviço em baixo, disco desligado… → mais tarde
+        throw e;
+      }
+    },
+  });
+  return true;
+}
+
+async function queueRetryReplace(skip) {
+  const [bad] = await pool.query(
+    `SELECT id FROM media WHERE subtitle IS NOT NULL AND imdbid IS NOT NULL AND subtitle_sync IN ('mismatch', 'unsure')
+        AND (subtitle_src IS NULL OR subtitle_src NOT IN ('upload', 'embedded'))
+        AND (subtitle_fix_at IS NULL OR subtitle_fix_at < NOW() - INTERVAL ${FIX_RETRY_DAYS} DAY)
+     ${skip.length ? `AND id NOT IN (${skip.map(() => '?').join(',')})` : ''} ORDER BY creation_date DESC LIMIT 3`, skip);
+  if (!bad.length) return false;
+  startSubsTask({
+    label: `Automático · Trocar legendas que não batem certo (${bad.length})`,
+    run: async ({ progress, stopped, done }) => {
+      let ok = 0;
+      for (let i = 0; i < bad.length && !stopped(); i++) {
+        progress((i / bad.length) * 100);
+        const m = await getFull(bad[i].id);
+        if (!m) continue;
+        const x = await replaceSubtitle(m, { auto: true, maxTries: 3, stopped }).catch((e) => { if (e.cancelled) throw e; scanner.skip.set(m.id, Date.now()); return null; });
+        if (x?.replaced) ok++;
+        if (x?.limitHit) break;
+      }
+      done(`${ok} de ${bad.length} trocada(s)`);
+    },
+  });
+  return true;
 }
 
 export function startSubtitleSyncScanner() {

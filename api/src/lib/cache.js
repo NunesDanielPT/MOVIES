@@ -12,6 +12,7 @@ const PREFIX = 'moviesflix:';
 const mem = new Map(); // key → { exp, value }
 let redis = null;
 let redisReady = false;
+let redisError = ''; // último erro (para o quadro de ligações)
 
 async function initRedis() {
   const url = (process.env.REDIS_URL || '').trim();
@@ -19,14 +20,16 @@ async function initRedis() {
   try {
     const { createClient } = await import('redis');
     redis = createClient({ url, socket: { reconnectStrategy: (n) => Math.min(n * 500, 10_000) } });
-    redis.on('ready', () => { redisReady = true; console.log('[cache] Redis ligado'); });
+    redis.on('ready', () => { redisReady = true; redisError = ''; console.log('[cache] Redis ligado'); });
     redis.on('end', () => { redisReady = false; });
     redis.on('error', (e) => {
+      redisError = e.message;
       if (redisReady) console.warn('[cache] Redis indisponível — a usar memória:', e.message);
       redisReady = false;
     });
     await redis.connect();
   } catch (e) {
+    redisError = e.message;
     console.warn('[cache] Redis não disponível — a usar memória:', e.message);
     redis = null;
   }
@@ -106,6 +109,20 @@ export const CATALOG_TTL = 30 * 60; // 30 min
 /** a biblioteca mudou → limpa a cache do catálogo */
 export function invalidateCatalog() {
   cacheClear('catalog:').catch(() => {});
+}
+
+/** para o quadro de ligações: { configured, ok, ms, error } (ping com limite de 3 s) */
+export async function redisStatus() {
+  const url = (process.env.REDIS_URL || '').trim();
+  if (!url) return { configured: false };
+  if (!redis || !redisReady) return { configured: true, ok: false, error: `sem ligação${redisError ? ` (${redisError})` : ''} — a cache está na memória da API` };
+  const t = Date.now();
+  try {
+    await Promise.race([redis.ping(), new Promise((_, ko) => setTimeout(() => ko(new Error('não respondeu em 3 s')), 3000))]);
+    return { configured: true, ok: true, ms: Date.now() - t };
+  } catch (e) {
+    return { configured: true, ok: false, error: e.message };
+  }
 }
 
 export const cacheBackend = () => (redis && redisReady ? 'redis' : 'memory');

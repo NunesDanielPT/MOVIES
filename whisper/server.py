@@ -1,0 +1,265 @@
+"""
+MOVIESFLIX — serviço Whisper (faster-whisper): transforma o som de um filme em texto com tempos.
+
+Usado pela API (movies-api) para:
+  - saber exatamente quando há fala (acertar legendas difíceis: música alta, ação, pouco diálogo)
+  - gerar uma legenda quando não há nenhuma (na língua falada, ou traduzida para inglês)
+
+  GET  /health                 → { ok, device, compute_type, model, loaded, busy, note }
+  POST /transcribe?task=transcribe|translate&language=en&model=small
+       corpo: o som (qualquer formato que o ffmpeg/PyAV leia; a API manda Ogg/Opus 16 kHz mono)
+       resposta: NDJSON, uma linha por evento, à medida que vai reconhecendo
+         {"type":"start"}                                         (logo, antes de carregar o modelo)
+         {"type":"info","language":"en","probability":0.98,"duration":5423.1}
+         {"type":"seg","s":12.3,"e":15.8,"text":"…","words":[[12.3,12.6],…]}
+         {"type":"done","segments":812}   ou   {"type":"error","error":"…"}
+
+Variáveis: WHISPER_MODEL (small), WHISPER_DEVICE (auto|cuda|cpu), WHISPER_COMPUTE_TYPE (auto),
+           WHISPER_MODELS_DIR (/models), WHISPER_IDLE_UNLOAD (300 s; liberta a memória da gráfica), PORT (9000)
+Um pedido de cada vez (a gráfica só tem 4 GB numa GTX 1650); os outros esperam pela vez.
+"""
+import json
+import os
+import sys
+import tempfile
+import threading
+import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.parse import parse_qs, urlparse
+
+MODELS = ("tiny", "base", "small", "medium", "large-v3", "large-v3-turbo", "turbo", "distil-large-v3")
+DEFAULT_MODEL = os.environ.get("WHISPER_MODEL", "small")
+DEVICE = os.environ.get("WHISPER_DEVICE", "auto")
+COMPUTE = os.environ.get("WHISPER_COMPUTE_TYPE", "auto")
+MODELS_DIR = os.environ.get("WHISPER_MODELS_DIR", "/models")
+IDLE_UNLOAD = float(os.environ.get("WHISPER_IDLE_UNLOAD", "300"))
+MAX_BODY = 2 * 1024 ** 3  # 2 GB de som chega para qualquer filme
+
+state = {"model": None, "name": None, "device": None, "compute": None, "note": "", "busy": False, "last": 0.0}
+lock = threading.Lock()  # um reconhecimento de cada vez
+
+
+def log(*a):
+    print(time.strftime("%H:%M:%S"), *a, file=sys.stderr, flush=True)
+
+
+def cuda_count():
+    try:
+        import ctranslate2
+        return ctranslate2.get_cuda_device_count()
+    except Exception:
+        return 0
+
+
+def pick_device():
+    if DEVICE in ("cuda", "cpu"):
+        return DEVICE
+    return "cuda" if cuda_count() > 0 else "cpu"
+
+
+def pick_compute(device):
+    if COMPUTE != "auto":
+        return COMPUTE
+    # GTX 1650 (Turing, 7.5): int8 + float16 cabe nos 4 GB e é rápido; no processador, int8
+    return "int8_float16" if device == "cuda" else "int8"
+
+
+def get_model(name):
+    """carrega (e descarrega na 1.ª vez para /models) o modelo pedido; muda de modelo se for outro"""
+    from faster_whisper import WhisperModel
+    if state["model"] is not None and state["name"] == name:
+        return state["model"]
+    unload()
+    device = pick_device()
+    compute = pick_compute(device)
+    note = ""
+    try:
+        model = WhisperModel(name, device=device, compute_type=compute, download_root=MODELS_DIR)
+    except Exception as e:
+        if device != "cuda":
+            raise
+        # sem memória na gráfica / driver em falta → segue no processador (mais lento) e diz porquê
+        log("gráfica falhou, a usar o processador:", e)
+        note = f"a gráfica falhou ({str(e)[:160]}); a usar o processador"
+        device, compute = "cpu", pick_compute("cpu")
+        model = WhisperModel(name, device=device, compute_type=compute, download_root=MODELS_DIR)
+    state.update(model=model, name=name, device=device, compute=compute, note=note)
+    log(f"modelo {name} carregado ({device}, {compute})")
+    return model
+
+
+def unload():
+    if state["model"] is not None:
+        log(f"a libertar o modelo {state['name']}")
+    state.update(model=None, name=None)
+    try:
+        import gc
+        gc.collect()
+    except Exception:
+        pass
+
+
+def idle_watch():
+    while True:
+        time.sleep(30)
+        if IDLE_UNLOAD > 0 and state["model"] is not None and not state["busy"] and time.time() - state["last"] > IDLE_UNLOAD:
+            with lock:
+                if not state["busy"]:
+                    unload()
+
+
+class Handler(BaseHTTPRequestHandler):
+    protocol_version = "HTTP/1.0"  # a resposta acaba quando a ligação fecha (streaming sem Content-Length)
+
+    def log_message(self, fmt, *args):  # sem uma linha por pedido de /health
+        if not self.path.startswith("/health"):
+            log(self.address_string(), fmt % args)
+
+    def send_json(self, code, obj):
+        body = json.dumps(obj).encode()
+        self.send_response(code)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def do_GET(self):
+        if urlparse(self.path).path != "/health":
+            return self.send_json(404, {"error": "não encontrado"})
+        device = state["device"] or pick_device()
+        self.send_json(200, {
+            "ok": True,
+            "device": device,
+            "gpus": cuda_count(),
+            "compute_type": state["compute"] or pick_compute(device),
+            "model": state["name"] or DEFAULT_MODEL,
+            "loaded": state["model"] is not None,
+            "busy": state["busy"],
+            "note": state["note"],
+            "models": MODELS,
+        })
+
+    def read_body(self, out):
+        """corpo para o ficheiro: com Content-Length ou em pedaços (chunked — é o que a API manda)"""
+        total = 0
+        if "chunked" in (self.headers.get("Transfer-Encoding") or "").lower():
+            while True:
+                line = self.rfile.readline(1024)
+                if not line:
+                    raise ValueError("corpo incompleto")
+                size = int(line.split(b";")[0].strip() or b"0", 16)
+                if size == 0:
+                    while self.rfile.readline(1024) not in (b"\r\n", b"\n", b""):
+                        pass
+                    break
+                left = size
+                while left:
+                    chunk = self.rfile.read(min(left, 1 << 20))
+                    if not chunk:
+                        raise ValueError("corpo incompleto")
+                    out.write(chunk)
+                    left -= len(chunk)
+                total += size
+                if total > MAX_BODY:
+                    raise ValueError("som demasiado grande")
+                self.rfile.readline(16)  # \r\n depois de cada pedaço
+        else:
+            left = int(self.headers.get("Content-Length") or 0)
+            if left > MAX_BODY:
+                raise ValueError("som demasiado grande")
+            while left:
+                chunk = self.rfile.read(min(left, 1 << 20))
+                if not chunk:
+                    raise ValueError("corpo incompleto")
+                out.write(chunk)
+                left -= len(chunk)
+                total += len(chunk)
+        if not total:
+            raise ValueError("sem som")
+
+    def line(self, obj):
+        self.wfile.write((json.dumps(obj, ensure_ascii=False) + "\n").encode())
+        self.wfile.flush()
+
+    def do_POST(self):
+        u = urlparse(self.path)
+        if u.path != "/transcribe":
+            return self.send_json(404, {"error": "não encontrado"})
+        q = {k: v[-1] for k, v in parse_qs(u.query).items()}
+        task = q.get("task", "transcribe")
+        if task not in ("transcribe", "translate"):
+            return self.send_json(400, {"error": "task: transcribe ou translate"})
+        name = q.get("model") or DEFAULT_MODEL
+        if name not in MODELS:
+            return self.send_json(400, {"error": f"modelo desconhecido: {name}"})
+        language = (q.get("language") or "").strip() or None
+        words = q.get("words", "1") != "0"
+
+        fd, path = tempfile.mkstemp(prefix="whisper-", suffix=".audio")
+        try:
+            with os.fdopen(fd, "wb") as f:
+                try:
+                    self.read_body(f)
+                except ValueError as e:
+                    return self.send_json(400, {"error": str(e)})
+            # resposta começa já: carregar o modelo pela 1.ª vez pode demorar (descarrega 0,5–3 GB)
+            self.send_response(200)
+            self.send_header("Content-Type", "application/x-ndjson")
+            self.end_headers()
+            self.line({"type": "start"})
+            with lock:
+                state["busy"] = True
+                try:
+                    self.transcribe(path, name, task, language, words)
+                except (BrokenPipeError, ConnectionResetError):
+                    log("a API desistiu (cancelada)")
+                except Exception as e:
+                    log("erro:", e)
+                    try:
+                        self.line({"type": "error", "error": str(e)[:500]})
+                    except Exception:
+                        pass
+                finally:
+                    state["busy"] = False
+                    state["last"] = time.time()
+        finally:
+            try:
+                os.unlink(path)
+            except OSError:
+                pass
+
+    def transcribe(self, path, name, task, language, words):
+        model = get_model(name)
+        t0 = time.time()
+        beam = 5 if state["device"] == "cuda" else 1
+        segments, info = model.transcribe(
+            path, task=task, language=language, beam_size=beam,
+            vad_filter=True, vad_parameters={"min_silence_duration_ms": 500},
+            word_timestamps=words, condition_on_previous_text=False,
+        )
+        self.line({"type": "info", "language": info.language, "probability": round(info.language_probability, 3),
+                   "duration": round(info.duration, 2), "device": state["device"], "model": name})
+        n = 0
+        for s in segments:  # gerador: cada frase sai assim que é reconhecida
+            text = (s.text or "").strip()
+            if not text:
+                continue
+            seg = {"type": "seg", "s": round(s.start, 2), "e": round(s.end, 2), "text": text}
+            if words and s.words:
+                seg["words"] = [[round(w.start, 2), round(w.end, 2)] for w in s.words]
+            self.line(seg)
+            n += 1
+        self.line({"type": "done", "segments": n, "seconds": round(time.time() - t0, 1)})
+        log(f"{task} {name}: {n} frases em {time.time() - t0:.0f} s ({info.duration:.0f} s de som, {info.language})")
+
+
+def main():
+    os.makedirs(MODELS_DIR, exist_ok=True)
+    threading.Thread(target=idle_watch, daemon=True).start()
+    port = int(os.environ.get("PORT", "9000"))
+    log(f"Whisper pronto na porta {port} — {pick_device()} ({cuda_count()} gráfica(s) NVIDIA), modelo por defeito {DEFAULT_MODEL}")
+    ThreadingHTTPServer(("0.0.0.0", port), Handler).serve_forever()
+
+
+if __name__ == "__main__":
+    main()
