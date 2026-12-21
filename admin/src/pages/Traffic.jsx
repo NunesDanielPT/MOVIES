@@ -228,7 +228,7 @@ function NetTests() {
   useEffect(() => { api('/admin/net-tests?limit=100').then((r) => setItems(r.items)).catch(() => setItems([])); }, []);
   return (
     <section className="card table-card mt">
-      <h3 className="section-title"><Wifi size={17} />Testes de rede dos utilizadores</h3>
+      <div className="pad-h"><h3 className="section-title"><Wifi size={17} />Testes de rede dos utilizadores</h3></div>
       <p className="small muted" style={{ margin: '0 16px 10px' }}>Feitos em “Teste de rede” no site (menu do perfil ou no leitor). Mostra a ligação de cada um até ao servidor, a internet dele em geral (Cloudflare) e como estava o servidor nesse momento.</p>
       {!items ? <div className="loading-block"><Spin /></div> : !items.length ? <Empty title="Ainda ninguém fez o teste" /> : (
         <ResponsiveTable rowKey="id" size="small" pagination={items.length > 25 ? { pageSize: 25, showSizeChanger: false } : false} dataSource={items} columns={NET_COLUMNS} tableLayout="fixed" scroll={{ x: 1000 }} />
