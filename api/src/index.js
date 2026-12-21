@@ -20,6 +20,7 @@ import netRoutes from './routes/net.js';
 import { startSecurity } from './lib/security.js';
 import { startTraffic } from './lib/traffic.js';
 import { startCompatScanner } from './lib/compat.js';
+import { startLangFiller } from './lib/lang.js';
 import { startMarkersScanner } from './lib/detect.js';
 import { startSubtitleSyncScanner } from './lib/subalign.js';
 
@@ -103,6 +104,7 @@ for (let attempt = 1; ; attempt++) {
     startSecurity();
     startTraffic();
     startCompatScanner(); // vê, devagar, que ficheiros não tocam no browser (ex.: áudio AC3 → sem som)
+    startLangFiller(); // língua original de cada título, do IMDb (devagar, em segundo plano)
     startMarkersScanner(); // intro e créditos das temporadas novas
     startSubtitleSyncScanner(); // atraso/velocidade das legendas
     boot.ready = true;

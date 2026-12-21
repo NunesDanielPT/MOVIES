@@ -5,6 +5,7 @@ import { Alert, Button, Input, Modal, Progress, Segmented, Select, Spin, Switch,
 import { Poster } from '../components/ui.jsx';
 import { useToast } from '../antd.jsx';
 import { AForm, AField as Field } from '../components/AntdForm.jsx';
+import { langOptions, langName, AudioLangs } from '../lang.jsx';
 import EditorPage from '../components/EditorPage.jsx';
 import DeleteModal from '../components/DeleteModal.jsx';
 import ImdbPicker from '../components/ImdbPicker.jsx';
@@ -19,7 +20,13 @@ const segIcon = (Icon, label) => <span className="seg-label"><Icon size={14} />{
 
 const fmtClock = (v) => { const t = Math.round(v); const h = Math.floor(t / 3600), mm = Math.floor((t % 3600) / 60), ss = t % 60; return `${h ? `${h}:` : ''}${String(mm).padStart(h ? 2 : 1, '0')}:${String(ss).padStart(2, '0')}`; };
 
-const EMPTY = { name: '', ext: 'mp4', imdbid: '', type: 'movies', disk: '', hits: 0, imdbrating: '', year: '', season: '', episode: '', plot: '', genre: '', file_path: '', creation_date: '' };
+const EMPTY = { name: '', ext: 'mp4', imdbid: '', type: 'movies', disk: '', hits: 0, imdbrating: '', year: '', season: '', episode: '', plot: '', genre: '', file_path: '', creation_date: '', lang: '' };
+
+// texto da opção "Automática": o que o IMDb ou o Whisper já disseram
+function autoLangLabel(m) {
+  if (m?.lang && m.lang_src !== 'manual') return `Automática — ${langName(m.lang)} (${m.lang_src === 'whisper' ? 'Whisper' : 'IMDb'})`;
+  return m?.lang_src === 'manual' ? 'Automática (volta a perguntar ao IMDb)' : 'Automática (IMDb / Whisper)';
+}
 
 export default function MediaEditor({ id, defaultType = 'movies', onClose, onSaved, backLabel }) {
   const toast = useToast();
@@ -69,6 +76,8 @@ export default function MediaEditor({ id, defaultType = 'movies', onClose, onSav
       ...EMPTY,
       ...Object.fromEntries(Object.keys(EMPTY).map((k) => [k, d[k] ?? ''])),
       creation_date: d.creation_date ? d.creation_date.slice(0, 16) : '',
+      // só a escolhida à mão; a automática (IMDb/Whisper) aparece na opção "Automática"
+      lang: d.lang_src === 'manual' ? d.lang || '' : '',
     });
   };
 
@@ -548,6 +557,17 @@ export default function MediaEditor({ id, defaultType = 'movies', onClose, onSav
                   options={[...Object.entries(disks).map(([k, v]) => ({ value: k, label: `${k} — ${v}` })), ...(form.disk && !disks[form.disk] ? [{ value: form.disk, label: `${form.disk} (não configurado)` }] : [])]} />
               </Field>}
               <Field label="Géneros" span={2}><Input value={form.genre} onChange={set('genre')} placeholder="Drama, Thriller" /></Field>
+              {!R && (
+                <Field
+                  label="Língua original" span={2}
+                  hint={m?.audio_langs ? <span className="lang-option">Áudio do ficheiro: <AudioLangs value={m.audio_langs} max={8} /> {m.audio_langs.split(',').map(langName).join(', ')}</span> : m?.audio_langs === '' ? 'O ficheiro não indica a língua do áudio.' : null}
+                >
+                  <Select
+                    style={{ width: '100%' }} value={form.lang} onChange={(v) => setForm((f) => ({ ...f, lang: v || '' }))} showSearch optionFilterProp="search" popupMatchSelectWidth={false}
+                    options={langOptions({ auto: autoLangLabel(m) })}
+                  />
+                </Field>
+              )}
               <Field label="Data de criação" span={2}><Input type="datetime-local" value={form.creation_date} onChange={set('creation_date')} disabled={R} /></Field>
               <Field label="Sinopse" span={4}><Input.TextArea autoSize={{ minRows: 3, maxRows: 8 }} value={form.plot} onChange={set('plot')} /></Field>
               {!R && !(video || (isNewSeries && eps.length)) && <Field label="Caminho do ficheiro (opcional)" span={4} hint={`Relativo ao disco. Vazio = automático: ${form.type === 'series' ? `${form.imdbid || '<imdbid>'}_s${String(form.season || 0).padStart(2, '0')}_e${String(form.episode || 0).padStart(2, '0')}.${form.ext || 'mp4'}` : `${form.imdbid || '<imdbid>'}.${form.ext || 'mp4'}`} (padrões em Definições → Ficheiros). Mudar o IMDb ID, a temporada ou o episódio renomeia o ficheiro.`}>

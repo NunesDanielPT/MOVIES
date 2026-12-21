@@ -393,6 +393,12 @@ const COLUMNS = [
   ['media', 'start_at', 'FLOAT NULL'],
   // língua da legenda padrão (a de media.subtitle), ex.: por, eng
   ['media', 'subtitle_lang', 'VARCHAR(8) NULL'],
+  // língua original do título (ISO 639-1, ex.: fr) e de onde veio: imdb · whisper · manual (lib/lang.js)
+  ['media', 'lang', 'VARCHAR(8) NULL'],
+  ['media', 'lang_src', 'VARCHAR(8) NULL'],
+  ['media', 'lang_at', 'DATETIME NULL'],         // última consulta ao IMDb (para não repetir)
+  // línguas das faixas de áudio do ficheiro, pela ordem (ex.: "pt,fr"; "" = sem indicação) — lib/compat.js
+  ['media', 'audio_langs', 'VARCHAR(120) NULL'],
 ];
 
 const q = (name) => `\`${String(name).replace(/`/g, '')}\``;

@@ -1574,3 +1574,19 @@ html:has(.editor-page) { scroll-padding-bottom: 90px; }
   .compat-alert .ant-alert-actions .row-actions { flex-wrap: wrap; }
   .libstats-counts .ant-btn { min-width: 50px; padding-inline: 6px; }
 }
+
+/* ---------- Línguas: bandeira + código (src/lang.jsx) ---------- */
+.lang-tag { display: inline-flex; align-items: center; gap: 4px; line-height: 1; white-space: nowrap; }
+.lang-chip { padding: 2px 6px; border-radius: 5px; background: var(--hover); font-size: 11px; font-weight: 700; letter-spacing: .02em; }
+.lang-chip.manual { box-shadow: inset 0 0 0 1px var(--accent); }
+.lang-badge { height: 20px; padding: 0 6px; border-radius: 5px; background: rgba(0, 0, 0, 0.72); color: #fff; font-size: 11px; font-weight: 800; backdrop-filter: blur(4px); }
+.lang-flag-img { display: inline-block; flex: none; border-radius: 2px; box-shadow: 0 0 0 1px rgba(255, 255, 255, .18); }
+.lang-flag-globe { flex: none; opacity: .75; }
+.poster-lang { position: absolute; bottom: 7px; left: 7px; }
+.lang-cell { display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.lang-audio { display: inline-flex; align-items: center; gap: 3px; opacity: .85; }
+.lang-option { display: inline-flex; align-items: center; gap: 7px; }
+.libstats-langs { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--border); }
+.libstats-lang.ant-btn { gap: 5px; padding-inline: 7px; font-size: 12px; font-weight: 700; }
+.libstats-lang-n { font-weight: 500; opacity: .75; font-variant-numeric: tabular-nums; }
+@media (max-width: 640px) { .lang-select { width: 100%; } }

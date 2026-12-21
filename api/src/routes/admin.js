@@ -229,8 +229,8 @@ r.post('/admin/media/refresh-imdb-all/cancel', (req, res) => res.json(cancelImdb
 r.get('/admin/library/stats', asyncHandler(async (req, res) => res.json(await libraryStats())));
 
 r.get('/admin/media', asyncHandler(async (req, res) => {
-  const { q, type, disk, sort, page, limit, compat, issue } = req.query;
-  const out = await listMedia({ q, type, disk, sort, page, limit, compat, issue, lite: true, admin: true });
+  const { q, type, disk, sort, page, limit, compat, issue, lang } = req.query;
+  const out = await listMedia({ q, type, disk, sort, page, limit, compat, issue, lang, lite: true, admin: true });
   // tamanho de cada ficheiro (Biblioteca → Tabela)
   // (o que os discos não devolverem em ~1,5 s fica sem "size" e chega num pedido seguinte)
   const { sizes, pending } = await sizesFor(out.items).catch(() => ({ sizes: {}, pending: out.items.length }));
@@ -247,7 +247,7 @@ r.get('/admin/media/:id', asyncHandler(async (req, res) => {
   const size = file ? await fileSize(file) : null;
   if (file && size != null && Number(m.file_size) !== size) saveSize(m.id, size); // aproveita para guardar
   if (file) fileExists = size != null || await fsp.access(file).then(() => true, () => false);
-  res.json({ ...toPublic(m), plot: m.plot, genre: m.genre, file_path: m.file_path, torrent_hash: m.torrent_hash, resolved_file: file, file_exists: fileExists, file_size: size, convert_job: activeJobFor(m.id), compat: m.compat ?? null, intro_start: m.intro_start ?? null, intro_end: m.intro_end ?? null, credits_len: m.credits_len ?? null, start_at: m.start_at ?? null, post_credits: m.post_credits ?? null, markers_src: m.markers_src ?? null, markers_conf: m.markers_conf ?? null, subtitle_sync: m.subtitle_sync ?? null, subtitle_sync_info: m.subtitle_sync_info ?? null, subtitle_src: m.subtitle_src ?? null, subtitle_fix_at: m.subtitle_fix_at ?? null, has_os_hash: !!m.os_hash, whisper_enabled: whisperOn(), whisper_at: m.whisper_at ?? null });
+  res.json({ ...toPublic(m), plot: m.plot, genre: m.genre, file_path: m.file_path, torrent_hash: m.torrent_hash, resolved_file: file, file_exists: fileExists, file_size: size, convert_job: activeJobFor(m.id), compat: m.compat ?? null, intro_start: m.intro_start ?? null, intro_end: m.intro_end ?? null, credits_len: m.credits_len ?? null, start_at: m.start_at ?? null, post_credits: m.post_credits ?? null, markers_src: m.markers_src ?? null, markers_conf: m.markers_conf ?? null, subtitle_sync: m.subtitle_sync ?? null, subtitle_sync_info: m.subtitle_sync_info ?? null, subtitle_src: m.subtitle_src ?? null, subtitle_fix_at: m.subtitle_fix_at ?? null, has_os_hash: !!m.os_hash, whisper_enabled: whisperOn(), whisper_at: m.whisper_at ?? null, lang: m.lang ?? null, lang_src: m.lang_src ?? null, audio_langs: m.audio_langs ?? null });
 }));
 
 r.post('/admin/media', asyncHandler(async (req, res) => {
@@ -538,7 +538,7 @@ r.put('/admin/media/:id', asyncHandler(async (req, res) => {
 // edita todos os episódios de uma série de uma vez (nome, IMDb, poster, géneros…)
 r.put('/admin/series/:name', asyncHandler(async (req, res) => {
   const b = { ...(req.body || {}) };
-  const allowed = ['name', 'imdbid', 'imdbrating', 'year', 'plot', 'genre', 'disk', 'image'];
+  const allowed = ['name', 'imdbid', 'imdbrating', 'year', 'plot', 'genre', 'disk', 'image', 'lang'];
   if (b.imageUrl) b.image = await imageUrlToDataUri(b.imageUrl);
   const patch = Object.fromEntries(Object.entries(b).filter(([k]) => allowed.includes(k)));
   const [rows] = await pool.query("SELECT id FROM media WHERE type = 'series' AND name = ?", [req.params.name]);
@@ -590,7 +590,7 @@ async function assertWritableDisk(disk) {
 }
 
 r.get('/admin/series', asyncHandler(async (req, res) => {
-  const list = await listSeries({ q: req.query.q, sort: req.query.sort, issue: req.query.issue });
+  const list = await listSeries({ q: req.query.q, sort: req.query.sort, issue: req.query.issue, lang: req.query.lang });
   // quanto ocupa cada série (soma dos episódios)
   try {
     if (list.length) {

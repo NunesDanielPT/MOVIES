@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { Film, Tv, HardDrive, ShieldCheck, ChevronDown, ChevronUp, RefreshCw } from 'lucide-react';
 import { Button, Card, Col, Progress, Row, Statistic, Tooltip } from 'antd';
 import { api, formatBytes } from '../api.js';
+import { Flag, langName } from '../lang.jsx';
 
 /**
  * Resumo no topo da Biblioteca: números, espaço ocupado e análise de problemas.
@@ -22,12 +23,13 @@ export const ISSUE_INFO = {
   noimdb: { label: 'Sem IMDb ID', hint: 'Sem ligação ao IMDb: não há rating, sinopse nem legendas automáticas.' },
   noplot: { label: 'Sem sinopse', hint: 'Falta a descrição. "Atualizar do IMDb" preenche.' },
   unscanned: { label: 'Por analisar', hint: 'Ainda não se sabe se toca no browser (a análise corre em segundo plano).' },
+  nolang: { label: 'Sem língua', hint: 'Ainda sem língua original: vem do IMDb (em segundo plano), do Whisper ou escolhe-se no editor.' },
 };
 const ORDER = Object.keys(ISSUE_INFO);
 const LEVEL_COLOR = { error: 'var(--error, #ff4d5e)', warning: '#faad14', info: 'var(--muted)' };
 const HIDE_KEY = 'movies.admin.libstats.hidden';
 
-export default function LibraryStats({ onIssue, activeIssue, reloadKey }) {
+export default function LibraryStats({ onIssue, activeIssue, onLang, activeLang, tab, reloadKey }) {
   const [s, setS] = useState(null);
   const [err, setErr] = useState('');
   const [hidden, setHidden] = useState(() => { try { return localStorage.getItem(HIDE_KEY) === '1'; } catch { return false; } });
@@ -108,6 +110,24 @@ export default function LibraryStats({ onIssue, activeIssue, reloadKey }) {
             ))}
           </div>
         ))}
+        {!hidden && s.langs?.length > 0 && (
+          <div className="libstats-langs">
+            <span className="muted small">Línguas</span>
+            {s.langs.map((l) => {
+              const n = tab === 'series' ? l.eps : l.movies;
+              return (
+                <Tooltip key={l.lang} title={`${langName(l.lang)}: ${l.movies} filme(s) · ${l.eps} episódio(s)`}>
+                  <Button
+                    size="small" type={activeLang === l.lang ? 'primary' : 'default'} disabled={!n && activeLang !== l.lang}
+                    onClick={() => onLang?.(l.lang)} className="libstats-lang"
+                  >
+                    <Flag code={l.lang} />{l.lang.toUpperCase()}<span className="libstats-lang-n">{n}</span>
+                  </Button>
+                </Tooltip>
+              );
+            })}
+          </div>
+        )}
         {!hidden && (m.subOtherLang + e.subOtherLang > 0) && (
           <div className="muted small libstats-note">
             {m.subOtherLang + e.subOtherLang} título(s) com a legenda principal noutra língua que não o português.
