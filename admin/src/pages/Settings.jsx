@@ -1,13 +1,20 @@
 import { useEffect, useState } from 'react';
-import { Link } from 'react-router-dom';
-import { Save, Plug, Globe, Download, Database, HardDrive, FolderSync, CheckCircle2, AlertTriangle, ListChecks, ExternalLink, Magnet, Captions, FileVideo, Clock, Square, Ban, Film, AudioLines, Network, RefreshCw } from 'lucide-react';
-import { api, timeAgo, SITE_URL } from '../api.js';
+import { Link, useNavigate } from 'react-router-dom';
+import { Save, Plug, Globe, Download, Database, HardDrive, FolderSync, CheckCircle2, AlertTriangle, ListChecks, ExternalLink, Magnet, Captions, FileVideo, Film, AudioLines, Network, RefreshCw } from 'lucide-react';
+import { App, Button, Input, Select, Spin } from 'antd';
+import { api, SITE_URL } from '../api.js';
 import FfmpegSettings from '../components/FfmpegSettings.jsx';
-import { Field, Spinner, useToast, Progress } from '../components/ui.jsx';
+import ResponsiveTable from '../components/ResponsiveTable.jsx';
+import { AForm, AField, SwitchRow } from '../components/AntdForm.jsx';
 import { useSite } from '../App.jsx';
 
+const Toggle = SwitchRow;
+const opts = (list) => list.map(([value, label]) => ({ value, label }));
+
 export default function Settings() {
-  const toast = useToast();
+  const { message } = App.useApp();
+  const navigate = useNavigate();
+  const toast = (text, type = 'success') => message[type === 'error' ? 'error' : 'success'](text);
   const { refreshSite } = useSite();
   const [s, setS] = useState(null);
   const [saving, setSaving] = useState(false);
@@ -42,6 +49,7 @@ export default function Settings() {
   const [osUse, setOsUse] = useState(null);
   useEffect(() => { api('/admin/opensubtitles/usage').then(setOsUse).catch(() => {}); }, []);
   const bind = (k) => ({ value: s?.[k] ?? '', onChange: (e) => set(k, e.target.value) });
+  const bindSel = (k) => ({ value: s?.[k] == null ? undefined : String(s[k]), onChange: (v) => set(k, v), style: { width: '100%' } });
 
   async function save() {
     setSaving(true);
@@ -74,7 +82,7 @@ export default function Settings() {
     catch (e) { setTmdbTest({ ok: false, error: e.message }); }
   }
 
-  if (!s) return <div className="page"><div className="loading-block"><Spinner size={22} /></div></div>;
+  if (!s) return <div className="page"><div className="loading-block"><Spin /></div></div>;
 
   return (
     <div className="page">
@@ -83,16 +91,16 @@ export default function Settings() {
           <h1>Definições</h1>
           <p className="muted">Tudo é guardado na base de dados e aplicado na hora — sem reiniciar nada.</p>
         </div>
-        <button className="btn btn-primary" disabled={saving || !dirty} onClick={save}>{saving ? <Spinner /> : <Save size={16} />} Guardar alterações</button>
+        <div className="head-actions"><Button type="primary" disabled={!dirty} loading={saving} icon={<Save size={16} />} onClick={save}>Guardar alterações</Button></div>
       </div>
 
-      <div className="settings-grid">
+      <AForm className="settings-grid">
         <ConnectionsCard />
 
         <section className="card pad">
           <h3 className="section-title"><Globe size={17} />Site</h3>
           <div className="form-grid">
-            <Field label="Nome do site" span={2}><input className="input" {...bind('site_name')} /></Field>
+            <AField label="Nome do site" span={2}><Input {...bind('site_name')} /></AField>
           </div>
           <Toggle checked={s.require_login} onChange={(v) => set('require_login', v)} title="Exigir login para ver" desc="Desligado: qualquer pessoa com o link vê o catálogo (sem 'A minha lista' nem 'Continuar a ver')." />
           <Toggle checked={s.allow_signup} onChange={(v) => set('allow_signup', v)} title="Permitir criar conta no site" desc="Desligado: só tu crias contas em Utilizadores." />
@@ -101,32 +109,21 @@ export default function Settings() {
           {s.intro_enabled && (<>
             <Toggle checked={s.intro_sound} onChange={(v) => set('intro_sound', v)} title="Com som" desc="Som de abertura sintetizado no browser." />
             <div className="form-grid">
-              <Field label="Quando mostrar" span={2}>
-                <select className="input" {...bind('intro_frequency')}>
-                  <option value="always">Sempre que começa um filme ou episódio</option>
-                  <option value="session">Uma vez por sessão (até fechar o browser)</option>
-                  <option value="title">Uma vez por título (não repete no mesmo filme/série)</option>
-                </select>
-              </Field>
+              <AField label="Quando mostrar" span={2}>
+                <Select {...bindSel('intro_frequency')} options={opts([['always', 'Sempre que começa um filme ou episódio'], ['session', 'Uma vez por sessão (até fechar o browser)'], ['title', 'Uma vez por título (não repete no mesmo filme/série)']])} />
+              </AField>
             </div>
-            <a className="btn btn-sm btn-ghost" href={`${SITE_URL || '/'}?intro=preview`} target="_blank" rel="noreferrer">Pré-visualizar no site</a>
+            <Button size="small" href={`${SITE_URL || '/'}?intro=preview`} target="_blank" rel="noreferrer" icon={<ExternalLink size={13} />}>Pré-visualizar no site</Button>
           </>)}
           <div className="section-label mt">Séries: intro e créditos de cada episódio</div>
           <p className="small muted">As marcas fazem-se na Biblioteca → série → episódio → <b>Intro e créditos</b> (à mão ou com <b>Detetar automaticamente</b>). Vale para o site e para o APK.</p>
           <div className="form-grid">
-            <Field label="Saltar intro" span={2}>
-              <select className="input" {...bind('player_skip_intro')}>
-                <option value="button">Mostrar o botão “Saltar intro”</option>
-                <option value="auto">Saltar sozinho (sem perguntar)</option>
-                <option value="off">Não fazer nada</option>
-              </select>
-            </Field>
-            <Field label="Próximo episódio nos créditos" span={2}>
-              <select className="input" {...bind('player_next_countdown')}>
-                <option value="0">Só o botão (não passa sozinho)</option>
-                {['5', '10', '15', '20', '30'].map((n) => <option key={n} value={n}>Contagem de {n} s e passa sozinho</option>)}
-              </select>
-            </Field>
+            <AField label="Saltar intro" span={2}>
+              <Select {...bindSel('player_skip_intro')} options={opts([['button', 'Mostrar o botão “Saltar intro”'], ['auto', 'Saltar sozinho (sem perguntar)'], ['off', 'Não fazer nada']])} />
+            </AField>
+            <AField label="Próximo episódio nos créditos" span={2}>
+              <Select {...bindSel('player_next_countdown')} options={opts([['0', 'Só o botão (não passa sozinho)'], ...['5', '10', '15', '20', '30'].map((n) => [n, `Contagem de ${n} s e passa sozinho`])])} />
+            </AField>
           </div>
           <div className="mt-s" />
           <Toggle checked={s.markers_auto} onChange={(v) => set('markers_auto', v)} title="Detetar a intro e os créditos sozinho" desc="Nas temporadas novas (com 2 ou mais episódios), compara o som dos episódios para encontrar a intro e usa o som, a imagem (texto a rolar, ecrã preto) e a falta de diálogo para encontrar os créditos. Corre em Tarefas, com prioridade baixa, e nunca muda as marcas feitas à mão." />
@@ -137,14 +134,14 @@ export default function Settings() {
         <section className="card pad">
           <h3 className="section-title"><Download size={17} />uTorrent (WebUI)</h3>
           <div className="form-grid cols-4">
-            <Field label="Host / IP" span={3}><input className="input" {...bind('utorrent_host')} placeholder="192.168.1.10 ou host.docker.internal" /></Field>
-            <Field label="Porta"><input className="input" {...bind('utorrent_port')} /></Field>
-            <Field label="Utilizador" span={2}><input className="input" {...bind('utorrent_user')} autoComplete="off" /></Field>
-            <Field label="Palavra-passe" span={2}><input className="input" type="password" {...bind('utorrent_pass')} autoComplete="new-password" /></Field>
+            <AField label="Host / IP" span={3}><Input {...bind('utorrent_host')} placeholder="192.168.1.10 ou host.docker.internal" /></AField>
+            <AField label="Porta"><Input {...bind('utorrent_port')} /></AField>
+            <AField label="Utilizador" span={2}><Input {...bind('utorrent_user')} autoComplete="off" /></AField>
+            <AField label="Palavra-passe" span={2}><Input.Password {...bind('utorrent_pass')} autoComplete="new-password" /></AField>
           </div>
           <Toggle checked={s.utorrent_ssl} onChange={(v) => set('utorrent_ssl', v)} title="HTTPS" desc="Só se a WebUI estiver atrás de HTTPS." />
           <div className="test-row">
-            <button className="btn btn-ghost" onClick={testUt} disabled={testing}>{testing ? <Spinner /> : <Plug size={15} />} Testar ligação</button>
+            <Button onClick={testUt} loading={testing} icon={<Plug size={15} />}>Testar ligação</Button>
             {test && (test.ok
               ? <span className="ok small"><CheckCircle2 size={15} /> Ligado (build {test.build})</span>
               : <span className="err small"><AlertTriangle size={15} /> {test.error}</span>)}
@@ -153,28 +150,28 @@ export default function Settings() {
 
         <section className="card pad">
           <h3 className="section-title"><Database size={17} />IMDb</h3>
-          <Field label="URL de pesquisa do IMDb" hint="{search} é substituído pelo texto. Dá título, ano e poster sem chave.">
-            <input className="input mono" {...bind('imdb_suggest_url')} />
-          </Field>
+          <AField label="URL de pesquisa do IMDb" hint="{search} é substituído pelo texto. Dá título, ano e poster sem chave.">
+            <Input className="mono" {...bind('imdb_suggest_url')} />
+          </AField>
           <div className="mt-s" />
-          <Field label="Chave OMDb (opcional)" hint={<>Só para completar rating, sinopse e géneros. Grátis em <a className="link" href="https://www.omdbapi.com/apikey.aspx" target="_blank" rel="noreferrer">omdbapi.com <ExternalLink size={11} /></a>.</>}>
-            <input className="input" type="password" {...bind('omdb_api_key')} autoComplete="off" />
-          </Field>
+          <AField label="Chave OMDb (opcional)" hint={<>Só para completar rating, sinopse e géneros. Grátis em <a className="link" href="https://www.omdbapi.com/apikey.aspx" target="_blank" rel="noreferrer">omdbapi.com <ExternalLink size={11} /></a>.</>}>
+            <Input.Password {...bind('omdb_api_key')} autoComplete="off" />
+          </AField>
         </section>
 
         <section className="card pad">
           <h3 className="section-title"><Film size={17} />TMDB</h3>
           <p className="small muted">Com a chave do TMDB, a página de cada filme/série no site ganha o logótipo do título, uma imagem de fundo larga, o elenco com fotos, a sinopse em português (quando existe) e trailers do YouTube.</p>
           <div className="mt-s" />
-          <Field label="Chave do TMDB" hint={<>Serve a "API Key" ou o "API Read Access Token". Em <a className="link" href="https://www.themoviedb.org/settings/api" target="_blank" rel="noreferrer">themoviedb.org → Definições → API <ExternalLink size={11} /></a>.</>}>
-            <input className="input" type="password" {...bind('tmdb_api_key')} autoComplete="off" placeholder="sem chave = só IMDb" />
-          </Field>
+          <AField label="Chave do TMDB" hint={<>Serve a "API Key" ou o "API Read Access Token". Em <a className="link" href="https://www.themoviedb.org/settings/api" target="_blank" rel="noreferrer">themoviedb.org → Definições → API <ExternalLink size={11} /></a>.</>}>
+            <Input.Password {...bind('tmdb_api_key')} autoComplete="off" placeholder="sem chave = só IMDb" />
+          </AField>
           <div className="mt-s" />
-          <Field label="Língua" hint="Para a sinopse e o logótipo (ex.: pt-PT, pt-BR, en-US).">
-            <input className="input mono" {...bind('tmdb_language')} placeholder="pt-PT" />
-          </Field>
-          <div className="row-actions mt-s">
-            <button className="btn btn-sm btn-ghost" onClick={testTmdbKey} disabled={tmdbTest?.busy || !s.tmdb_api_key}>{tmdbTest?.busy ? <Spinner /> : <Plug size={14} />}Testar</button>
+          <AField label="Língua" hint="Para a sinopse e o logótipo (ex.: pt-PT, pt-BR, en-US).">
+            <Input className="mono" {...bind('tmdb_language')} placeholder="pt-PT" />
+          </AField>
+          <div className="test-row">
+            <Button size="small" onClick={testTmdbKey} loading={!!tmdbTest?.busy} disabled={!s.tmdb_api_key} icon={<Plug size={14} />}>Testar</Button>
             {tmdbTest && !tmdbTest.busy && (tmdbTest.ok
               ? <span className="ok small"><CheckCircle2 size={15} /> Ligado · {tmdbTest.sample}{dirty && <b className="warn"> — falta carregar em Guardar</b>}</span>
               : <span className="err small"><AlertTriangle size={15} /> {tmdbTest.error}</span>)}
@@ -184,37 +181,33 @@ export default function Settings() {
         <section className="card pad">
           <h3 className="section-title"><FolderSync size={17} />Importação</h3>
           <div className="form-grid">
-            <Field label="Modo por defeito" span={2}>
-              <select className="input" {...bind('default_import_mode')}>
-                <option value="hardlink">Ligar (hardlink) — continua a semear, não gasta espaço</option>
-                <option value="copy">Copiar</option>
-                <option value="move">Mover</option>
-              </select>
-            </Field>
-            <Field label="Mapeamento de caminhos uTorrent → API" span={2} hint="Só se o uTorrent vir os ficheiros noutro caminho. Ex.: D:\Torrents=>/media/torrents ; vários separados por ;">
-              <input className="input mono" {...bind('torrent_path_map')} placeholder="vazio = mesmo caminho" />
-            </Field>
+            <AField label="Modo por defeito" span={2}>
+              <Select {...bindSel('default_import_mode')} options={opts([['hardlink', 'Ligar (hardlink) — continua a semear, não gasta espaço'], ['copy', 'Copiar'], ['move', 'Mover']])} />
+            </AField>
+            <AField label="Mapeamento de caminhos uTorrent → API" span={2} hint="Só se o uTorrent vir os ficheiros noutro caminho. Ex.: D:\Torrents=>/media/torrents ; vários separados por ;">
+              <Input className="mono" {...bind('torrent_path_map')} placeholder="vazio = mesmo caminho" />
+            </AField>
           </div>
         </section>
 
         <section className="card pad span-2">
           <h3 className="section-title"><Magnet size={17} />Fontes de torrents</h3>
           <div className="form-grid">
-            <Field label="API de filmes (formato YTS)" span={2} hint="URL base da API. É chamado <URL>/v2/list_movies.json — aceita também o endpoint completo. Usado em Procurar → Filmes.">
-              <input className="input mono" {...bind('yts_api_url')} placeholder="https://…/api" />
-            </Field>
-            <Field label="Indexador Torznab (Jackett / Prowlarr)" hint="Ex.: http://jackett:9117/api/v2.0/indexers/all/results/torznab — usado em Procurar → Séries.">
-              <input className="input mono" {...bind('torznab_url')} placeholder="http://…/torznab" />
-            </Field>
-            <Field label="Chave da API Torznab" hint={s._jackett_auto_key ? 'Vazio = lida automaticamente do Jackett do stack ✓' : null}>
-              <input className="input" type="password" {...bind('torznab_api_key')} autoComplete="off" placeholder={s._jackett_auto_key ? 'automática (Jackett)' : ''} />
-            </Field>
-            <Field label="Tempo máximo à espera do indexador (s)" hint="O Jackett só responde quando todos os indexadores responderem. Se aparecer “demorou mais de … s”, desativa o indexador lento no Jackett ou aumenta isto.">
-              <input className="input" type="number" min="10" max="300" {...bind('torznab_timeout')} placeholder="90" />
-            </Field>
-            <Field label="Trackers adicionados aos magnets" span={2} hint="Um por linha. Usados nos magnets gerados a partir de hashes.">
-              <textarea className="input mono" rows={4} {...bind('magnet_trackers')} />
-            </Field>
+            <AField label="API de filmes (formato YTS)" span={2} hint="URL base da API. É chamado <URL>/v2/list_movies.json — aceita também o endpoint completo. Usado em Procurar → Filmes.">
+              <Input className="mono" {...bind('yts_api_url')} placeholder="https://…/api" />
+            </AField>
+            <AField label="Indexador Torznab (Jackett / Prowlarr)" hint="Ex.: http://jackett:9117/api/v2.0/indexers/all/results/torznab — usado em Procurar → Séries.">
+              <Input className="mono" {...bind('torznab_url')} placeholder="http://…/torznab" />
+            </AField>
+            <AField label="Chave da API Torznab" hint={s._jackett_auto_key ? 'Vazio = lida automaticamente do Jackett do stack ✓' : null}>
+              <Input.Password {...bind('torznab_api_key')} autoComplete="off" placeholder={s._jackett_auto_key ? 'automática (Jackett)' : ''} />
+            </AField>
+            <AField label="Tempo máximo à espera do indexador (s)" hint="O Jackett só responde quando todos os indexadores responderem. Se aparecer “demorou mais de … s”, desativa o indexador lento no Jackett ou aumenta isto.">
+              <Input type="number" min="10" max="300" {...bind('torznab_timeout')} placeholder="90" />
+            </AField>
+            <AField label="Trackers adicionados aos magnets" span={2} hint="Um por linha. Usados nos magnets gerados a partir de hashes.">
+              <Input.TextArea className="mono" rows={4} {...bind('magnet_trackers')} />
+            </AField>
           </div>
         </section>
 
@@ -222,12 +215,12 @@ export default function Settings() {
           <h3 className="section-title"><FileVideo size={17} />Ficheiros da biblioteca</h3>
           <p className="small muted">Os vídeos ficam com o nome pelo IMDb ID e com a <b>extensão original</b> (um .mkv importado fica <span className="mono">tt….mkv</span>). Na Biblioteca, os que não são MP4 têm o botão <b>Converter para MP4</b> (o vídeo só é recodificado se o browser não o conseguir tocar). Se o padrão terminar em <span className="mono">.mp4</span>, essa parte segue a extensão real; também podes usar <span className="mono">{'{ext}'}</span>. Caminhos relativos à pasta do disco; placeholders: <span className="mono">{'{imdbid} {season} {episode} {name} {year}'}</span>.</p>
           <div className="form-grid cols-4">
-            <Field label="Filmes" span={2} hint="Ex.: tt8310486.mp4 → movies/{imdbid}.mp4 ou só {imdbid}.mp4">
-              <input className="input mono" {...bind('movie_path_pattern')} />
-            </Field>
-            <Field label="Episódios" span={2} hint="Ex.: tt14452776_s01_e01.mp4">
-              <input className="input mono" {...bind('episode_path_pattern')} />
-            </Field>
+            <AField label="Filmes" span={2} hint="Ex.: tt8310486.mp4 → movies/{imdbid}.mp4 ou só {imdbid}.mp4">
+              <Input className="mono" {...bind('movie_path_pattern')} />
+            </AField>
+            <AField label="Episódios" span={2} hint="Ex.: tt14452776_s01_e01.mp4">
+              <Input className="mono" {...bind('episode_path_pattern')} />
+            </AField>
           </div>
           <p className="small muted mt-s">⚠️ Mudar os padrões não move os ficheiros que já existem — a app passa a procurá-los no novo sítio.</p>
         </section>
@@ -237,42 +230,42 @@ export default function Settings() {
         <section className="card pad span-2">
           <h3 className="section-title"><Captions size={17} />Legendas (OpenSubtitles)</h3>
           <div className="form-grid">
-            <Field label="URL de pesquisa" span={2} hint="Placeholders: {imdbid} (só números), {imdbid_tt}, {season}, {episode}, {lang}. No formato /search/… a temporada, o episódio e a língua são acrescentados sozinhos.">
-              <input className="input mono" {...bind('opensubtitles_url')} />
-            </Field>
-            <Field label="User-Agent" hint="O OpenSubtitles exige um; TemporaryUserAgent funciona para testes.">
-              <input className="input mono" {...bind('opensubtitles_user_agent')} />
-            </Field>
-            <Field label="Línguas (por ordem de preferência)" hint="Códigos de 3 letras: por, pob, eng, spa, fre…">
-              <input className="input mono" {...bind('subtitle_languages')} />
-            </Field>
-            <Field label="Downloads por dia" hint={`Limite da conta no OpenSubtitles (0 = sem limite). As tarefas automáticas só usam metade; o resto fica para ti.${osUse ? ` Hoje: ${osUse.used}${osUse.limit ? ` de ${osUse.limit}` : ''}${osUse.blocked ? ' — o OpenSubtitles recusou downloads hoje; as automáticas param até amanhã' : ''}.` : ''}`}>
-              <input className="input mono" type="number" min="0" {...bind('opensubtitles_daily_limit')} />
-            </Field>
+            <AField label="URL de pesquisa" span={2} hint="Placeholders: {imdbid} (só números), {imdbid_tt}, {season}, {episode}, {lang}. No formato /search/… a temporada, o episódio e a língua são acrescentados sozinhos.">
+              <Input className="mono" {...bind('opensubtitles_url')} />
+            </AField>
+            <AField label="User-Agent" hint="O OpenSubtitles exige um; TemporaryUserAgent funciona para testes.">
+              <Input className="mono" {...bind('opensubtitles_user_agent')} />
+            </AField>
+            <AField label="Línguas (por ordem de preferência)" hint="Códigos de 3 letras: por, pob, eng, spa, fre…">
+              <Input className="mono" {...bind('subtitle_languages')} />
+            </AField>
+            <AField label="Downloads por dia" hint={`Limite da conta no OpenSubtitles (0 = sem limite). As tarefas automáticas só usam metade; o resto fica para ti.${osUse ? ` Hoje: ${osUse.used}${osUse.limit ? ` de ${osUse.limit}` : ''}${osUse.blocked ? ' — o OpenSubtitles recusou downloads hoje; as automáticas param até amanhã' : ''}.` : ''}`}>
+              <Input className="mono" type="number" min="0" {...bind('opensubtitles_daily_limit')} />
+            </AField>
           </div>
           <Toggle checked={s.subtitle_all_languages} onChange={(v) => set('subtitle_all_languages', v)} title="Mostrar todas as línguas no player" desc="Desligado: só as línguas acima." />
           <Toggle checked={s.subtitle_auto} onChange={(v) => set('subtitle_auto', v)} title="Procurar legenda automaticamente ao importar" desc="Se o torrent não trouxer legenda, guarda a melhor na primeira língua disponível." />
           <Toggle checked={s.subtitle_auto_sync} onChange={(v) => set('subtitle_auto_sync', v)} title="Acertar o atraso das legendas sozinho" desc="Compara as frases de cada legenda guardada com a voz do vídeo e corrige o atraso/adiantamento (e a velocidade, ex.: legenda feita para 25 fps). Só grava quando tem confiança; as acertadas à mão ficam como estão. Corre em Tarefas, um título de cada vez, com prioridade baixa (lê o som do ficheiro todo)." />
           <Toggle checked={s.subtitle_auto_replace} onChange={(v) => set('subtitle_auto_replace', v)} title="Trocar as legendas que não batem certo" desc="Quando uma legenda parece de outra versão do vídeo, procura no OpenSubtitles uma feita para este ficheiro (pelo hash) ou do mesmo release, confirma-a contra a voz e troca. No máximo 3 downloads por título, só com orçamento automático disponível, e cada título só volta a ser tentado ao fim de 30 dias. As carregadas à mão e as do próprio ficheiro nunca são trocadas sozinhas." />
           <div className="test-row">
-            <button className="btn btn-ghost" disabled={autoSubs} onClick={runAutoSubs}>{autoSubs ? <Spinner /> : <Captions size={15} />}Procurar para todos os títulos sem legenda</button>
+            <Button loading={autoSubs} onClick={runAutoSubs} icon={<Captions size={15} />}>Procurar para todos os títulos sem legenda</Button>
             {autoResult && <span className="small muted">{autoResult}</span>}
           </div>
         </section>
 
-        <WhisperSettings s={s} set={set} bind={bind} />
+        <WhisperSettings s={s} set={set} bind={bind} bindSel={bindSel} />
 
         <section className="card pad">
           <h3 className="section-title"><HardDrive size={17} />Discos</h3>
           <p className="small muted">Os caminhos dos discos, o espaço e a leitura/escrita estão na página própria.</p>
-          <Link className="btn btn-ghost" to="/discos"><HardDrive size={15} />Abrir Discos</Link>
+          <Button onClick={() => navigate('/discos')} icon={<HardDrive size={15} />}>Abrir Discos</Button>
         </section>
 
         <section className="card pad span-2">
           <h3 className="section-title"><ListChecks size={17} />Tarefas</h3>
           <p className="small muted">As cópias, conversões e extração de legendas (e quantas correm ao mesmo tempo) estão agora em <Link to="/tarefas">Tarefas</Link>, no menu da esquerda.</p>
         </section>
-      </div>
+      </AForm>
     </div>
   );
 }
@@ -293,37 +286,29 @@ function ConnectionsCard() {
     const t = setInterval(check, 30000); // atualiza sozinho enquanto a página está aberta
     return () => clearInterval(t);
   }, []);
+  const columns = [
+    { title: 'Serviço', key: 'name', mobile: true, render: (_, r) => <><b>{r.name}</b>{r.role && <span className="small muted block">{r.role}</span>}</> },
+    { title: 'Estado', key: 'state', mobile: true, mobileWidth: 120, width: 140, render: (_, r) => <span className={`conn-state ${r.state}`}><span className="conn-dot" />{CONN_STATE[r.state] || r.state}</span> },
+    { title: 'Endereço', dataIndex: 'target', key: 'target', render: (v) => <span className="mono small conn-target">{v}</span> },
+    { title: 'Detalhe', dataIndex: 'detail', key: 'detail', render: (v) => <span className="small">{v}</span> },
+    { title: 'Tempo', key: 'ms', align: 'right', width: 90, render: (_, r) => <span className="small muted">{r.state === 'off' || r.ms == null ? '' : `${r.ms} ms`}</span> },
+  ];
   return (
     <section className="card pad span-2">
       <div className="conn-head">
         <h3 className="section-title"><Network size={17} />Ligações</h3>
         <span className="small muted">{at ? `verificado às ${at.toLocaleTimeString('pt-PT')} · atualiza a cada 30 s` : ''}</span>
-        <button className="btn btn-sm btn-ghost ml-auto" onClick={check} disabled={busy}>{busy ? <Spinner /> : <RefreshCw size={14} />}Verificar</button>
+        <Button size="small" className="ml-auto" onClick={check} loading={busy} icon={<RefreshCw size={14} />}>Verificar</Button>
       </div>
-      {!rows ? <div className="loading-block"><Spinner /></div> : (
-        <div className="conn-table-wrap">
-          <table className="table conn-table">
-            <thead><tr><th>Serviço</th><th>Estado</th><th>Endereço</th><th>Detalhe</th><th className="num">Tempo</th></tr></thead>
-            <tbody>
-              {rows.map((r) => (
-                <tr key={r.key}>
-                  <td><b>{r.name}</b>{r.role && <span className="small muted block">{r.role}</span>}</td>
-                  <td><span className={`conn-state ${r.state}`}><span className="conn-dot" />{CONN_STATE[r.state] || r.state}</span></td>
-                  <td className="mono small">{r.target}</td>
-                  <td className="small">{r.detail}</td>
-                  <td className="num small muted">{r.state === 'off' || r.ms == null ? '' : `${r.ms} ms`}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+      {!rows ? <div className="loading-block"><Spin /></div> : (
+        <ResponsiveTable size="small" rowKey="key" columns={columns} dataSource={rows} pagination={false} className="conn-antd" />
       )}
     </section>
   );
 }
 
 /** Whisper (contentor movies-whisper, opcional): desligado = as legendas acertam-se só pela voz no som */
-function WhisperSettings({ s, set, bind }) {
+function WhisperSettings({ s, set, bind, bindSel }) {
   const [test, setTest] = useState(null);
   async function runTest() {
     setTest({ busy: true });
@@ -340,25 +325,20 @@ function WhisperSettings({ s, set, bind }) {
       {on && (
         <>
           <div className="form-grid mt-s">
-            <Field label="URL do serviço" span={2} hint="Na mesma rede Docker: http://movies-whisper:9000">
-              <input className="input mono" {...bind('whisper_url')} />
-            </Field>
-            <Field label="Modelo" hint="small: rápido e cabe em qualquer gráfica · medium / large-v3-turbo: melhor texto (precisam de ~2–3 GB na gráfica). Descarrega-se sozinho na 1.ª vez.">
-              <select className="input" {...bind('whisper_model')}>
-                {['tiny', 'base', 'small', 'medium', 'large-v3-turbo', 'large-v3'].map((m) => <option key={m} value={m}>{m}</option>)}
-              </select>
-            </Field>
-            <Field label="Legendas geradas" hint="O Whisper só traduz para inglês. Na língua falada, um filme em inglês dá uma legenda em inglês.">
-              <select className="input" {...bind('whisper_task')}>
-                <option value="transcribe">Na língua falada</option>
-                <option value="translate">Traduzidas para inglês</option>
-              </select>
-            </Field>
+            <AField label="URL do serviço" span={2} hint="Na mesma rede Docker: http://movies-whisper:9000">
+              <Input className="mono" {...bind('whisper_url')} />
+            </AField>
+            <AField label="Modelo" hint="small: rápido e cabe em qualquer gráfica · medium / large-v3-turbo: melhor texto (precisam de ~2–3 GB na gráfica). Descarrega-se sozinho na 1.ª vez.">
+              <Select {...bindSel('whisper_model')} options={['tiny', 'base', 'small', 'medium', 'large-v3-turbo', 'large-v3'].map((m) => ({ value: m, label: m }))} />
+            </AField>
+            <AField label="Legendas geradas" hint="O Whisper só traduz para inglês. Na língua falada, um filme em inglês dá uma legenda em inglês.">
+              <Select {...bindSel('whisper_task')} options={opts([['transcribe', 'Na língua falada'], ['translate', 'Traduzidas para inglês']])} />
+            </AField>
           </div>
           <Toggle checked={s.whisper_auto_generate} onChange={(v) => set('whisper_auto_generate', v)} title="Gerar sozinho para os títulos sem legenda"
             desc="Em Tarefas, um título de cada vez, só quando o OpenSubtitles não tinha nenhuma (títulos sem legenda nenhuma há mais de 30 min). Uma legenda escolhida por ti nunca é substituída por uma gerada." />
           <div className="test-row">
-            <button className="btn btn-ghost" onClick={runTest} disabled={test?.busy}>{test?.busy ? <Spinner /> : <Plug size={15} />} Testar ligação</button>
+            <Button onClick={runTest} loading={!!test?.busy} icon={<Plug size={15} />}>Testar ligação</Button>
             {test && !test.busy && (test.ok
               ? <span className="ok small"><CheckCircle2 size={15} /> Ligado · {test.device === 'cuda' ? `gráfica NVIDIA (${test.compute_type})` : 'só processador (mais lento)'}{test.loaded ? ` · modelo ${test.model} carregado` : ''}{test.busy ? ' · a trabalhar' : ''}{test.note ? ` · ${test.note}` : ''}</span>
               : <span className="err small"><AlertTriangle size={15} /> {test.error}</span>)}
@@ -367,17 +347,5 @@ function WhisperSettings({ s, set, bind }) {
         </>
       )}
     </section>
-  );
-}
-
-export function Toggle({ checked, onChange, title, desc }) {
-  return (
-    <label className="toggle-row">
-      <span className="switch"><input type="checkbox" checked={!!checked} onChange={(e) => onChange(e.target.checked)} /><span /></span>
-      <span>
-        <span className="toggle-title">{title}</span>
-        {desc && <span className="small muted block">{desc}</span>}
-      </span>
-    </label>
   );
 }

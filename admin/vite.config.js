@@ -6,6 +6,7 @@ export default defineConfig({
   plugins: [react()],
   server: {
     port: 5174,
-    proxy: { '/api': process.env.VITE_API_PROXY || 'http://localhost:4000' },
+    // changeOrigin: uma API atrás de um reverse proxy (ex.: https://api.dominio.pt) só aceita o próprio nome no Host
+    proxy: { '/api': { target: process.env.VITE_API_PROXY || 'http://localhost:4000', changeOrigin: true } },
   },
 });

@@ -1,21 +1,24 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { useNavigate } from 'react-router-dom';
 import { Inbox, Check, X, CheckCheck, Trash2, ExternalLink, Library, Network, Clock, AlertTriangle, ChevronDown, ChevronUp, RefreshCw, Star, Sparkles } from 'lucide-react';
 import TorrentGroups from '../components/TorrentGroups.jsx';
 import { existsFor } from '../components/Availability.jsx';
+import { App, Button, Popconfirm, Segmented, Spin, Tag, Tooltip } from 'antd';
 import { api, timeAgo } from '../api.js';
-import { Segmented, Spinner, Empty, useToast, useConfirm, Poster } from '../components/ui.jsx';
+import { Empty, useConfirm, Poster } from '../components/ui.jsx';
 import { useDownloadTarget } from '../components/DownloadTarget.jsx';
 
 const STATUS = {
-  pending: { label: 'Pendente', tone: 'warn' },
-  approved: { label: 'Aprovado', tone: 'info' },
-  done: { label: 'Disponível', tone: 'success' },
-  rejected: { label: 'Recusado', tone: 'muted' },
+  pending: { label: 'Pendente', color: 'warning' },
+  approved: { label: 'Aprovado', color: 'processing' },
+  done: { label: 'Disponível', color: 'success' },
+  rejected: { label: 'Recusado', color: 'default' },
 };
 
 export default function Requests() {
-  const toast = useToast();
+  const { message } = App.useApp();
+  const toast = useCallback((text, kind) => (kind === 'error' ? message.error(text) : message.success(text)), [message]);
+  const navigate = useNavigate();
   const pickTarget = useDownloadTarget();
   const confirm = useConfirm();
   const [filter, setFilter] = useState('pending');
@@ -97,8 +100,10 @@ export default function Requests() {
         </div>
       </div>
 
-      <div className="toolbar">
-        <button className="btn btn-ghost btn-sm" onClick={() => check(items, true)} disabled={checking || !items} title="Ao abrir a página usa torrents com até 15 min e dados do IMDb com até 6 h; este botão pergunta de novo ao IMDb e às APIs de torrents">{checking ? <Spinner size={14} /> : <RefreshCw size={14} />}Verificar IMDb e torrents</button>
+      <div className="antd-toolbar">
+        <Tooltip title="Ao abrir a página usa torrents com até 15 min e dados do IMDb com até 6 h; este botão pergunta de novo ao IMDb e às APIs de torrents">
+          <Button icon={<RefreshCw size={14} />} loading={checking} disabled={!items} onClick={() => check(items, true)}>Verificar IMDb e torrents</Button>
+        </Tooltip>
         <Segmented
           value={filter}
           onChange={setFilter}
@@ -112,7 +117,7 @@ export default function Requests() {
         />
       </div>
 
-      {!items ? <div className="loading-block"><Spinner size={22} /></div> : items.length === 0 ? (
+      {!items ? <div className="loading-block"><Spin /></div> : items.length === 0 ? (
         <div className="card"><Empty icon={Inbox} title="Sem pedidos">Quando alguém pedir um filme ou série, aparece aqui.</Empty></div>
       ) : (
         <div className="request-list">
@@ -124,10 +129,10 @@ export default function Requests() {
                 <div className="grow">
                   <div className="request-title">
                     <b>{r.title}</b> <span className="muted">{r.years || r.year || ''}</span>
-                    <span className="tag">{r.type === 'series' ? 'Série' : 'Filme'}</span>
-                    <span className={`pill pill-${st.tone}`}><span className="pill-dot" />{st.label}</span>
-                    {r.in_library && <span className="tag tag-success"><Library size={11} />Já na biblioteca</span>}
-                    {r.in_network?.length > 0 && <span className="tag tag-info" title={r.in_network.join(', ')}><Network size={11} />Na rede · {r.in_network.join(', ')}</span>}
+                    <Tag>{r.type === 'series' ? 'Série' : 'Filme'}</Tag>
+                    <Tag color={st.color}>{st.label}</Tag>
+                    {r.in_library && <Tag color="success" className="antd-tag-icon"><Library size={11} />Já na biblioteca</Tag>}
+                    {r.in_network?.length > 0 && <Tag color="blue" className="antd-tag-icon" title={r.in_network.join(', ')}><Network size={11} />Na rede · {r.in_network.join(', ')}</Tag>}
                   </div>
                   <div className="small muted request-meta">
                     <span className="avatar avatar-xs" style={{ background: r.color || '#555' }}>{(r.display_name || r.username || '?').slice(0, 1).toUpperCase()}</span>
@@ -141,11 +146,13 @@ export default function Requests() {
                   )}
                 </div>
                 <div className="row-actions">
-                  {r.status === 'pending' && <button className="btn btn-sm btn-ghost" onClick={() => setStatus(r, 'approved')}><Check size={14} />Aprovar</button>}
-                  {r.status !== 'done' && <button className="btn btn-sm btn-ghost" onClick={() => setStatus(r, 'done')}><CheckCheck size={14} />Disponível</button>}
-                  {r.status !== 'rejected' && r.status !== 'done' && <button className="btn btn-sm btn-ghost" onClick={() => setStatus(r, 'rejected')}><X size={14} />Recusar</button>}
-                  <Link className="btn btn-sm btn-ghost" to="/torrents">Torrents</Link>
-                  <button className="icon-btn danger" onClick={() => remove(r)} title="Apagar pedido"><Trash2 size={15} /></button>
+                  {r.status === 'pending' && <Button size="small" icon={<Check size={14} />} onClick={() => setStatus(r, 'approved')}>Aprovar</Button>}
+                  {r.status !== 'done' && <Button size="small" icon={<CheckCheck size={14} />} onClick={() => setStatus(r, 'done')}>Disponível</Button>}
+                  {r.status !== 'rejected' && r.status !== 'done' && <Button size="small" icon={<X size={14} />} onClick={() => setStatus(r, 'rejected')}>Recusar</Button>}
+                  <Button size="small" onClick={() => navigate('/torrents')}>Torrents</Button>
+                  <Popconfirm title="Apagar este pedido?" okText="Apagar" cancelText="Cancelar" okButtonProps={{ danger: true }} onConfirm={() => remove(r)}>
+                    <Button size="small" type="text" danger icon={<Trash2 size={15} />} title="Apagar pedido" />
+                  </Popconfirm>
                 </div>
               </div>
             );
@@ -157,7 +164,7 @@ export default function Requests() {
 }
 
 function TorrentCheck({ r, c, checking, open, onToggle, onDownload }) {
-  if (!c) return <div className="req-check small muted">{checking ? <><Spinner size={12} />A procurar torrents…</> : null}</div>;
+  if (!c) return <div className="req-check small muted">{checking ? <><Spin size="small" /> A procurar torrents…</> : null}</div>;
   if (!c.count) {
     return (
       <div className="req-check small muted">
@@ -189,7 +196,7 @@ function ImdbInfo({ r, c }) {
         {r.imdbrating && <span className="imdb-r"><Star size={12} fill="currentColor" />{String(r.imdbrating).split('/')[0]}</span>}
         {r.genre && <span>{r.genre}</span>}
         {r.stars && <span className="muted ellipsis" title={r.stars}>{r.stars}</span>}
-        {im?.updated && <span className="tag tag-success" title={`Alterado: ${im.changed.join(', ')}`}><Sparkles size={11} />Atualizado do IMDb</span>}
+        {im?.updated && <Tag color="success" className="antd-tag-icon" title={`Alterado: ${im.changed.join(', ')}`}><Sparkles size={11} />Atualizado do IMDb</Tag>}
         {im?.error && <span className="err"><AlertTriangle size={12} />IMDb: {im.error}</span>}
         {r.imdb_checked_at && !im?.error && <span className="muted">IMDb verificado {timeAgo(r.imdb_checked_at)}</span>}
       </div>

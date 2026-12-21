@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react';
 import { Trash2, Film, Tv, CheckCircle2, AlertTriangle } from 'lucide-react';
 import { api, formatBytes, epCode } from '../api.js';
-import { Modal, Spinner, useToast } from './ui.jsx';
+import { Alert, Button, Checkbox, Modal, Spin, Tag } from 'antd';
+import { useToast } from './ui.jsx';
 
 /**
  * Confirmação de apagar vários títulos: mostra cada filme/episódio e o caminho do ficheiro
@@ -47,30 +48,29 @@ export default function BulkDeleteModal({ selection, onClose, onDone }) {
   return (
     <Modal
       open
-      onClose={busy ? undefined : onClose}
-      size="lg"
-      title="Confirmar eliminação"
-      subtitle={preview ? `${groups.length} título(s) · ${preview.total} registo(s)${files ? ` · ${preview.files} ficheiro(s), ${formatBytes(preview.bytes)}` : ''}` : 'A preparar a lista…'}
-      footer={preview && <>
-        <label className="check-inline mr-auto danger-text">
-          <input type="checkbox" checked={files} onChange={(e) => setFiles(e.target.checked)} />
-          <span>Apagar também os ficheiros do disco</span>
-        </label>
-        <button className="btn btn-ghost" onClick={onClose} disabled={busy}>Cancelar</button>
-        <button className="btn btn-danger" onClick={confirm} disabled={busy}>
-          {busy ? <Spinner /> : <Trash2 size={15} />}
-          Apagar {preview.total} registo(s){files && preview.files ? ` e ${preview.files} ficheiro(s)` : ''}
-        </button>
-      </>}
+      onCancel={busy ? undefined : onClose}
+      closable={!busy}
+      mask={{ closable: !busy }}
+      keyboard={!busy}
+      width={860}
+      zIndex={1300}
+      title={<div className="antd-modal-title">Confirmar eliminação<div className="antd-modal-sub">{preview ? `${groups.length} título(s) · ${preview.total} registo(s)${files ? ` · ${preview.files} ficheiro(s), ${formatBytes(preview.bytes)}` : ''}` : 'A preparar a lista…'}</div></div>}
+      footer={preview ? (
+        <div className="modal-foot-row">
+          <Checkbox className="mr-auto del-files-check" checked={files} onChange={(e) => setFiles(e.target.checked)}>Apagar também os ficheiros do disco</Checkbox>
+          <Button onClick={onClose} disabled={busy}>Cancelar</Button>
+          <Button danger type="primary" onClick={confirm} loading={busy} icon={<Trash2 size={15} />}>
+            Apagar {preview.total} registo(s){files && preview.files ? ` e ${preview.files} ficheiro(s)` : ''}
+          </Button>
+        </div>
+      ) : null}
     >
-      {!preview ? <div className="loading-block"><Spinner size={22} /></div> : (
+      {!preview ? <div className="loading-block"><Spin /></div> : (
         <>
-          <div className={`alert ${files ? 'alert-error' : 'alert-warn'} small`}>
-            <AlertTriangle size={15} />
-            {files
+          <Alert className="antd-mb" type={files ? 'error' : 'warning'} showIcon
+            title={files
               ? <span>Os registos saem do site e os ficheiros abaixo são <b>apagados do disco</b>. Não pode ser desfeito.</span>
-              : <span>Só os registos saem do site — os ficheiros ficam no disco.</span>}
-          </div>
+              : <span>Só os registos saem do site — os ficheiros ficam no disco.</span>} />
           {missing > 0 && files && <p className="small muted">{missing} ficheiro(s) já não existem no disco — só o registo é apagado.</p>}
           <div className="del-list">
             {groups.map((g) => (
@@ -79,7 +79,7 @@ export default function BulkDeleteModal({ selection, onClose, onDone }) {
                   {g.type === 'series' ? <Tv size={15} /> : <Film size={15} />}
                   <b>{g.name}</b>
                   {g.year && <span className="muted">{g.year}</span>}
-                  {g.type === 'series' && <span className="tag">{g.items.length} episódio(s)</span>}
+                  {g.type === 'series' && <Tag className="antd-mb-0">{g.items.length} episódio(s)</Tag>}
                 </div>
                 {g.items.map((it) => (
                   <div key={it.id} className={`del-path ${it.exists ? '' : 'gone'}`}>

@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Search, Star, Check } from 'lucide-react';
 import { api } from '../api.js';
-import { Spinner } from './ui.jsx';
+import { Alert, Button, Input, Spin } from 'antd';
 
 /**
  * Pesquisa no IMDb (endpoint de sugestões; OMDb opcional para rating/sinopse) e devolve o detalhe do título escolhido:
@@ -57,14 +57,11 @@ export default function ImdbPicker({ initialQuery = '', initialYear, type, selec
   return (
     <div className="imdb-picker">
       <form className="imdb-search" onSubmit={search}>
-        <div className="search grow">
-          <Search size={16} />
-          <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Título no IMDb ou tt1234567" />
-        </div>
-        <input className="input w-year" value={year} onChange={(e) => setYear(e.target.value.replace(/\D/g, '').slice(0, 4))} placeholder="Ano" />
-        <button className="btn btn-ghost" disabled={loading}>{loading ? <Spinner /> : 'Procurar'}</button>
+        <Input className="grow" prefix={<Search size={15} className="muted" />} value={q} onChange={(e) => setQ(e.target.value)} placeholder="Título no IMDb ou tt1234567" allowClear />
+        <Input className="w-year" inputMode="numeric" value={year} onChange={(e) => setYear(e.target.value.replace(/\D/g, '').slice(0, 4))} placeholder="Ano" />
+        <Button htmlType="submit" loading={loading}>Procurar</Button>
       </form>
-      {error && <div className="alert alert-warn small">{error}</div>}
+      {error && <Alert className="antd-mb" type="warning" showIcon title={error} />}
       {results && (
         results.length === 0 ? <p className="muted small">Sem resultados.</p> : (
           <div className="imdb-results">
@@ -80,7 +77,7 @@ export default function ImdbPicker({ initialQuery = '', initialYear, type, selec
                   <div className="imdb-title">{r.title}</div>
                   <div className="small muted ellipsis">{r.years || r.year || '—'} · {r.type === 'series' ? 'Série' : 'Filme'}{r.stars ? ` · ${r.stars}` : ''}</div>
                 </div>
-                {picking === r.imdbid ? <Spinner size={14} /> : selectedId === r.imdbid ? <Check size={16} className="ok" /> : <Star size={14} className="muted" />}
+                {picking === r.imdbid ? <Spin size="small" /> : selectedId === r.imdbid ? <Check size={16} className="ok" /> : <Star size={14} className="muted" />}
               </button>
             ))}
           </div>

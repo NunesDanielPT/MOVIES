@@ -1,9 +1,12 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { X, CheckCircle2, AlertTriangle, Info, Loader2 } from 'lucide-react';
 
 /* ---------------- Toasts ---------------- */
 
-const ToastCtx = createContext(() => {});
+// dentro do painel (AntdProvider) estes dois contextos passam a usar o message/modal do Ant Design;
+// os providers daqui só servem fora dele (ecrã de entrada)
+export const ToastCtx = createContext(() => {});
 export const useToast = () => useContext(ToastCtx);
 
 export function ToastProvider({ children }) {
@@ -37,16 +40,19 @@ export function ToastProvider({ children }) {
 export function Modal({ open, onClose, title, subtitle, children, footer, size = 'md' }) {
   useEffect(() => {
     if (!open) return;
-    const onKey = (e) => e.key === 'Escape' && onClose?.();
-    window.addEventListener('keydown', onKey);
+    // Esc fecha só esta janela (não a do Ant Design que estiver por baixo)
+    const onKey = (e) => { if (e.key === 'Escape') { e.stopImmediatePropagation(); e.stopPropagation(); onClose?.(); } };
+    window.addEventListener('keydown', onKey, true);
+    const prev = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
     return () => {
-      window.removeEventListener('keydown', onKey);
-      document.body.style.overflow = '';
+      window.removeEventListener('keydown', onKey, true);
+      document.body.style.overflow = prev;
     };
   }, [open, onClose]);
   if (!open) return null;
-  return (
+  // no <body>: assim também abre por cima das janelas do Ant Design (que têm transform e z-index 1000)
+  return createPortal(
     <div className="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && onClose?.()}>
       <div className={`modal modal-${size}`} role="dialog" aria-modal="true">
         <header className="modal-head">
@@ -59,13 +65,14 @@ export function Modal({ open, onClose, title, subtitle, children, footer, size =
         <div className="modal-body">{children}</div>
         {footer && <footer className="modal-foot">{footer}</footer>}
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }
 
 /* ---------------- Confirm ---------------- */
 
-const ConfirmCtx = createContext(async () => false);
+export const ConfirmCtx = createContext(async () => false);
 export const useConfirm = () => useContext(ConfirmCtx);
 
 export function ConfirmProvider({ children }) {

@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react';
 import { Cpu, RefreshCw, CheckCircle2, AlertTriangle, Zap, MonitorPlay } from 'lucide-react';
 import { api } from '../api.js';
-import { Field, Spinner } from './ui.jsx';
+import { Button, Select, Spin } from 'antd';
+import { AField } from './AntdForm.jsx';
 
 /** Definições → Conversão para MP4 (ffmpeg): listas + estado da aceleração por hardware */
 export default function FfmpegSettings({ s, set, Toggle }) {
@@ -16,11 +17,10 @@ export default function FfmpegSettings({ s, set, Toggle }) {
   const o = info?.options || {};
   const hw = info?.hardware;
   const sel = (k, label, hint, opts = o[k]) => (
-    <Field label={label} hint={hint}>
-      <select className="input" value={String(s[k] ?? '')} onChange={(e) => set(k, e.target.value)}>
-        {(opts || [[s[k], s[k]]]).map(([v, l]) => <option key={v} value={v}>{l}</option>)}
-      </select>
-    </Field>
+    <AField label={label} hint={hint}>
+      <Select style={{ width: '100%' }} value={String(s[k] ?? '')} onChange={(v) => set(k, v)}
+        options={(opts || [[s[k], s[k]]]).map(([v, l]) => ({ value: String(v ?? ''), label: l }))} />
+    </AField>
   );
   const usingGpu = info?.backend && info.backend !== 'cpu';
   const nvidiaOpts = hw?.nvidia?.gpus?.length ? hw.nvidia.gpus.map((g) => [g.index, `GPU ${g.index} — ${g.name}`]) : [['0', 'GPU 0']];
@@ -30,7 +30,7 @@ export default function FfmpegSettings({ s, set, Toggle }) {
     <section className="card pad span-2">
       <div className="card-head">
         <h3><MonitorPlay size={17} />Conversão para MP4 (ffmpeg)</h3>
-        <button className="btn btn-sm btn-ghost" onClick={() => load(true)} disabled={loading}>{loading ? <Spinner size={14} /> : <RefreshCw size={14} />}Detetar de novo</button>
+        <Button size="small" onClick={() => load(true)} loading={loading} icon={<RefreshCw size={14} />}>Detetar de novo</Button>
       </div>
       <p className="small muted">As conversões nunca começam sozinhas: entram na fila quando as pedes (Biblioteca, ou o switch ao importar/enviar). Ficheiros que o browser já toca (H.264/HEVC/VP9/AV1 8-bit) só mudam de contentor para MP4, sem perder qualidade — a menos que escolhas recodificar sempre.</p>
 
@@ -39,7 +39,7 @@ export default function FfmpegSettings({ s, set, Toggle }) {
         <HwCard icon={Cpu} title="Intel / AMD (VAAPI)" st={hw?.intel} extra={hw?.intel?.device} loading={!info} />
         <div className={`hw-card ${usingGpu ? 'on' : ''}`}>
           <div className="hw-title"><Cpu size={15} />Em uso agora</div>
-          <div className="hw-state">{!info ? <Spinner size={14} /> : info.error ? <span className="err">{info.error}</span> : <b>{{ nvidia: 'NVIDIA', intel: 'Intel / AMD', cpu: 'CPU' }[info.backend]}</b>}</div>
+          <div className="hw-state">{!info ? <Spin size="small" /> : info.error ? <span className="err">{info.error}</span> : <b>{{ nvidia: 'NVIDIA', intel: 'Intel / AMD', cpu: 'CPU' }[info.backend]}</b>}</div>
           <div className="small muted">{hw?.ffmpeg ? `ffmpeg ${hw.ffmpeg}` : hw?.error || ''}</div>
         </div>
       </div>
@@ -76,7 +76,7 @@ function HwCard({ icon: Icon, title, st, extra, loading }) {
     <div className={`hw-card ${st?.available ? 'on' : ''}`}>
       <div className="hw-title"><Icon size={15} />{title}</div>
       <div className="hw-state">
-        {loading ? <Spinner size={14} /> : st?.available
+        {loading ? <Spin size="small" /> : st?.available
           ? <span className="ok"><CheckCircle2 size={14} />Disponível</span>
           : <span className="muted"><AlertTriangle size={14} />Indisponível</span>}
       </div>

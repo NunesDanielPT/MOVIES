@@ -36,7 +36,7 @@ import { saveMarkers, saveStart } from '../lib/markers.js';
 import { queueDetect } from '../lib/detect.js';
 import { listTracks, addTrack, setMainLang, setTrackLang, makeDefault, removeTrack, trackData } from '../lib/subtracks.js';
 import { listJobs, startFileJob, startConvertJob, probe, cancelJob, activeJobFor, startSubtitleJob, pump as pumpConvert, pumpFiles, audioTracks, startAudioJob, audioPreview, startSubsTask } from '../lib/jobs.js';
-import { analyzeMedia, resetCompat, compatSummary, rescanAll, isFixable } from '../lib/compat.js';
+import { analyzeMedia, resetCompat, compatSummary, compatPending, rescanAll, isFixable } from '../lib/compat.js';
 import { createUpload, writeChunk, finishUpload, cancelUpload, getUpload, CHUNK as UPLOAD_CHUNK } from '../lib/uploads.js';
 import express from 'express';
 import { ut, testUTorrent } from '../lib/client.js';
@@ -430,6 +430,9 @@ r.post('/admin/media/convert', asyncHandler(async (req, res) => {
 
 // contagens para o aviso na Biblioteca
 r.get('/admin/compat', asyncHandler(async (req, res) => res.json(await compatSummary())));
+
+// os que ainda faltam analisar e porquê (ficheiro inacessível ou na fila)
+r.get('/admin/compat/pending', asyncHandler(async (req, res) => res.json({ items: await compatPending(req.query.limit) })));
 
 // volta a analisar tudo (devagar, em segundo plano)
 r.post('/admin/compat/rescan', asyncHandler(async (req, res) => {

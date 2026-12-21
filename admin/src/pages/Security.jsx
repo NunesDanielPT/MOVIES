@@ -1,12 +1,14 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Link, useSearchParams } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import {
   Radio, Smartphone, Monitor, Tv, Shield, Check, X, LogOut, Ban, Trash2, Pencil, Bell, BellOff, Save, Scissors,
   KeyRound, MonitorSmartphone, Gauge, AlertTriangle, Globe, Network, Activity, Info,
 } from 'lucide-react';
+import { App, Badge, Button, Input, InputNumber, Popconfirm, Segmented, Select, Spin, Tag } from 'antd';
 import { api, timeAgo, formatBytes, formatSpeed } from '../api.js';
-import { Spinner, useToast, useConfirm, Segmented, Field, Empty } from '../components/ui.jsx';
-import { Toggle } from './Settings.jsx';
+import { Empty } from '../components/ui.jsx';
+import ResponsiveTable from '../components/ResponsiveTable.jsx';
+import { AForm, AField, SwitchRow, numProps } from '../components/AntdForm.jsx';
 
 export const KIND = {
   web: { label: 'Browser', icon: Monitor },
@@ -18,17 +20,20 @@ export const KIND = {
 };
 export const KindTag = ({ kind }) => {
   const k = KIND[kind] || KIND.web;
-  return <span className="tag"><k.icon size={12} />{k.label}</span>;
+  return <Tag className="antd-tag-icon"><k.icon size={12} />{k.label}</Tag>;
 };
 
 const STATUS = {
-  pending: ['pill-warn', 'À espera'],
-  active: ['pill-success', 'Ativo'],
-  revoked: ['pill-muted', 'Sessão terminada'],
-  blocked: ['pill-error', 'Bloqueado'],
+  pending: ['warning', 'À espera'],
+  active: ['success', 'Ativo'],
+  revoked: ['default', 'Sessão terminada'],
+  blocked: ['error', 'Bloqueado'],
 };
 
 const changed = () => window.dispatchEvent(new Event('movies:security-changed'));
+const Loading = () => <div className="loading-block"><Spin /></div>;
+/** etiqueta de um separador com contador (só aparece quando há alguma coisa) */
+const TabLabel = ({ label, count }) => <span className="seg-label">{label}{count ? <Badge count={count} size="small" /> : null}</span>;
 
 export default function Security() {
   const [params, setParams] = useSearchParams();
@@ -50,15 +55,15 @@ export default function Security() {
           <p className="muted">Quem está a ver, que dispositivos têm sessão e o que é preciso aprovar. Tudo funciona no site e nos APK.</p>
         </div>
       </div>
-      <div className="mb">
+      <div className="mb seg-scroll">
         <Segmented
           value={tab}
           onChange={(v) => setParams({ tab: v })}
           options={[
-            { value: 'live', label: 'Ao vivo', icon: Radio, count: sum?.live?.count || null },
-            { value: 'devices', label: 'Dispositivos', icon: MonitorSmartphone, count: sum?.pending || null },
-            { value: 'alerts', label: 'Alertas', icon: Bell, count: sum?.alerts || null },
-            { value: 'settings', label: 'Definições', icon: KeyRound },
+            { value: 'live', icon: <Radio size={14} />, label: <TabLabel label="Ao vivo" count={sum?.live?.count} /> },
+            { value: 'devices', icon: <MonitorSmartphone size={14} />, label: <TabLabel label="Dispositivos" count={sum?.pending} /> },
+            { value: 'alerts', icon: <Bell size={14} />, label: <TabLabel label="Alertas" count={sum?.alerts} /> },
+            { value: 'settings', icon: <KeyRound size={14} />, label: 'Definições' },
           ]}
         />
       </div>
@@ -73,10 +78,9 @@ export default function Security() {
 /* ---------------- Ao vivo ---------------- */
 
 function LiveTab() {
-  const toast = useToast();
-  const confirm = useConfirm();
+  const { message } = App.useApp();
   const [rows, setRows] = useState(null);
-  const load = useCallback(() => api('/admin/security/live').then(setRows).catch((e) => toast(e.message, 'error')), [toast]);
+  const load = useCallback(() => api('/admin/security/live').then(setRows).catch((e) => message.error(e.message)), [message]);
   useEffect(() => {
     load();
     const t = setInterval(() => document.visibilityState === 'visible' && load(), 3000);
@@ -84,24 +88,51 @@ function LiveTab() {
   }, [load]);
 
   async function cut(s, revoke) {
-    const ok = await confirm({
-      title: revoke ? 'Cortar e terminar a sessão?' : 'Cortar esta reprodução?',
-      message: revoke
-        ? `"${s.title}" para já e o dispositivo "${s.device_name}" tem de voltar a fazer login.`
-        : `"${s.title}" para já e este dispositivo não consegue ver nada durante 5 minutos.`,
-      confirmLabel: 'Cortar', danger: true,
-    });
-    if (!ok) return;
     try {
       await api('/admin/security/live/cut', { method: 'POST', body: { key: s.key, minutes: 5, revoke } });
-      toast('Reprodução cortada');
+      message.success('Reprodução cortada');
       load();
       changed();
-    } catch (e) { toast(e.message, 'error'); }
+    } catch (e) { message.error(e.message); }
   }
 
-  if (!rows) return <div className="loading-block"><Spinner size={22} /></div>;
+  if (!rows) return <Loading />;
   const total = rows.reduce((a, x) => a + x.rate, 0);
+  const columns = [
+    {
+      title: 'Quem', key: 'who', mobile: true,
+      render: (_, s) => <><b>{s.display_name || s.username || (s.kind === 'mesh' ? 'Outro servidor' : 'Anónimo')}</b>{s.username && <div className="small muted">@{s.username}</div>}</>,
+    },
+    { title: 'Dispositivo', key: 'device', width: 170, render: (_, s) => <><div className="small">{s.device_name}</div><KindTag kind={s.kind} /></> },
+    { title: 'A ver', dataIndex: 'title', ellipsis: true, render: (t) => <span title={t}>{t}</span> },
+    { title: 'IP / local', key: 'ip', width: 160, render: (_, s) => <span className="small"><span className="mono">{s.ip}</span>{s.location && <div className="muted">{s.location}</div>}</span> },
+    {
+      title: 'Velocidade', key: 'rate', width: 170, mobile: true, mobileWidth: 120,
+      render: (_, s) => (
+        <span className="small">
+          {s.transferring ? <Tag color="success">{formatSpeed(s.rate)}</Tag> : <Tag>em pausa</Tag>}
+          {s.speed_limit > 0 && <div className="muted">limite {Math.round(s.speed_limit / 125000)} Mbps</div>}
+        </span>
+      ),
+    },
+    { title: 'Transferido', dataIndex: 'bytes', width: 110, render: (b) => <span className="small">{formatBytes(b)}</span> },
+    { title: 'Desde', dataIndex: 'started_at', width: 100, render: (t) => <span className="small muted">{timeAgo(t)}</span> },
+    {
+      title: '', detailTitle: 'Ações', key: 'actions', width: 90, align: 'right',
+      render: (_, s) => (s.kind === 'mesh' || s.kind === 'anon' ? null : (
+        <span className="row-actions">
+          <Popconfirm title="Cortar esta reprodução?" description={`"${s.title}" para já e este dispositivo não consegue ver nada durante 5 minutos.`} okText="Cortar" cancelText="Cancelar" okButtonProps={{ danger: true }} onConfirm={() => cut(s, false)}>
+            <Button type="text" danger size="small" icon={<Scissors size={15} />} title="Cortar (5 min)" />
+          </Popconfirm>
+          {s.device_id && (
+            <Popconfirm title="Cortar e terminar a sessão?" description={`"${s.title}" para já e o dispositivo "${s.device_name}" tem de voltar a fazer login.`} okText="Cortar" cancelText="Cancelar" okButtonProps={{ danger: true }} onConfirm={() => cut(s, true)}>
+              <Button type="text" danger size="small" icon={<LogOut size={15} />} title="Cortar e terminar a sessão do dispositivo" />
+            </Popconfirm>
+          )}
+        </span>
+      )),
+    },
+  ];
   return (
     <>
       <div className="stats">
@@ -113,33 +144,7 @@ function LiveTab() {
         <div className="card"><Empty icon={Radio} title="Ninguém está a ver agora">Atualiza sozinho a cada 3 segundos.</Empty></div>
       ) : (
         <div className="card table-card">
-          <table className="table">
-            <thead><tr><th>Quem</th><th>Dispositivo</th><th>A ver</th><th>IP / local</th><th>Velocidade</th><th>Transferido</th><th>Desde</th><th /></tr></thead>
-            <tbody>
-              {rows.map((s) => (
-                <tr key={s.key}>
-                  <td><b>{s.display_name || s.username || (s.kind === 'mesh' ? 'Outro servidor' : 'Anónimo')}</b>{s.username && <div className="small muted">@{s.username}</div>}</td>
-                  <td><div className="small">{s.device_name}</div><KindTag kind={s.kind} /></td>
-                  <td className="ellipsis" style={{ maxWidth: 260 }} title={s.title}>{s.title}</td>
-                  <td className="small"><span className="mono">{s.ip}</span>{s.location && <div className="muted">{s.location}</div>}</td>
-                  <td className="small">
-                    {s.transferring ? <span className="pill pill-success"><span className="pill-dot" />{formatSpeed(s.rate)}</span> : <span className="pill pill-muted">em pausa / buffer cheio</span>}
-                    {s.speed_limit > 0 && <div className="muted">limite {Math.round(s.speed_limit / 125000)} Mbps</div>}
-                  </td>
-                  <td className="small">{formatBytes(s.bytes)}</td>
-                  <td className="small muted">{timeAgo(s.started_at)}</td>
-                  <td>
-                    {s.kind !== 'mesh' && s.kind !== 'anon' && (
-                      <div className="row-actions">
-                        <button className="icon-btn danger" onClick={() => cut(s, false)} title="Cortar (5 min)"><Scissors size={15} /></button>
-                        {s.device_id && <button className="icon-btn danger" onClick={() => cut(s, true)} title="Cortar e terminar a sessão do dispositivo"><LogOut size={15} /></button>}
-                      </div>
-                    )}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+          <ResponsiveTable rowKey="key" size="middle" pagination={false} dataSource={rows} columns={columns} tableLayout="fixed" scroll={{ x: 1000 }} />
         </div>
       )}
     </>
@@ -157,14 +162,19 @@ function Stat({ icon: Icon, label, value, sub }) {
 
 /* ---------------- Dispositivos ---------------- */
 
+const DEVICE_CONFIRM = {
+  revoke: (d) => ['Terminar sessão neste dispositivo?', `"${d.name}" de @${d.username} sai e tem de voltar a fazer login.`, 'Terminar sessão'],
+  block: (d) => ['Bloquear este dispositivo?', `"${d.name}" de @${d.username} sai e não consegue voltar a entrar (mesmo com a palavra-passe certa).`, 'Bloquear'],
+  delete: () => ['Remover este dispositivo?', 'Sai da lista. Se estava bloqueado, volta a poder pedir acesso.', 'Remover'],
+};
+
 export function DevicesTable({ userId, showUser }) {
-  const toast = useToast();
-  const confirm = useConfirm();
+  const { message } = App.useApp();
   const [rows, setRows] = useState(null);
   const [filter, setFilter] = useState('current');
   const [renaming, setRenaming] = useState(null);
 
-  const load = useCallback(() => api(`/admin/security/devices${userId ? `?user=${userId}` : ''}`).then(setRows).catch((e) => toast(e.message, 'error')), [userId, toast]);
+  const load = useCallback(() => api(`/admin/security/devices${userId ? `?user=${userId}` : ''}`).then(setRows).catch((e) => message.error(e.message)), [userId, message]);
   useEffect(() => {
     load();
     const t = setInterval(() => document.visibilityState === 'visible' && load(), 10000);
@@ -172,41 +182,93 @@ export function DevicesTable({ userId, showUser }) {
   }, [load]);
 
   async function act(d, action) {
-    const texts = {
-      revoke: ['Terminar sessão neste dispositivo?', `"${d.name}" de @${d.username} sai e tem de voltar a fazer login.`, 'Terminar sessão'],
-      block: ['Bloquear este dispositivo?', `"${d.name}" de @${d.username} sai e não consegue voltar a entrar (mesmo com a palavra-passe certa).`, 'Bloquear'],
-      delete: ['Remover este dispositivo?', 'Sai da lista. Se estava bloqueado, volta a poder pedir acesso.', 'Remover'],
-    };
-    if (texts[action] && !(await confirm({ title: texts[action][0], message: texts[action][1], confirmLabel: texts[action][2], danger: true }))) return;
     try {
       if (action === 'delete') await api(`/admin/security/devices/${d.id}`, { method: 'DELETE' });
       else await api(`/admin/security/devices/${d.id}/${action}`, { method: 'POST' });
-      toast({ approve: 'Dispositivo aprovado', revoke: 'Sessão terminada', block: 'Dispositivo bloqueado', delete: 'Dispositivo removido' }[action]);
+      message.success({ approve: 'Dispositivo aprovado', revoke: 'Sessão terminada', block: 'Dispositivo bloqueado', delete: 'Dispositivo removido' }[action]);
       load();
       changed();
-    } catch (e) { toast(e.message, 'error'); }
+    } catch (e) { message.error(e.message); }
   }
 
   async function rename(d, name) {
     setRenaming(null);
     if (!name || name === d.name) return;
-    try { await api(`/admin/security/devices/${d.id}`, { method: 'PUT', body: { name } }); load(); } catch (e) { toast(e.message, 'error'); }
+    try { await api(`/admin/security/devices/${d.id}`, { method: 'PUT', body: { name } }); load(); } catch (e) { message.error(e.message); }
   }
 
-  if (!rows) return <div className="loading-block"><Spinner size={22} /></div>;
+  // botão com confirmação (antd Popconfirm) para revogar / bloquear / remover
+  const confirmBtn = (d, action, btn) => {
+    const [title, description, okText] = DEVICE_CONFIRM[action](d);
+    return <Popconfirm key={action} title={title} description={description} okText={okText} cancelText="Cancelar" okButtonProps={{ danger: true }} onConfirm={() => act(d, action)}>{btn}</Popconfirm>;
+  };
+
+  if (!rows) return <Loading />;
   const pending = rows.filter((d) => d.status === 'pending');
   const list = rows.filter((d) => (filter === 'pending' ? d.status === 'pending' : filter === 'current' ? d.status === 'pending' || d.status === 'active' : true));
 
+  const columns = [
+    ...(showUser ? [{
+      title: 'Utilizador', key: 'user', mobile: true,
+      render: (_, d) => (
+        <div className="user-cell">
+          <div className="avatar" style={{ background: d.color }}>{(d.display_name || '?').slice(0, 1).toUpperCase()}</div>
+          <div><b>{d.display_name}</b><div className="small muted">@{d.username}{d.role === 'admin' && ' · admin'}</div></div>
+        </div>
+      ),
+    }] : []),
+    {
+      title: 'Dispositivo', key: 'device', mobile: !showUser,
+      render: (_, d) => (
+        <>
+          {renaming === d.id ? (
+            <Input size="small" autoFocus defaultValue={d.name} onBlur={(e) => rename(d, e.target.value.trim())} onPressEnter={(e) => e.target.blur()} onKeyDown={(e) => e.key === 'Escape' && setRenaming(null)} />
+          ) : (
+            <div className="small"><b>{d.name}</b> <Button type="text" size="small" icon={<Pencil size={12} />} onClick={() => setRenaming(d.id)} title="Mudar o nome" /></div>
+          )}
+          <KindTag kind={d.kind} />
+        </>
+      ),
+    },
+    {
+      title: 'Estado', key: 'status', width: 150, mobile: true, mobileWidth: 120,
+      render: (_, d) => (
+        <>
+          <Tag color={STATUS[d.status]?.[0]}>{STATUS[d.status]?.[1] || d.status}</Tag>
+          {d.watching && <div className="small ok">● a ver agora</div>}
+          {!d.watching && d.online && d.status === 'active' && <div className="small muted">online</div>}
+        </>
+      ),
+    },
+    { title: 'IP / local', key: 'ip', width: 160, render: (_, d) => <span className="small"><span className="mono">{d.ip || '—'}</span>{d.location && <div className="muted">{d.location}</div>}</span> },
+    { title: 'Última atividade', dataIndex: 'last_seen', width: 130, render: (t) => <span className="small muted">{t ? timeAgo(t) : '—'}</span> },
+    { title: 'Entrou', dataIndex: 'created_at', width: 110, render: (t) => <span className="small muted">{timeAgo(t)}</span> },
+    {
+      title: '', detailTitle: 'Ações', key: 'actions', width: 200, align: 'right',
+      render: (_, d) => (
+        <span className="row-actions">
+          {d.status === 'pending' && <>
+            <Button size="small" type="primary" icon={<Check size={14} />} onClick={() => act(d, 'approve')}>Aprovar</Button>
+            {confirmBtn(d, 'block', <Button size="small" icon={<X size={14} />} title="Recusar e bloquear">Recusar</Button>)}
+          </>}
+          {d.status === 'active' && confirmBtn(d, 'revoke', <Button type="text" size="small" icon={<LogOut size={15} />} title="Terminar sessão" />)}
+          {d.status !== 'blocked' && d.status !== 'pending' && d.role !== 'admin' && confirmBtn(d, 'block', <Button type="text" danger size="small" icon={<Ban size={15} />} title="Bloquear dispositivo" />)}
+          {(d.status === 'blocked' || d.status === 'revoked') && confirmBtn(d, 'delete', <Button type="text" danger size="small" icon={<Trash2 size={15} />} title={d.status === 'blocked' ? 'Desbloquear (remover da lista)' : 'Remover da lista'} />)}
+        </span>
+      ),
+    },
+  ];
+
   return (
     <>
-      <div className="toolbar mb">
+      <div className="antd-toolbar seg-scroll">
         <Segmented
           value={filter}
           onChange={setFilter}
           options={[
-            { value: 'current', label: 'Com sessão', count: rows.filter((d) => d.status === 'active' || d.status === 'pending').length },
-            { value: 'pending', label: 'À espera', count: pending.length || null },
-            { value: 'all', label: 'Todos', count: rows.length },
+            { value: 'current', label: <TabLabel label="Com sessão" count={rows.filter((d) => d.status === 'active' || d.status === 'pending').length} /> },
+            { value: 'pending', label: <TabLabel label="À espera" count={pending.length} /> },
+            { value: 'all', label: <TabLabel label="Todos" count={rows.length} /> },
           ]}
         />
       </div>
@@ -214,50 +276,11 @@ export function DevicesTable({ userId, showUser }) {
         <div className="card"><Empty icon={MonitorSmartphone} title={filter === 'pending' ? 'Nenhum dispositivo à espera' : 'Sem dispositivos'}>Cada login no site ou nos APK aparece aqui.</Empty></div>
       ) : (
         <div className="card table-card">
-          <table className="table">
-            <thead><tr>{showUser && <th>Utilizador</th>}<th>Dispositivo</th><th>Estado</th><th>IP / local</th><th>Última atividade</th><th>Entrou</th><th /></tr></thead>
-            <tbody>
-              {list.map((d) => (
-                <tr key={d.id} className={d.status === 'revoked' || d.status === 'blocked' ? 'dimmed' : ''}>
-                  {showUser && (
-                    <td>
-                      <div className="user-cell">
-                        <div className="avatar" style={{ background: d.color }}>{(d.display_name || '?').slice(0, 1).toUpperCase()}</div>
-                        <div><b>{d.display_name}</b><div className="small muted">@{d.username}{d.role === 'admin' && ' · admin'}</div></div>
-                      </div>
-                    </td>
-                  )}
-                  <td>
-                    {renaming === d.id ? (
-                      <input className="input input-sm" autoFocus defaultValue={d.name} onBlur={(e) => rename(d, e.target.value.trim())} onKeyDown={(e) => { if (e.key === 'Enter') e.target.blur(); if (e.key === 'Escape') setRenaming(null); }} />
-                    ) : (
-                      <div className="small"><b>{d.name}</b> <button className="icon-btn icon-btn-xs" onClick={() => setRenaming(d.id)} title="Mudar o nome"><Pencil size={12} /></button></div>
-                    )}
-                    <KindTag kind={d.kind} />
-                  </td>
-                  <td>
-                    <span className={`pill ${STATUS[d.status]?.[0]}`}>{STATUS[d.status]?.[1] || d.status}</span>
-                    {d.watching && <div className="small" style={{ color: 'var(--success)' }}>● a ver agora</div>}
-                    {!d.watching && d.online && d.status === 'active' && <div className="small muted">online</div>}
-                  </td>
-                  <td className="small"><span className="mono">{d.ip || '—'}</span>{d.location && <div className="muted">{d.location}</div>}</td>
-                  <td className="small muted">{d.last_seen ? timeAgo(d.last_seen) : '—'}</td>
-                  <td className="small muted">{timeAgo(d.created_at)}</td>
-                  <td>
-                    <div className="row-actions">
-                      {d.status === 'pending' && <>
-                        <button className="btn btn-sm btn-primary" onClick={() => act(d, 'approve')}><Check size={14} />Aprovar</button>
-                        <button className="btn btn-sm btn-ghost" onClick={() => act(d, 'block')} title="Recusar e bloquear"><X size={14} />Recusar</button>
-                      </>}
-                      {d.status === 'active' && <button className="icon-btn" onClick={() => act(d, 'revoke')} title="Terminar sessão"><LogOut size={15} /></button>}
-                      {d.status !== 'blocked' && d.status !== 'pending' && d.role !== 'admin' && <button className="icon-btn danger" onClick={() => act(d, 'block')} title="Bloquear dispositivo"><Ban size={15} /></button>}
-                      {(d.status === 'blocked' || d.status === 'revoked') && <button className="icon-btn danger" onClick={() => act(d, 'delete')} title={d.status === 'blocked' ? 'Desbloquear (remover da lista)' : 'Remover da lista'}><Trash2 size={15} /></button>}
-                    </div>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+          <ResponsiveTable
+            rowKey="id" size="middle" pagination={list.length > 50 ? { pageSize: 50, showSizeChanger: false } : false} dataSource={list} columns={columns}
+            tableLayout="fixed" scroll={{ x: showUser ? 1100 : 900 }}
+            rowClassName={(d) => (d.status === 'revoked' || d.status === 'blocked' ? 'antd-row-dim' : '')}
+          />
         </div>
       )}
     </>
@@ -267,57 +290,55 @@ export function DevicesTable({ userId, showUser }) {
 /* ---------------- Alertas ---------------- */
 
 const ALERT = {
-  device_pending: [MonitorSmartphone, 'Dispositivo novo', 'info'],
+  device_pending: [MonitorSmartphone, 'Dispositivo novo', 'processing'],
   concurrent_ips: [AlertTriangle, 'Dois IPs ao mesmo tempo', 'error'],
-  ips_week: [Globe, 'Demasiados IPs', 'warn'],
-  failed_logins: [KeyRound, 'Logins falhados', 'warn'],
-  traffic_cap: [Gauge, 'Teto de tráfego', 'warn'],
+  ips_week: [Globe, 'Demasiados IPs', 'warning'],
+  failed_logins: [KeyRound, 'Logins falhados', 'warning'],
+  traffic_cap: [Gauge, 'Teto de tráfego', 'warning'],
 };
 
 function AlertsTab() {
-  const toast = useToast();
-  const confirm = useConfirm();
+  const { message } = App.useApp();
+  const navigate = useNavigate();
   const [rows, setRows] = useState(null);
-  const load = useCallback(() => api('/admin/security/alerts').then(setRows).catch((e) => toast(e.message, 'error')), [toast]);
+  const load = useCallback(() => api('/admin/security/alerts').then(setRows).catch((e) => message.error(e.message)), [message]);
   useEffect(() => { load(); }, [load]);
 
   async function seen() { await api('/admin/security/alerts/seen', { method: 'POST' }).catch(() => {}); load(); changed(); }
   async function clear() {
-    if (!(await confirm({ title: 'Apagar todos os alertas?', message: 'O histórico de alertas fica vazio.', confirmLabel: 'Apagar', danger: true }))) return;
-    await api('/admin/security/alerts', { method: 'DELETE' }).catch((e) => toast(e.message, 'error'));
+    await api('/admin/security/alerts', { method: 'DELETE' }).catch((e) => message.error(e.message));
     load(); changed();
   }
 
-  if (!rows) return <div className="loading-block"><Spinner size={22} /></div>;
+  if (!rows) return <Loading />;
   const unseen = rows.filter((a) => !a.seen).length;
+  const columns = [
+    { title: 'Quando', dataIndex: 'ts', width: 110, render: (ts) => <span className="small muted" title={new Date(ts).toLocaleString('pt-PT')}>{timeAgo(ts)}</span> },
+    {
+      title: 'Tipo', dataIndex: 'type', width: 220, mobile: true, mobileWidth: 150,
+      render: (type) => { const [Icon, label, color] = ALERT[type] || [Info, type, 'default']; return <Tag color={color} className="antd-tag-icon"><Icon size={12} />{label}</Tag>; },
+    },
+    { title: 'O que aconteceu', dataIndex: 'message', mobile: true, render: (m) => <span className="small">{m}</span> },
+    { title: 'IP', dataIndex: 'ip', width: 140, render: (ip) => <span className="small mono">{ip || '—'}</span> },
+    { title: 'Ação automática', dataIndex: 'action', width: 170, render: (a) => (a ? <Tag color="error">{a}</Tag> : <span className="muted">—</span>) },
+  ];
   return (
     <>
-      <div className="toolbar mb">
-        <button className="btn btn-sm btn-ghost" disabled={!unseen} onClick={seen}><BellOff size={14} />Marcar todos como vistos</button>
-        <button className="btn btn-sm btn-ghost" disabled={!rows.length} onClick={clear}><Trash2 size={14} />Apagar todos</button>
-        <Link className="btn btn-sm btn-ghost" to="/seguranca?tab=settings"><KeyRound size={14} />Configurar alertas</Link>
+      <div className="antd-toolbar">
+        <Button size="small" icon={<BellOff size={14} />} disabled={!unseen} onClick={seen}>Marcar todos como vistos</Button>
+        <Popconfirm title="Apagar todos os alertas?" description="O histórico de alertas fica vazio." okText="Apagar" cancelText="Cancelar" okButtonProps={{ danger: true }} onConfirm={clear} disabled={!rows.length}>
+          <Button size="small" icon={<Trash2 size={14} />} disabled={!rows.length}>Apagar todos</Button>
+        </Popconfirm>
+        <Button size="small" icon={<KeyRound size={14} />} onClick={() => navigate('/seguranca?tab=settings')}>Configurar alertas</Button>
       </div>
       {rows.length === 0 ? (
         <div className="card"><Empty icon={Bell} title="Sem alertas">Liga os alertas em Definições (dois IPs ao mesmo tempo, demasiados IPs, logins falhados, teto de tráfego).</Empty></div>
       ) : (
         <div className="card table-card">
-          <table className="table">
-            <thead><tr><th>Quando</th><th>Tipo</th><th>O que aconteceu</th><th>IP</th><th>Ação automática</th></tr></thead>
-            <tbody>
-              {rows.map((a) => {
-                const [Icon, label, tone] = ALERT[a.type] || [Info, a.type, 'muted'];
-                return (
-                  <tr key={a.id} className={a.seen ? 'dimmed' : ''}>
-                    <td className="small muted" title={new Date(a.ts).toLocaleString('pt-PT')}>{timeAgo(a.ts)}</td>
-                    <td><span className={`pill pill-${tone}`}><Icon size={12} />{label}</span></td>
-                    <td className="small">{a.message}</td>
-                    <td className="small mono">{a.ip || '—'}</td>
-                    <td className="small">{a.action ? <span className="pill pill-error">{a.action}</span> : <span className="muted">—</span>}</td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
+          <ResponsiveTable
+            rowKey="id" size="middle" pagination={rows.length > 50 ? { pageSize: 50, showSizeChanger: false } : false} dataSource={rows} columns={columns}
+            tableLayout="fixed" scroll={{ x: 900 }} rowClassName={(a) => (a.seen ? 'antd-row-dim' : '')}
+          />
         </div>
       )}
     </>
@@ -334,115 +355,99 @@ const KEYS = [
 ];
 
 export function SecuritySettings() {
-  const toast = useToast();
+  const { message } = App.useApp();
+  const navigate = useNavigate();
   const [s, setS] = useState(null);
   const [dirty, setDirty] = useState(false);
   const [saving, setSaving] = useState(false);
 
-  const load = useCallback(() => api('/admin/settings').then((d) => { setS(Object.fromEntries(KEYS.map((k) => [k, d[k]]))); setDirty(false); }).catch((e) => toast(e.message, 'error')), [toast]);
+  const load = useCallback(() => api('/admin/settings').then((d) => { setS(Object.fromEntries(KEYS.map((k) => [k, d[k]]))); setDirty(false); }).catch((e) => message.error(e.message)), [message]);
   useEffect(() => { load(); }, [load]);
 
   const set = (k, v) => { setS((x) => ({ ...x, [k]: v })); setDirty(true); };
-  const num = (k, min = 0, max) => ({
-    type: 'number', min, max, className: 'input', value: s?.[k] ?? 0,
-    onChange: (e) => set(k, e.target.value === '' ? '' : Number(e.target.value)),
-  });
+  const num = (k, min, max) => numProps(s, set, k, min, max);
 
   async function save() {
     setSaving(true);
     try {
       await api('/admin/settings', { method: 'PUT', body: s });
-      toast('Definições de segurança guardadas');
+      message.success('Definições de segurança guardadas');
       load();
-    } catch (e) { toast(e.message, 'error'); } finally { setSaving(false); }
+    } catch (e) { message.error(e.message); } finally { setSaving(false); }
   }
 
-  if (!s) return <div className="loading-block"><Spinner size={22} /></div>;
+  if (!s) return <Loading />;
   return (
     <>
-      <div className="toolbar mb">
+      <div className="antd-toolbar">
         <span className="muted small">Tudo desligado = funciona como antes. Aplica-se na hora a site e APK.</span>
-        <button className="btn btn-primary ml-auto" disabled={saving || !dirty} onClick={save}>{saving ? <Spinner /> : <Save size={16} />} Guardar</button>
+        <Button type="primary" className="ml-auto" icon={<Save size={16} />} loading={saving} disabled={!dirty} onClick={save}>Guardar</Button>
       </div>
-      <div className="settings-grid">
+      <AForm className="settings-grid">
         <section className="card pad">
           <h3 className="section-title"><MonitorSmartphone size={17} />Dispositivos</h3>
           <div className="form-grid">
-            <Field label="Aprovar dispositivos novos" span={2} hint="Um dispositivo à espera mostra 'À espera de aprovação' e entra sozinho quando aprovares. Os administradores nunca ficam à espera.">
-              <select className="input" value={s.sec_approval} onChange={(e) => set('sec_approval', e.target.value)}>
-                <option value="off">Desligado — entra logo</option>
-                <option value="over_limit">Só quando passa o limite de dispositivos</option>
-                <option value="always">Sempre — cada dispositivo novo precisa da minha aprovação</option>
-              </select>
-            </Field>
+            <AField label="Aprovar dispositivos novos" span={2} hint="Um dispositivo à espera mostra 'À espera de aprovação' e entra sozinho quando aprovares. Os administradores nunca ficam à espera.">
+              <Select value={s.sec_approval} onChange={(v) => set('sec_approval', v)} options={[{ value: 'off', label: 'Desligado — entra logo' }, { value: 'over_limit', label: 'Só quando passa o limite de dispositivos' }, { value: 'always', label: 'Sempre — cada dispositivo novo precisa da minha aprovação' }]} />
+            </AField>
           </div>
-          <Toggle checked={s.sec_device_limit} onChange={(v) => set('sec_device_limit', v)} title="Limitar dispositivos por conta" desc="Conta só dispositivos com sessão ativa. Podes dar um valor diferente a cada pessoa em Utilizadores." />
+          <SwitchRow checked={s.sec_device_limit} onChange={(v) => set('sec_device_limit', v)} title="Limitar dispositivos por conta" desc="Conta só dispositivos com sessão ativa. Podes dar um valor diferente a cada pessoa em Utilizadores." />
           {(s.sec_device_limit || s.sec_approval === 'over_limit') && (
             <div className="form-grid">
-              <Field label="Máximo de dispositivos"><input {...num('sec_max_devices', 1, 20)} /></Field>
+              <AField label="Máximo de dispositivos"><InputNumber {...num('sec_max_devices', 1, 20)} /></AField>
               {s.sec_approval !== 'over_limit' && (
-                <Field label="Ao passar o limite">
-                  <select className="input" value={s.sec_limit_action} onChange={(e) => set('sec_limit_action', e.target.value)}>
-                    <option value="block">Recusar o login novo</option>
-                    <option value="replace_oldest">Terminar a sessão do mais antigo</option>
-                  </select>
-                </Field>
+                <AField label="Ao passar o limite">
+                  <Select value={s.sec_limit_action} onChange={(v) => set('sec_limit_action', v)} options={[{ value: 'block', label: 'Recusar o login novo' }, { value: 'replace_oldest', label: 'Terminar a sessão do mais antigo' }]} />
+                </AField>
               )}
             </div>
           )}
           <div className="form-grid">
-            <Field label="Terminar sessões sem uso há (dias)" hint="0 = nunca"><input {...num('sec_inactive_days', 0, 365)} /></Field>
+            <AField label="Terminar sessões sem uso há (dias)" hint="0 = nunca"><InputNumber {...num('sec_inactive_days', 0, 365)} /></AField>
           </div>
-          <Toggle checked={s.sec_legacy_sessions} onChange={(v) => set('sec_legacy_sessions', v)} title="Aceitar sessões antigas" desc="Sessões abertas antes desta versão não têm dispositivo (não aparecem na lista nem se podem terminar uma a uma). Desliga quando todos tiverem voltado a entrar — quem tiver uma sessão antiga tem de fazer login outra vez." />
+          <SwitchRow checked={s.sec_legacy_sessions} onChange={(v) => set('sec_legacy_sessions', v)} title="Aceitar sessões antigas" desc="Sessões abertas antes desta versão não têm dispositivo (não aparecem na lista nem se podem terminar uma a uma). Desliga quando todos tiverem voltado a entrar — quem tiver uma sessão antiga tem de fazer login outra vez." />
         </section>
 
         <section className="card pad">
           <h3 className="section-title"><Tv size={17} />Ecrãs e links de vídeo</h3>
-          <Toggle checked={s.sec_stream_limit} onChange={(v) => set('sec_stream_limit', v)} title="Limitar ecrãs a ver ao mesmo tempo" desc="Como na Netflix: o ecrã a mais vê 'Há demasiados ecrãs a ver nesta conta'. Um ecrã fica livre ~90 s depois de fechar ou pausar o vídeo." />
-          {s.sec_stream_limit && <div className="form-grid"><Field label="Máximo de ecrãs por conta"><input {...num('sec_max_streams', 1, 10)} /></Field></div>}
+          <SwitchRow checked={s.sec_stream_limit} onChange={(v) => set('sec_stream_limit', v)} title="Limitar ecrãs a ver ao mesmo tempo" desc="Como na Netflix: o ecrã a mais vê 'Há demasiados ecrãs a ver nesta conta'. Um ecrã fica livre ~90 s depois de fechar ou pausar o vídeo." />
+          {s.sec_stream_limit && <div className="form-grid"><AField label="Máximo de ecrãs por conta"><InputNumber {...num('sec_max_streams', 1, 10)} /></AField></div>}
           <div className="section-label mt">Links protegidos</div>
-          <Toggle checked={s.sec_secure_links} onChange={(v) => set('sec_secure_links', v)} title="Links de vídeo que não servem para partilhar" desc="O link do vídeo deixa de levar a sessão: vale só para aquele título, naquele dispositivo, e expira. Terminar a sessão mata o link no momento." />
+          <SwitchRow checked={s.sec_secure_links} onChange={(v) => set('sec_secure_links', v)} title="Links de vídeo que não servem para partilhar" desc="O link do vídeo deixa de levar a sessão: vale só para aquele título, naquele dispositivo, e expira. Terminar a sessão mata o link no momento." />
           {s.sec_secure_links && <>
-            <div className="form-grid"><Field label="Validade do link (horas)"><input {...num('sec_link_hours', 1, 72)} /></Field></div>
+            <div className="form-grid"><AField label="Validade do link (horas)"><InputNumber {...num('sec_link_hours', 1, 72)} /></AField></div>
             <div className="note small"><Info size={14} />Os APK (antigos e novos) continuam a funcionar. Quem tiver o site aberto há muito tempo pode ter de recarregar a página (Ctrl+F5).</div>
           </>}
         </section>
 
         <section className="card pad">
           <h3 className="section-title"><Bell size={17} />Alertas</h3>
-          <Toggle checked={s.sec_alert_concurrent_ips} onChange={(v) => set('sec_alert_concurrent_ips', v)} title="A mesma conta a ver de dois IPs ao mesmo tempo" desc="Sinal forte de conta partilhada (ou alguém em casa e no 4G ao mesmo tempo)." />
+          <SwitchRow checked={s.sec_alert_concurrent_ips} onChange={(v) => set('sec_alert_concurrent_ips', v)} title="A mesma conta a ver de dois IPs ao mesmo tempo" desc="Sinal forte de conta partilhada (ou alguém em casa e no 4G ao mesmo tempo)." />
           <div className="form-grid">
-            <Field label="Alertar com mais de N IPs por semana" hint="0 = desligado"><input {...num('sec_alert_ips_week', 0, 100)} /></Field>
-            <Field label="Logins falhados (em 15 min) para alertar" hint="0 = desligado"><input {...num('sec_alert_failed_logins', 0, 100)} /></Field>
-            {s.sec_alert_failed_logins > 0 && <Field label="Bloquear esse IP (min)" hint="0 = só alertar. IPs da rede local nunca são bloqueados."><input {...num('sec_failed_block_minutes', 0, 1440)} /></Field>}
-            <Field label="Ação automática (IPs)" span={s.sec_alert_failed_logins > 0 ? 1 : 2} hint="Para 'dois IPs' e 'demasiados IPs'. Nunca se aplica a administradores.">
-              <select className="input" value={s.sec_alert_action} onChange={(e) => set('sec_alert_action', e.target.value)}>
-                <option value="notify">Só avisar</option>
-                <option value="block_device">Bloquear o dispositivo</option>
-                <option value="block_account">Bloquear a conta</option>
-              </select>
-            </Field>
+            <AField label="Alertar com mais de N IPs por semana" hint="0 = desligado"><InputNumber {...num('sec_alert_ips_week', 0, 100)} /></AField>
+            <AField label="Logins falhados (em 15 min) para alertar" hint="0 = desligado"><InputNumber {...num('sec_alert_failed_logins', 0, 100)} /></AField>
+            {s.sec_alert_failed_logins > 0 && <AField label="Bloquear esse IP (min)" hint="0 = só alertar. IPs da rede local nunca são bloqueados."><InputNumber {...num('sec_failed_block_minutes', 0, 1440)} /></AField>}
+            <AField label="Ação automática (IPs)" span={s.sec_alert_failed_logins > 0 ? 1 : 2} hint="Para 'dois IPs' e 'demasiados IPs'. Nunca se aplica a administradores.">
+              <Select value={s.sec_alert_action} onChange={(v) => set('sec_alert_action', v)} options={[{ value: 'notify', label: 'Só avisar' }, { value: 'block_device', label: 'Bloquear o dispositivo' }, { value: 'block_account', label: 'Bloquear a conta' }]} />
+            </AField>
           </div>
-          <Toggle checked={s.sec_geoip} onChange={(v) => set('sec_geoip', v)} title="Mostrar cidade aproximada dos IPs" desc="Usa o serviço grátis ip-api.com (o IP é enviado para lá). Desligado: só aparece o IP e 'Rede local'." />
+          <SwitchRow checked={s.sec_geoip} onChange={(v) => set('sec_geoip', v)} title="Mostrar cidade aproximada dos IPs" desc="Usa o serviço grátis ip-api.com (o IP é enviado para lá). Desligado: só aparece o IP e 'Rede local'." />
         </section>
 
         <section className="card pad">
           <h3 className="section-title"><Gauge size={17} />Tráfego</h3>
           <div className="form-grid">
-            <Field label="Velocidade máx. por stream (Mbps)" hint="0 = sem limite. 8 Mbps chega para 1080p."><input {...num('traffic_stream_mbps', 0, 1000)} /></Field>
-            <Field label="Velocidade máx. total do servidor (Mbps)" hint="0 = sem limite. Põe um pouco abaixo do teu upload."><input {...num('traffic_server_mbps', 0, 10000)} /></Field>
-            <Field label="Teto mensal por conta (GB)" hint="0 = sem teto. Exceções em Utilizadores."><input {...num('traffic_cap_gb', 0, 100000)} /></Field>
-            <Field label="Ao passar o teto">
-              <select className="input" value={s.traffic_cap_action} onChange={(e) => set('traffic_cap_action', e.target.value)}>
-                <option value="warn">Só avisar</option>
-                <option value="block">Bloquear até ao próximo mês</option>
-              </select>
-            </Field>
-            <Field label="Guardar histórico (dias)"><input {...num('traffic_retention_days', 7, 3650)} /></Field>
+            <AField label="Velocidade máx. por stream (Mbps)" hint="0 = sem limite. 8 Mbps chega para 1080p."><InputNumber {...num('traffic_stream_mbps', 0, 1000)} /></AField>
+            <AField label="Velocidade máx. total do servidor (Mbps)" hint="0 = sem limite. Põe um pouco abaixo do teu upload."><InputNumber {...num('traffic_server_mbps', 0, 10000)} /></AField>
+            <AField label="Teto mensal por conta (GB)" hint="0 = sem teto. Exceções em Utilizadores."><InputNumber {...num('traffic_cap_gb', 0, 100000)} /></AField>
+            <AField label="Ao passar o teto">
+              <Select value={s.traffic_cap_action} onChange={(v) => set('traffic_cap_action', v)} options={[{ value: 'warn', label: 'Só avisar' }, { value: 'block', label: 'Bloquear até ao próximo mês' }]} />
+            </AField>
+            <AField label="Guardar histórico (dias)"><InputNumber {...num('traffic_retention_days', 7, 3650)} /></AField>
           </div>
-          <Link className="btn btn-sm btn-ghost mt-s" to="/trafego"><Activity size={14} />Ver estatísticas de tráfego</Link>
+          <Button size="small" className="mt-s" icon={<Activity size={14} />} onClick={() => navigate('/trafego')}>Ver estatísticas de tráfego</Button>
         </section>
-      </div>
+      </AForm>
     </>
   );
 }

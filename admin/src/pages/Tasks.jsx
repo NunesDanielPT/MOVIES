@@ -1,20 +1,21 @@
 import { useEffect, useMemo, useState } from 'react';
 import { ListChecks, CheckCircle2, AlertTriangle, Clock, Square, Ban, Copy, Wand2, Captions, Clapperboard } from 'lucide-react';
+import { App, Button, Card, Empty, Form, Popconfirm, Progress, Segmented, Select, Spin, Tag } from 'antd';
 import { api, timeAgo, formatBytes } from '../api.js';
-import { Field, Spinner, useToast, Progress, Segmented } from '../components/ui.jsx';
+import ResponsiveTable from '../components/ResponsiveTable.jsx';
 
 const KIND = { file: { label: 'Cópia', icon: Copy }, subs: { label: 'Legenda', icon: Captions }, convert: { label: 'Conversão', icon: Wand2 }, markers: { label: 'Intro/créditos', icon: Clapperboard } };
 const kindOf = (j) => (j.kind === 'file' ? 'file' : j.kind === 'subs' ? 'subs' : j.kind === 'markers' ? 'markers' : 'convert');
 
 /** Tarefas: cópias para a biblioteca, conversões e legendas embutidas (filas separadas) */
 export default function Tasks() {
-  const toast = useToast();
+  const { message } = App.useApp();
   const [jobs, setJobs] = useState(null);
   const [s, setS] = useState(null);
   const [filter, setFilter] = useState('all');
 
   useEffect(() => {
-    api('/admin/settings').then(setS).catch((e) => toast(e.message, 'error'));
+    api('/admin/settings').then(setS).catch((e) => message.error(e.message));
     const tick = () => document.visibilityState === 'visible' && api('/admin/jobs').then(setJobs).catch(() => {});
     tick();
     const id = setInterval(tick, 3000);
@@ -26,16 +27,16 @@ export default function Tasks() {
     setS((x) => ({ ...x, [key]: value }));
     try {
       await api('/admin/settings', { method: 'PUT', body: { [key]: value } });
-      toast('Guardado');
-    } catch (e) { toast(e.message, 'error'); }
+      message.success('Guardado');
+    } catch (e) { message.error(e.message); }
   }
 
   async function cancelTask(j) {
     try {
       await api(`/admin/jobs/${j.id}/cancel`, { method: 'POST' });
-      toast(j.state === 'queued' ? 'Tirada da fila' : 'Tarefa parada');
+      message.success(j.state === 'queued' ? 'Tirada da fila' : 'Tarefa parada');
       api('/admin/jobs').then(setJobs).catch(() => {});
-    } catch (e) { toast(e.message, 'error'); }
+    } catch (e) { message.error(e.message); }
   }
 
   const counts = useMemo(() => {
@@ -69,23 +70,19 @@ export default function Tasks() {
         </div>
       </div>
 
-      <section className="card pad mb">
-        <div className="form-grid">
-          <Field label="Cópias em simultâneo" hint="Ligações (hardlink) são instantâneas; isto conta para cópias e movimentos entre discos. Com discos de rede/SSH, 1 é o mais seguro.">
-            <select className="input" disabled={!s} value={String(s?.copy_concurrency || '1')} onChange={(e) => setConc('copy_concurrency', e.target.value)}>
-              {['1', '2', '3', '4'].map((n) => <option key={n} value={n}>{n === '1' ? '1 de cada vez' : `${n} ao mesmo tempo`}</option>)}
-            </select>
-          </Field>
-          <Field label="Conversões em simultâneo" hint="Mais de 1 só compensa com GPU ou muitos núcleos. As restantes opções do ffmpeg estão em Definições.">
-            <select className="input" disabled={!s} value={String(s?.ffmpeg_concurrency || '1')} onChange={(e) => setConc('ffmpeg_concurrency', e.target.value)}>
-              {['1', '2', '3', '4', '6', '8'].map((n) => <option key={n} value={n}>{n === '1' ? '1 de cada vez' : `${n} ao mesmo tempo`}</option>)}
-            </select>
-          </Field>
-        </div>
-      </section>
+      <Card className="mb">
+        <Form layout="vertical" component="div" className="antd-grid-2">
+          <Form.Item label="Cópias em simultâneo" extra="Ligações (hardlink) são instantâneas; isto conta para cópias e movimentos entre discos. Com discos de rede/SSH, 1 é o mais seguro." className="antd-mb-0">
+            <Select disabled={!s} value={String(s?.copy_concurrency || '1')} onChange={(v) => setConc('copy_concurrency', v)} options={concOptions(['1', '2', '3', '4'])} />
+          </Form.Item>
+          <Form.Item label="Conversões em simultâneo" extra="Mais de 1 só compensa com GPU ou muitos núcleos. As restantes opções do ffmpeg estão em Definições." className="antd-mb-0">
+            <Select disabled={!s} value={String(s?.ffmpeg_concurrency || '1')} onChange={(v) => setConc('ffmpeg_concurrency', v)} options={concOptions(['1', '2', '3', '4', '6', '8'])} />
+          </Form.Item>
+        </Form>
+      </Card>
 
-      <section className="card pad">
-        <div className="chart-head">
+      <Card>
+        <div className="chart-head seg-scroll">
           <Segmented
             value={filter}
             onChange={setFilter}
@@ -97,50 +94,96 @@ export default function Tasks() {
             ]}
           />
         </div>
-        {!jobs ? <div className="loading-block"><Spinner /></div> : list.length === 0 ? (
-          <p className="small muted">{jobs.length ? 'Nada neste filtro.' : 'Sem tarefas recentes. As cópias das importações, as conversões e as legendas aparecem aqui.'}</p>
+        {!jobs ? <div className="loading-block"><Spin /></div> : list.length === 0 ? (
+          <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={jobs.length ? 'Nada neste filtro.' : 'Sem tarefas recentes. As cópias das importações, as conversões e as legendas aparecem aqui.'} />
         ) : (
-          <ul className="jobs">
-            {list.map((j) => {
-              const K = KIND[kindOf(j)];
-              return (
-                <li key={j.id} className={j.state}>
-                  {j.state === 'done' ? <CheckCircle2 size={15} className="ok" />
-                    : j.state === 'error' ? <AlertTriangle size={15} className="err" />
-                      : j.state === 'cancelled' ? <Ban size={15} className="muted" />
-                        : j.state === 'queued' ? <Clock size={15} className="muted" /> : <Spinner size={15} />}
-                  <span className="tag job-kind" title={K.label}><K.icon size={11} />{K.label}</span>
-                  <span className="grow ellipsis small" title={j.label}>{j.label}</span>
-                  {j.state === 'running' && j.kind !== 'subs' && <div className="job-progress"><Progress value={j.progress} state="info" /></div>}
-                  {j.state === 'running' && j.kind === 'subs' && <span className="small muted">a ler o ficheiro…</span>}
-                  {j.state === 'running' && j.kind !== 'subs' && <span className="small mono">{(j.progress || 0).toFixed(j.kind === 'file' ? 0 : 1)}%</span>}
-                  {j.state === 'running' && j.speed ? <span className="small mono muted">{j.speed}x</span> : null}
-                  {j.state === 'running' && j.kind === 'file' && j.total ? (
-                    <span className="small mono muted nowrap" title={`${formatBytes(j.bytes || 0)} de ${formatBytes(j.total)}`}>
-                      {formatBytes(j.bytes || 0)} / {formatBytes(j.total)}{j.rate ? ` · ${formatBytes(j.rate)}/s · faltam ${eta((j.total - (j.bytes || 0)) / j.rate)}` : ''}
-                    </span>
-                  ) : null}
-                  {j.state === 'queued' && <span className="small muted">{j.kind === 'file' ? `na fila de cópia${pos[j.id] ? ` · ${pos[j.id]}.º` : ''}` : j.kind === 'subs' ? 'na fila de legendas' : j.kind === 'markers' ? 'na fila da deteção' : 'na fila de conversão'}</span>}
-                  {j.state === 'cancelled' && <span className="small muted">parada</span>}
-                  {j.state === 'error' && <span className="err small ellipsis" title={j.error}>{j.error}</span>}
-                  {j.warning && <span className="small warn ellipsis" title={j.warning}><AlertTriangle size={13} />{j.warning}</span>}
-                  {j.state === 'running' && j.phase && <span className="tag">{j.phase}</span>}
-                  {j.method && <span className="tag">{j.method}</span>}
-                  <span className="small muted nowrap">{timeAgo(j.createdAt)}</span>
-                  {j.cancellable && (
-                    <button className="btn btn-sm btn-danger-ghost" onClick={() => cancelTask(j)} title={j.state === 'queued' ? 'Tirar da fila' : 'Parar'}>
-                      <Square size={12} />{j.state === 'queued' ? 'Tirar da fila' : 'Parar'}
-                    </button>
-                  )}
-                </li>
-              );
-            })}
-          </ul>
+          <ResponsiveTable
+            rowKey="id" size="small" pagination={false} dataSource={list} tableLayout="fixed"
+            rowClassName={(j) => `job-row-${j.state}`}
+            columns={jobColumns({ pos, cancelTask })}
+          />
         )}
-      </section>
+      </Card>
     </div>
   );
 }
+
+const STATE_ICON = {
+  done: <CheckCircle2 size={15} className="ok" />,
+  error: <AlertTriangle size={15} className="err" />,
+  cancelled: <Ban size={15} className="muted" />,
+  queued: <Clock size={15} className="muted" />,
+};
+
+const queuedText = (j, pos) => (j.kind === 'file' ? `na fila de cópia${pos[j.id] ? ` · ${pos[j.id]}.º` : ''}` : j.kind === 'subs' ? 'na fila de legendas' : j.kind === 'markers' ? 'na fila da deteção' : 'na fila de conversão');
+
+/** barra de progresso pequena + estado em texto (é a coluna que fica visível no telemóvel) */
+function JobProgress({ j, pos }) {
+  if (j.state === 'running' && j.kind === 'subs') return <span className="small muted">a ler o ficheiro…</span>;
+  if (j.state === 'running') {
+    const pct = Math.min(100, j.progress || 0);
+    return (
+      <div className="job-prog">
+        <Progress percent={pct} showInfo={false} size="small" strokeColor="#4ea1ff" />
+        <span className="small mono">{pct.toFixed(j.kind === 'file' ? 0 : 1)}%</span>
+      </div>
+    );
+  }
+  if (j.state === 'done') return <div className="job-prog"><Progress percent={100} showInfo={false} size="small" status="success" /><span className="small ok">feita</span></div>;
+  if (j.state === 'queued') return <span className="small muted nowrap" title={queuedText(j, pos)}>na fila{pos[j.id] ? ` · ${pos[j.id]}.º` : ''}</span>;
+  if (j.state === 'cancelled') return <span className="small muted">parada</span>;
+  return <span className="small err">erro</span>;
+}
+
+function jobColumns({ pos, cancelTask }) {
+  return [
+    {
+      title: 'Tarefa', key: 'label', mobile: true,
+      render: (_, j) => (
+        <div className="job-label">
+          {STATE_ICON[j.state] || <Spin size="small" />}
+          <span className="ellipsis small" title={j.label}>{j.label}</span>
+        </div>
+      ),
+    },
+    { title: 'Progresso', key: 'progress', width: 190, mobile: true, mobileWidth: 116, render: (_, j) => <JobProgress j={j} pos={pos} /> },
+    {
+      title: 'Tipo', key: 'kind', width: 140,
+      render: (_, j) => { const K = KIND[kindOf(j)]; return <Tag className="antd-tag-icon"><K.icon size={11} />{K.label}</Tag>; },
+    },
+    {
+      title: 'Detalhes', key: 'details', width: 260,
+      render: (_, j) => {
+        const bits = [
+          j.state === 'running' && j.speed ? <span key="sp" className="small mono muted">{j.speed}x</span> : null,
+          j.state === 'running' && j.kind === 'file' && j.total ? (
+            <span key="by" className="small mono muted" title={`${formatBytes(j.bytes || 0)} de ${formatBytes(j.total)}`}>
+              {formatBytes(j.bytes || 0)} / {formatBytes(j.total)}{j.rate ? ` · ${formatBytes(j.rate)}/s · faltam ${eta((j.total - (j.bytes || 0)) / j.rate)}` : ''}
+            </span>
+          ) : null,
+          j.state === 'error' && j.error ? <span key="er" className="err small" title={j.error}>{j.error}</span> : null,
+          j.warning ? <span key="wa" className="small warn" title={j.warning}><AlertTriangle size={13} />{j.warning}</span> : null,
+          j.state === 'running' && j.phase ? <Tag key="ph">{j.phase}</Tag> : null,
+          j.method ? <Tag key="me">{j.method}</Tag> : null,
+        ].filter(Boolean);
+        return bits.length ? <div className="job-details">{bits}</div> : null;
+      },
+    },
+    { title: 'Quando', key: 'when', width: 110, render: (_, j) => <span className="small muted nowrap" title={new Date(j.createdAt).toLocaleString('pt-PT')}>{timeAgo(j.createdAt)}</span> },
+    {
+      title: '', detailTitle: 'Ações', key: 'actions', width: 140, align: 'right',
+      render: (_, j) => (!j.cancellable ? null : j.state === 'queued' ? (
+        <Button size="small" danger icon={<Square size={12} />} onClick={() => cancelTask(j)}>Tirar da fila</Button>
+      ) : (
+        <Popconfirm title="Parar esta tarefa?" description="O ficheiro original fica intacto." okText="Parar" cancelText="Cancelar" okButtonProps={{ danger: true }} onConfirm={() => cancelTask(j)}>
+          <Button size="small" danger icon={<Square size={12} />}>Parar</Button>
+        </Popconfirm>
+      )),
+    },
+  ];
+}
+
+const concOptions = (ns) => ns.map((n) => ({ value: n, label: n === '1' ? '1 de cada vez' : `${n} ao mesmo tempo` }));
 
 function eta(sec) {
   if (!isFinite(sec) || sec <= 0) return '—';

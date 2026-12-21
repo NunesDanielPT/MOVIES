@@ -117,7 +117,32 @@ export async function compatSummary() {
   return {
     total: n(r.total), pending: n(r.pending), ok: n(r.ok), audio: n(r.audio), video: n(r.video),
     container: n(r.container), errors: n(r.errors), fixable: n(r.fixable), scanning: scanner.running, skipped: scanner.missing.size,
+    pendingList: true, // o painel pode pedir GET /admin/compat/pending
   };
+}
+
+/**
+ * Títulos ainda por analisar e porquê (aviso da Biblioteca → "Ver quais"):
+ * missing = o ficheiro não estava acessível (disco desligado, ficheiro apagado/movido, disco lento)
+ * e a análise só volta a tentar daqui a uma hora; queued = ainda na fila.
+ */
+export async function compatPending(limit = 200) {
+  const [rows] = await pool.query(
+    'SELECT id, name, type, season, episode, disk, file_path, ext, creation_date FROM media WHERE compat IS NULL ORDER BY creation_date DESC LIMIT ?',
+    [Math.min(Number(limit) || 200, 1000)]
+  );
+  return rows.map((m) => {
+    const failedAt = scanner.missing.get(m.id) || null;
+    let file = null;
+    try { file = resolveMediaFile(m); } catch { /* disco desconhecido */ }
+    return {
+      ...m,
+      file,
+      reason: failedAt ? 'missing' : 'queued',
+      failed_at: failedAt ? new Date(failedAt).toISOString() : null,
+      retry_at: failedAt ? new Date(failedAt + RETRY_MISSING_MS).toISOString() : null,
+    };
+  });
 }
 
 /* ---------------- análise em segundo plano ---------------- */

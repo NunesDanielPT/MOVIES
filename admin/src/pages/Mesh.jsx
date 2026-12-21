@@ -4,7 +4,10 @@ import {
   Save, Eye, EyeOff, Share2, Link2, Clock, Pencil, Lock, Download,
 } from 'lucide-react';
 import { api, API_BASE, timeAgo } from '../api.js';
-import { Field, Spinner, useToast, useConfirm, Empty, Modal } from '../components/ui.jsx';
+import { Alert, App, Button, Checkbox, Input, Modal, Segmented, Spin, Tag, Tooltip } from 'antd';
+import { Empty } from '../components/ui.jsx';
+import ResponsiveTable from '../components/ResponsiveTable.jsx';
+import { AForm, AField, SwitchRow as Toggle } from '../components/AntdForm.jsx';
 
 const URL_KEY = 'movies.admin.meshMyUrl';
 const defaultMyUrl = () => {
@@ -13,8 +16,11 @@ const defaultMyUrl = () => {
 };
 
 export default function Mesh() {
-  const toast = useToast();
-  const confirm = useConfirm();
+  const { message, modal } = App.useApp();
+  const toast = (text, type = 'success') => message[type === 'error' ? 'error' : 'success'](text);
+  const confirm = ({ title, message: content, confirmLabel, danger }) => modal.confirm({
+    title, content, okText: confirmLabel, cancelText: 'Cancelar', okButtonProps: { danger: !!danger },
+  });
   const [data, setData] = useState(null);
   const [cfg, setCfg] = useState(null);
   const [savingCfg, setSavingCfg] = useState(false);
@@ -100,7 +106,7 @@ export default function Mesh() {
     } catch (e) { toast(e.message, 'error'); } finally { setBusy(''); }
   };
 
-  if (!data || !cfg) return <div className="page"><div className="loading-block"><Spinner size={22} /></div></div>;
+  if (!data || !cfg) return <div className="page"><div className="loading-block"><Spin /></div></div>;
   const cfgDirty = cfg.enabled !== data.settings.enabled || cfg.showRemote !== data.settings.showRemote || (cfg.name || '') !== (data.settings.name || '') || myUrl !== defaultMyUrl();
   const remoteTotal = data.peers.reduce((a, p) => a + (p.movies || 0) + (p.series || 0), 0);
 
@@ -130,16 +136,16 @@ export default function Mesh() {
       <section className="card pad mt">
         <div className="card-head">
           <h3><Server size={17} />Este servidor</h3>
-          <button className="btn btn-sm btn-primary" disabled={!cfgDirty || savingCfg} onClick={saveCfg}>{savingCfg ? <Spinner size={14} /> : <Save size={14} />}Guardar</button>
+          <Button type="primary" size="small" disabled={!cfgDirty} loading={savingCfg} onClick={saveCfg} icon={<Save size={14} />}>Guardar</Button>
         </div>
-        <div className="form-grid cols-4">
-          <Field label="Nome na rede" span={2} hint="Como os outros servidores te veem">
-            <input className="input" value={cfg.name || ''} placeholder={data.me.name} onChange={(e) => setCfg({ ...cfg, name: e.target.value })} />
-          </Field>
-          <Field label="Endereço da minha API" span={2} hint="O endereço público da tua API, que vai no convite (ex.: https://api-moviesv2.dominio.pt)">
-            <input className="input mono" value={myUrl} onChange={(e) => setMyUrl(e.target.value)} />
-          </Field>
-        </div>
+        <AForm><div className="form-grid cols-4">
+          <AField label="Nome na rede" span={2} hint="Como os outros servidores te veem">
+            <Input value={cfg.name || ''} placeholder={data.me.name} onChange={(e) => setCfg({ ...cfg, name: e.target.value })} />
+          </AField>
+          <AField label="Endereço da minha API" span={2} hint="O endereço público da tua API, que vai no convite (ex.: https://api-moviesv2.dominio.pt)">
+            <Input className="mono" value={myUrl} onChange={(e) => setMyUrl(e.target.value)} />
+          </AField>
+        </div></AForm>
         <Toggle checked={cfg.enabled} onChange={(v) => setCfg({ ...cfg, enabled: v })} title="Partilhar o meu catálogo" desc="Quem tiver um token teu vê os teus filmes e séries. Desligado, todos os tokens deixam de funcionar." />
         <Toggle checked={cfg.showRemote} onChange={(v) => setCfg({ ...cfg, showRemote: v })} title="Mostrar no meu site os títulos da rede" desc="Aparecem misturados com os teus, como se fossem teus — nas filas da página inicial, em Filmes, Séries, pesquisa, Continuar a ver e A minha lista. Se já tiveres o mesmo título, fica o teu." />
       </section>
@@ -148,48 +154,15 @@ export default function Mesh() {
       <section className="card pad mt">
         <h3 className="section-title"><KeyRound size={17} />Tokens de acesso <span className="muted small">— quem pode ver o meu catálogo</span></h3>
         <div className="mesh-new-token">
-          <input className="input" placeholder="Para quem é? (ex.: Zé, servidor do Rui)" value={newToken.label} onChange={(e) => setNewToken({ ...newToken, label: e.target.value })} onKeyDown={(e) => e.key === 'Enter' && newToken.label && createToken()} />
-          <label className="check-inline"><input type="checkbox" checked={newToken.allowStream} onChange={(e) => setNewToken({ ...newToken, allowStream: e.target.checked })} /><span>Pode ver os vídeos</span></label>
-          <label className="check-inline" title="Informação, capas, legendas e intro/créditos — nunca apagar, converter, mover ou ficheiros"><input type="checkbox" checked={newToken.allowEdit} onChange={(e) => setNewToken({ ...newToken, allowEdit: e.target.checked })} /><span>Pode editar</span></label>
-          <label className="check-inline" title="Pode pôr downloads no teu uTorrent (ficam nos teus discos e na tua biblioteca)"><input type="checkbox" checked={newToken.allowDownload} onChange={(e) => setNewToken({ ...newToken, allowDownload: e.target.checked })} /><span>Pode descarregar</span></label>
-          <button className="btn btn-primary" disabled={!newToken.label || creating} onClick={createToken}>{creating ? <Spinner /> : <Plus size={15} />}Gerar token</button>
+          <Input placeholder="Para quem é? (ex.: Zé, servidor do Rui)" value={newToken.label} onChange={(e) => setNewToken({ ...newToken, label: e.target.value })} onPressEnter={() => newToken.label && createToken()} />
+          <Checkbox checked={newToken.allowStream} onChange={(e) => setNewToken({ ...newToken, allowStream: e.target.checked })}>Pode ver os vídeos</Checkbox>
+          <Tooltip title="Informação, capas, legendas e intro/créditos — nunca apagar, converter, mover ou ficheiros"><Checkbox checked={newToken.allowEdit} onChange={(e) => setNewToken({ ...newToken, allowEdit: e.target.checked })}>Pode editar</Checkbox></Tooltip>
+          <Tooltip title="Pode pôr downloads no teu uTorrent (ficam nos teus discos e na tua biblioteca)"><Checkbox checked={newToken.allowDownload} onChange={(e) => setNewToken({ ...newToken, allowDownload: e.target.checked })}>Pode descarregar</Checkbox></Tooltip>
+          <Button type="primary" disabled={!newToken.label} loading={creating} onClick={createToken} icon={<Plus size={15} />}>Gerar token</Button>
         </div>
-        {!cfg.enabled && <div className="alert alert-warn small mt-s"><AlertTriangle size={14} />A partilha está desligada — os tokens só funcionam depois de ligares "Partilhar o meu catálogo".</div>}
+        {!cfg.enabled && <Alert className="mt-s" type="warning" showIcon title='A partilha está desligada — os tokens só funcionam depois de ligares "Partilhar o meu catálogo".' />}
         {data.tokens.length === 0 ? <Empty icon={KeyRound} title="Ainda não deste acesso a ninguém">Gera um token e envia o convite à outra pessoa.</Empty> : (
-          <div className="table-wrap mt">
-            <table className="table mesh-table">
-              <thead><tr><th>Para</th><th>Token</th><th>Permissões</th><th>Criado</th><th>Último uso</th><th className="ta-r">Usos</th><th>Estado</th><th /></tr></thead>
-              <tbody>
-                {data.tokens.map((t) => (
-                  <tr key={t.id} className={t.revoked ? 'row-muted' : ''}>
-                    <td><b>{t.label}</b>{t.created_by && <div className="small muted">por {t.created_by}</div>}</td>
-                    <td className="mono small">{t.token_prefix}…</td>
-                    <td>
-                      <div className="mesh-perms">
-                        <button className="tag tag-btn" onClick={() => tokenAction(t, 'stream')} title="Mudar">{t.allow_stream ? <><Eye size={11} />catálogo + vídeos</> : <><EyeOff size={11} />só catálogo</>}</button>
-                        <button className={`tag tag-btn ${t.allow_edit ? 'tag-warn' : ''}`} onClick={() => tokenAction(t, 'edit')} title={t.allow_edit ? 'Pode editar informação, capas, legendas e intro/créditos dos teus títulos (nunca apagar nem ficheiros). Clica para tirar.' : 'Só vê. Clica para deixar editar informação, capas, legendas e intro/créditos.'}>
-                          {t.allow_edit ? <><Pencil size={11} />pode editar</> : <><Lock size={11} />não edita</>}
-                        </button>
-                        <button className={`tag tag-btn ${t.allow_download ? 'tag-warn' : ''}`} onClick={() => tokenAction(t, 'download')} title={t.allow_download ? 'Pode pôr downloads no teu uTorrent. Clica para tirar.' : 'Não descarrega aqui. Clica para deixar pôr downloads no teu uTorrent.'}>
-                          {t.allow_download ? <><Download size={11} />pode descarregar</> : <><Lock size={11} />não descarrega</>}
-                        </button>
-                      </div>
-                    </td>
-                    <td className="small muted nowrap">{timeAgo(t.created_at)}</td>
-                    <td className="small">{t.last_used_at ? <>{timeAgo(t.last_used_at)}<div className="muted">{[t.last_server, t.last_ip].filter(Boolean).join(' · ')}</div></> : <span className="muted">nunca</span>}</td>
-                    <td className="mono small ta-r">{t.uses}</td>
-                    <td>{t.revoked ? <span className="pill pill-error">revogado</span> : <span className="pill pill-success">ativo</span>}</td>
-                    <td className="ta-r nowrap">
-                      {t.revoked
-                        ? <button className="icon-btn" title="Reativar" onClick={() => tokenAction(t, 'restore')}><RotateCcw size={15} /></button>
-                        : <button className="icon-btn" title="Revogar" onClick={() => tokenAction(t, 'revoke')}><Ban size={15} /></button>}
-                      <button className="icon-btn danger" title="Apagar" onClick={() => tokenAction(t, 'delete')}><Trash2 size={15} /></button>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+          <div className="mt"><ResponsiveTable size="middle" rowKey="id" dataSource={data.tokens} pagination={false} columns={tokenColumns(tokenAction)} rowClassName={(t) => (t.revoked ? 'row-muted' : '')} /></div>
         )}
       </section>
 
@@ -197,30 +170,27 @@ export default function Mesh() {
       <section className="card pad mt">
         <h3 className="section-title"><Network size={17} />Servidores ligados <span className="muted small">— de quem vejo o catálogo</span></h3>
         <div className="mesh-add">
-          <div className="segmented segmented-sm">
-            <button className={addMode === 'invite' ? 'active' : ''} onClick={() => { setAddMode('invite'); setTest(null); }}>Convite</button>
-            <button className={addMode === 'manual' ? 'active' : ''} onClick={() => { setAddMode('manual'); setTest(null); }}>Endereço + token</button>
-          </div>
-          <div className="form-grid cols-4 mt-s">
+          <Segmented size="small" value={addMode} onChange={(v) => { setAddMode(v); setTest(null); }} options={[{ value: 'invite', label: 'Convite' }, { value: 'manual', label: 'Endereço + token' }]} />
+          <AForm><div className="form-grid cols-4 mt-s">
             {addMode === 'invite' ? (
-              <Field label="Convite" span={3} hint="O texto mfx1:… que a outra pessoa te enviou">
-                <input className="input mono" value={peerForm.invite} placeholder="mfx1:eyJ1Ijoi…" onChange={(e) => { setPeerForm({ ...peerForm, invite: e.target.value }); setTest(null); }} />
-              </Field>
+              <AField label="Convite" span={3} hint="O texto mfx1:… que a outra pessoa te enviou">
+                <Input className="mono" value={peerForm.invite} placeholder="mfx1:eyJ1Ijoi…" onChange={(e) => { setPeerForm({ ...peerForm, invite: e.target.value }); setTest(null); }} />
+              </AField>
             ) : (<>
-              <Field label="Endereço da API" span={2} hint="ex.: https://api-movies.dominio-do-ze.pt">
-                <input className="input mono" value={peerForm.url} placeholder="https://…" onChange={(e) => { setPeerForm({ ...peerForm, url: e.target.value }); setTest(null); }} />
-              </Field>
-              <Field label="Token" hint="Começa por mfx_">
-                <input className="input mono" value={peerForm.token} placeholder="mfx_…" onChange={(e) => { setPeerForm({ ...peerForm, token: e.target.value }); setTest(null); }} />
-              </Field>
+              <AField label="Endereço da API" span={2} hint="ex.: https://api-movies.dominio-do-ze.pt">
+                <Input className="mono" value={peerForm.url} placeholder="https://…" onChange={(e) => { setPeerForm({ ...peerForm, url: e.target.value }); setTest(null); }} />
+              </AField>
+              <AField label="Token" hint="Começa por mfx_">
+                <Input className="mono" value={peerForm.token} placeholder="mfx_…" onChange={(e) => { setPeerForm({ ...peerForm, token: e.target.value }); setTest(null); }} />
+              </AField>
             </>)}
-            <Field label="Nome (opcional)" hint="Como aparece no teu site">
-              <input className="input" value={peerForm.name} placeholder={test?.info?.name || 'Servidor do Zé'} onChange={(e) => setPeerForm({ ...peerForm, name: e.target.value })} />
-            </Field>
-          </div>
+            <AField label="Nome (opcional)" hint="Como aparece no teu site">
+              <Input value={peerForm.name} placeholder={test?.info?.name || 'Servidor do Zé'} onChange={(e) => setPeerForm({ ...peerForm, name: e.target.value })} />
+            </AField>
+          </div></AForm>
           <div className="test-row">
-            <button className="btn btn-ghost" disabled={!!busy || (addMode === 'invite' ? !peerForm.invite : !peerForm.url || !peerForm.token)} onClick={testPeer}>{busy === 'test' ? <Spinner /> : <Plug size={15} />}Testar ligação</button>
-            <button className="btn btn-primary" disabled={!!busy || !test?.ok} onClick={addPeer}>{busy === 'add' ? <Spinner /> : <Plus size={15} />}Ligar</button>
+            <Button disabled={(!!busy && busy !== 'test') || (addMode === 'invite' ? !peerForm.invite : !peerForm.url || !peerForm.token)} loading={busy === 'test'} onClick={testPeer} icon={<Plug size={15} />}>Testar ligação</Button>
+            <Button type="primary" disabled={(!!busy && busy !== 'add') || !test?.ok} loading={busy === 'add'} onClick={addPeer} icon={<Plus size={15} />}>Ligar</Button>
             {test && (test.ok
               ? <span className="ok small"><CheckCircle2 size={14} /><b>{test.info.name}</b> · {test.info.movies} filmes, {test.info.series} séries · {test.latency} ms{test.info.stream === false ? ' · só catálogo' : ''}</span>
               : <span className="err small"><AlertTriangle size={14} />{test.error}</span>)}
@@ -235,7 +205,7 @@ export default function Mesh() {
                   <div className="mesh-peer-title">
                     <Server size={16} />
                     <b>{p.name}</b>
-                    {!p.enabled ? <span className="pill">desligado</span> : p.status === 'ok' ? <span className="pill pill-success">ligado</span> : p.status === 'error' ? <span className="pill pill-error">erro</span> : <span className="pill">por verificar</span>}
+                    {!p.enabled ? <Tag>desligado</Tag> : p.status === 'ok' ? <Tag color="success">ligado</Tag> : p.status === 'error' ? <Tag color="error">erro</Tag> : <Tag>por verificar</Tag>}
                     {p.remote_name && p.remote_name !== p.name && <span className="small muted">({p.remote_name})</span>}
                   </div>
                   <div className="small muted mono ellipsis">{p.url}</div>
@@ -251,9 +221,9 @@ export default function Mesh() {
                   {p.last_error && p.status === 'error' && <div className="small err">{p.last_error}</div>}
                 </div>
                 <div className="mesh-peer-actions">
-                  <button className="btn btn-sm btn-ghost" disabled={!!busy} onClick={() => peerAction(p, 'check')}>{busy === `check:${p.id}` ? <Spinner size={13} /> : <RefreshCw size={14} />}Verificar</button>
-                  <button className="btn btn-sm btn-ghost" disabled={!!busy} onClick={() => peerAction(p, 'toggle')}>{p.enabled ? 'Desligar' : 'Ligar'}</button>
-                  <button className="icon-btn danger" title="Remover" onClick={() => peerAction(p, 'delete')}><Trash2 size={15} /></button>
+                  <Button size="small" disabled={!!busy && busy !== `check:${p.id}`} loading={busy === `check:${p.id}`} onClick={() => peerAction(p, 'check')} icon={<RefreshCw size={14} />}>Verificar</Button>
+                  <Button size="small" disabled={!!busy} loading={busy === `toggle:${p.id}`} onClick={() => peerAction(p, 'toggle')}>{p.enabled ? 'Desligar' : 'Ligar'}</Button>
+                  <Button size="small" type="text" danger title="Remover" onClick={() => peerAction(p, 'delete')} icon={<Trash2 size={15} />} />
                 </div>
               </div>
             ))}
@@ -261,8 +231,9 @@ export default function Mesh() {
         )}
       </section>
 
-      <Modal open={!!created} onClose={() => setCreated(null)} title="Token criado" subtitle={`Para ${created?.label || ''} — copia agora: o token não volta a aparecer`}
-        footer={<button className="btn btn-primary" onClick={() => setCreated(null)}>Feito</button>}>
+      <Modal open={!!created} onCancel={() => setCreated(null)} width={640}
+        title={<div className="antd-modal-title">Token criado<div className="antd-modal-sub">Para {created?.label || ''} — copia agora: o token não volta a aparecer</div></div>}
+        footer={<Button type="primary" onClick={() => setCreated(null)}>Feito</Button>}>
         {created && (
           <div className="mesh-created">
             {created.invite && <CopyBox label="Convite (o mais simples — a outra pessoa cola isto em APIMesh → Servidores ligados)" value={created.invite} />}
@@ -284,17 +255,42 @@ function CopyBox({ label, value }) {
       <div className="small muted">{label}</div>
       <div className="copy-row">
         <code className="mono">{value}</code>
-        <button className="btn btn-sm btn-ghost" onClick={copy}>{done ? <Check size={14} /> : <Copy size={14} />}{done ? 'Copiado' : 'Copiar'}</button>
+        <Button size="small" onClick={copy} icon={done ? <Check size={14} /> : <Copy size={14} />}>{done ? 'Copiado' : 'Copiar'}</Button>
       </div>
     </div>
   );
 }
 
-function Toggle({ checked, onChange, title, desc }) {
-  return (
-    <label className="toggle-row">
-      <span className="switch"><input type="checkbox" checked={!!checked} onChange={(e) => onChange(e.target.checked)} /><span /></span>
-      <span><span className="toggle-title">{title}</span><span className="small muted block">{desc}</span></span>
-    </label>
-  );
+function tokenColumns(tokenAction) {
+  return [
+    { title: 'Para', key: 'label', mobile: true, render: (_, t) => <><b>{t.label}</b>{t.created_by && <div className="small muted">por {t.created_by}</div>}</> },
+    { title: 'Token', key: 'prefix', render: (_, t) => <span className="mono small">{t.token_prefix}…</span> },
+    {
+      title: 'Permissões', key: 'perms', render: (_, t) => (
+        <div className="mesh-perms">
+          <Tooltip title="Mudar"><Tag className="antd-tag-icon tag-click" onClick={() => tokenAction(t, 'stream')}>{t.allow_stream ? <><Eye size={11} />catálogo + vídeos</> : <><EyeOff size={11} />só catálogo</>}</Tag></Tooltip>
+          <Tooltip title={t.allow_edit ? 'Pode editar informação, capas, legendas e intro/créditos dos teus títulos (nunca apagar nem ficheiros). Clica para tirar.' : 'Só vê. Clica para deixar editar informação, capas, legendas e intro/créditos.'}>
+            <Tag className="antd-tag-icon tag-click" color={t.allow_edit ? 'warning' : undefined} onClick={() => tokenAction(t, 'edit')}>{t.allow_edit ? <><Pencil size={11} />pode editar</> : <><Lock size={11} />não edita</>}</Tag>
+          </Tooltip>
+          <Tooltip title={t.allow_download ? 'Pode pôr downloads no teu uTorrent. Clica para tirar.' : 'Não descarrega aqui. Clica para deixar pôr downloads no teu uTorrent.'}>
+            <Tag className="antd-tag-icon tag-click" color={t.allow_download ? 'warning' : undefined} onClick={() => tokenAction(t, 'download')}>{t.allow_download ? <><Download size={11} />pode descarregar</> : <><Lock size={11} />não descarrega</>}</Tag>
+          </Tooltip>
+        </div>
+      ),
+    },
+    { title: 'Criado', key: 'created', render: (_, t) => <span className="small muted nowrap">{timeAgo(t.created_at)}</span> },
+    { title: 'Último uso', key: 'used', render: (_, t) => <span className="small">{t.last_used_at ? <>{timeAgo(t.last_used_at)}<div className="muted">{[t.last_server, t.last_ip].filter(Boolean).join(' · ')}</div></> : <span className="muted">nunca</span>}</span> },
+    { title: 'Usos', dataIndex: 'uses', key: 'uses', align: 'right', render: (v) => <span className="mono small">{v}</span> },
+    { title: 'Estado', key: 'state', mobile: true, mobileWidth: 92, render: (_, t) => (t.revoked ? <Tag color="error">revogado</Tag> : <Tag color="success">ativo</Tag>) },
+    {
+      title: '', detailTitle: 'Ações', key: 'actions', align: 'right', width: 90, render: (_, t) => (
+        <span className="row-actions">
+          {t.revoked
+            ? <Button type="text" size="small" title="Reativar" onClick={() => tokenAction(t, 'restore')} icon={<RotateCcw size={15} />} />
+            : <Button type="text" size="small" title="Revogar" onClick={() => tokenAction(t, 'revoke')} icon={<Ban size={15} />} />}
+          <Button type="text" size="small" danger title="Apagar" onClick={() => tokenAction(t, 'delete')} icon={<Trash2 size={15} />} />
+        </span>
+      ),
+    },
+  ];
 }
