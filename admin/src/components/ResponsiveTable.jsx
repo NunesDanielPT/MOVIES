@@ -5,6 +5,8 @@
  *
  *   columns: [{ title: 'Tarefa', mobile: true, ... }, { title: 'Quando', ... }]
  *   detailTitle: nome a mostrar no painel quando a coluna não tem título (ex.: ações)
+ *   expandable: se a tabela já tem um painel por linha (ex.: ficheiros do torrent), no telemóvel ele aparece
+ *               por baixo das colunas escondidas, no mesmo painel
  *   breakpoint: a partir de que largura deixa de ser compacta (antd: sm 576, md 768, lg 992) — por omissão 'md'
  */
 import { Grid, Table } from 'antd';
@@ -28,9 +30,12 @@ export default function ResponsiveTable({ columns, breakpoint = 'md', scroll, ex
       columns={shown}
       tableLayout="fixed"
       expandable={{
+        ...expandable,
         columnWidth: 34,
+        rowExpandable: undefined,
         expandedRowClassName: () => 'rt-expanded',
-        expandedRowRender: (row, i) => (
+        expandedRowRender: (row, i, indent, open) => (
+          <>
           <dl className="rt-details">
             {hidden.map((c, k) => {
               const v = cell(c, row, i);
@@ -44,6 +49,10 @@ export default function ResponsiveTable({ columns, breakpoint = 'md', scroll, ex
               );
             })}
           </dl>
+          {expandable?.expandedRowRender && (!expandable.rowExpandable || expandable.rowExpandable(row)) && (
+            <div className="rt-extra">{expandable.expandedRowRender(row, i, indent, open)}</div>
+          )}
+          </>
         ),
       }}
     />

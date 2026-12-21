@@ -1335,3 +1335,28 @@ input[type='checkbox'], input[type='radio'] { accent-color: var(--accent); width
 .aswitch-row.disabled { opacity: 0.5; cursor: default; }
 .settings-grid .aswitch-row + .form-grid, .settings-grid .form-grid + .aswitch-row { margin-top: 6px; }
 .rt-details .row-actions { justify-content: flex-start; flex-wrap: wrap; }
+.rt-extra { margin-top: 12px; }
+.antd-w-160 { width: 160px; }
+@media (max-width: 640px) { .antd-w-160 { width: 100%; } }
+/* Torrents: barra de adicionar e botões */
+.antd-addbar { align-items: center; flex-wrap: wrap; }
+.antd-addbar .addbar-url { flex: 1 1 320px; height: 40px; font-family: var(--mono); font-size: 12.5px; }
+.antd-addbar .addbar-label { width: 170px; height: 40px; }
+.antd-addbar .ant-btn { height: 40px; }
+@media (max-width: 640px) { .antd-addbar .addbar-label { flex: 1; width: auto; } }
+.btn-antd-warn.ant-btn { color: var(--warn); border-color: rgba(245, 182, 56, 0.45); }
+.btn-antd-accent.ant-btn:not(:disabled) { color: var(--accent); }
+.ant-table-expanded-row .files-panel { margin: -8px -8px; }
+.file-cb { margin-right: 2px; }
+/* Torrents: ações sem quebra; selecção discreta; ficheiros no painel móvel */
+.row-actions { flex-wrap: nowrap; }
+.ant-table-wrapper .ant-table-tbody > tr.ant-table-row-selected > td { background: rgba(229, 9, 20, 0.08) !important; }
+.ant-table-wrapper .ant-table-tbody > tr.ant-table-row-selected:hover > td { background: rgba(229, 9, 20, 0.13) !important; }
+.rt-extra .files-panel { padding: 4px 0 0; margin: 0; }
+.rt-extra .files-head { flex-wrap: wrap; }
+@media (max-width: 767px) {
+  .files li { flex-wrap: wrap; row-gap: 4px; padding: 8px 4px; }
+  .files li .file-name { flex-basis: calc(100% - 60px); }
+  .files li .file-progress { display: none; }
+  .files li .w-pct { margin-left: auto; }
+}

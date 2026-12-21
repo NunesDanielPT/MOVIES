@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useRangeSelect, noTextSelect } from '../components/rangeSelect.js';
 import { useSearchParams } from 'react-router-dom';
-import { Film, Tv, Search, Plus, Captions, Star, Eye, Clapperboard, LayoutGrid, Rows3, Trash2, Pencil, X, Network, HardDrive, Layers, RefreshCw, Wand2, ArrowRightLeft, VolumeX, ListFilter, Lock } from 'lucide-react';
+import { Film, Tv, Plus, Captions, Star, Eye, Clapperboard, LayoutGrid, Rows3, Trash2, Pencil, X, Network, HardDrive, Layers, RefreshCw, Wand2, ArrowRightLeft, VolumeX, ListFilter, Lock } from 'lucide-react';
 import { api, imageUrl, timeAgo, formatBytes } from '../api.js';
-import { Segmented, Spinner, Empty, Poster, Modal, useToast, useConfirm } from '../components/ui.jsx';
+import { Alert, App, Button, Input, Modal, Segmented, Select, Spin, Tag } from 'antd';
+import { Empty, Poster, useConfirm } from '../components/ui.jsx';
+import ResponsiveTable from '../components/ResponsiveTable.jsx';
 import { useConvertJobs, isMp4, ConvertState, cancelJob, confirmReconvert, CompatBadge, needsFix, fixCompat } from '../components/Convert.jsx';
 import MediaEditor from './MediaEditor.jsx';
 import SeriesModal from './SeriesModal.jsx';
@@ -29,7 +31,9 @@ export default function Library() {
   const [compat, setCompat] = useState(null);
   const [onlyBad, setOnlyBad] = useState(false);
   const loadCompat = useCallback(() => api('/admin/compat').then(setCompat).catch(() => {}), []);
-  const toast = useToast();
+  const { message } = App.useApp();
+  // os ajudantes de Convert.jsx recebem toast(msg, tipo)
+  const toast = useCallback((m, kind) => (kind === 'error' ? message.error(m) : kind === 'info' ? message.info(m) : message.success(m)), [message]);
   const { byMedia, refresh: refreshJobs, jobs } = useConvertJobs();
   // quando uma conversão termina, a lista volta a carregar (a extensão passa a .mp4)
   const doneCount = jobs.filter((j) => j.mediaId && j.state === 'done').length;
@@ -166,160 +170,103 @@ export default function Library() {
           <p className="muted">Tudo o que aparece no site. Edita metadados, posters, legendas e ficheiros.</p>
         </div>
         <div className="head-actions">
-          <button className="btn btn-ghost" onClick={() => setBulkImdb(true)}><RefreshCw size={16} />Atualizar do IMDb</button>
-          <button className="btn btn-primary" onClick={() => setEditing('new')}><Plus size={16} />Adicionar manualmente</button>
+          <Button icon={<RefreshCw size={16} />} onClick={() => setBulkImdb(true)}>Atualizar do IMDb</Button>
+          <Button type="primary" icon={<Plus size={16} />} onClick={() => setEditing('new')}>Adicionar manualmente</Button>
         </div>
       </div>
 
       {compat && (compat.fixable > 0 || compat.pending > 0) && (
-        <div className={`alert ${compat.fixable > 0 ? 'alert-warn' : 'alert-info'} compat-alert`}>
-          {compat.fixable > 0 ? <VolumeX size={18} /> : <Spinner size={14} />}
-          <div className="grow small">
-            {compat.fixable > 0 && (<>
-              <b>{compat.fixable} ficheiro(s) não tocam bem no browser</b>
-              {' — '}
-              {[
-                compat.audio > 0 && `${compat.audio} sem som (áudio AC3/DTS)`,
-                compat.video > 0 && `${compat.video} com vídeo incompatível`,
-                compat.container > 0 && `${compat.container} não são MP4`,
-              ].filter(Boolean).join(' · ')}
-              .{' '}
-            </>)}
-            {compat.pending > 0 && <span className="muted">A analisar a biblioteca… faltam {compat.pending}.</span>}
-          </div>
-          {compat.fixable > 0 && (<>
-            <button className={`btn btn-sm ${onlyBad ? 'btn-primary' : 'btn-ghost'}`} onClick={() => { setOnlyBad((v) => !v); setSelected(new Set()); }}><ListFilter size={14} />{onlyBad ? 'Mostrar tudo' : 'Ver só estes'}</button>
-            <button className="btn btn-sm btn-primary" onClick={fixAll}><Wand2 size={14} />Corrigir todos ({compat.fixable})</button>
-          </>)}
-        </div>
+        <Alert
+          className="mb compat-alert"
+          type={compat.fixable > 0 ? 'warning' : 'info'}
+          showIcon
+          icon={compat.fixable > 0 ? <VolumeX size={18} /> : <Spin size="small" />}
+          title={(
+            <span className="small">
+              {compat.fixable > 0 && (<>
+                <b>{compat.fixable} ficheiro(s) não tocam bem no browser</b>
+                {' — '}
+                {[
+                  compat.audio > 0 && `${compat.audio} sem som (áudio AC3/DTS)`,
+                  compat.video > 0 && `${compat.video} com vídeo incompatível`,
+                  compat.container > 0 && `${compat.container} não são MP4`,
+                ].filter(Boolean).join(' · ')}
+                .{' '}
+              </>)}
+              {compat.pending > 0 && <span className="muted">A analisar a biblioteca… faltam {compat.pending}.</span>}
+            </span>
+          )}
+          action={compat.fixable > 0 && (
+            <span className="row-actions">
+              <Button size="small" type={onlyBad ? 'primary' : 'default'} icon={<ListFilter size={14} />} onClick={() => { setOnlyBad((v) => !v); setSelected(new Set()); }}>{onlyBad ? 'Mostrar tudo' : 'Ver só estes'}</Button>
+              <Button size="small" type="primary" icon={<Wand2 size={14} />} onClick={fixAll}>Corrigir todos ({compat.fixable})</Button>
+            </span>
+          )}
+        />
       )}
 
-      <div className="toolbar">
-        <Segmented
-          value={tab}
-          onChange={setTab}
-          options={[{ value: 'movies', label: 'Filmes', icon: Film }, { value: 'series', label: 'Séries', icon: Tv }]}
+      <div className="antd-toolbar">
+        <Segmented value={tab} onChange={setTab} options={[{ value: 'movies', label: 'Filmes', icon: <Film size={14} /> }, { value: 'series', label: 'Séries', icon: <Tv size={14} /> }]} />
+        <Input.Search className="antd-w-280" allowClear placeholder={tab === 'movies' ? 'Procurar filme ou tt…' : 'Procurar série…'} value={q} onChange={(e) => setQ(e.target.value)} />
+        <Select
+          className="antd-w-160" value={sort} onChange={setSort}
+          options={[
+            { value: 'recent', label: 'Mais recentes' }, { value: 'name', label: 'Nome' }, { value: 'year', label: 'Ano' }, { value: 'hits', label: 'Mais vistos' },
+            ...(tab === 'movies' ? [{ value: 'rating', label: 'Rating IMDb' }] : []),
+          ]}
         />
-        <div className="search">
-          <Search size={16} />
-          <input placeholder={tab === 'movies' ? 'Procurar filme ou tt…' : 'Procurar série…'} value={q} onChange={(e) => setQ(e.target.value)} />
+        <div className="seg-scroll">
+          <Segmented value={source} onChange={changeSource} options={[{ value: 'local', label: 'Os meus', icon: <HardDrive size={14} /> }, { value: 'network', label: 'Rede', icon: <Network size={14} /> }, { value: 'all', label: 'Todos', icon: <Layers size={14} /> }]} />
         </div>
-        <select className="input w-sort" value={sort} onChange={(e) => setSort(e.target.value)}>
-          <option value="recent">Mais recentes</option>
-          <option value="name">Nome</option>
-          <option value="year">Ano</option>
-          <option value="hits">Mais vistos</option>
-          {tab === 'movies' && <option value="rating">Rating IMDb</option>}
-        </select>
-        <Segmented
-          value={source}
-          onChange={changeSource}
-          options={[{ value: 'local', label: 'Os meus', icon: HardDrive }, { value: 'network', label: 'Rede', icon: Network }, { value: 'all', label: 'Todos', icon: Layers }]}
-        />
-        <Segmented
-          value={view}
-          onChange={changeView}
-          options={[{ value: 'grid', label: 'Posters', icon: LayoutGrid }, { value: 'table', label: 'Tabela', icon: Rows3 }]}
-        />
+        <Segmented value={view} onChange={changeView} options={[{ value: 'grid', label: 'Posters', icon: <LayoutGrid size={14} /> }, { value: 'table', label: 'Tabela', icon: <Rows3 size={14} /> }]} />
       </div>
 
       {selected.size > 0 && (
         <div className="bulkbar">
           <span><b>{selected.size}</b> {tab === 'movies' ? 'filme(s)' : 'série(s)'} selecionado(s)</span>
           {selectedMovable.length > 0 && Object.keys(disks).length > 1 && (
-            <label className="move-disk" title="Mover os ficheiros para outro disco">
-              <ArrowRightLeft size={14} />
-              <select className="input input-sm" value="" onChange={(e) => moveSelected(e.target.value)}>
-                <option value="">Mover para o disco…</option>
-                {Object.entries(disks).map(([k, v]) => <option key={k} value={k}>{k} — {v}</option>)}
-              </select>
-            </label>
+            <Select
+              size="small" className="antd-w-200" value={null} placeholder={<span><ArrowRightLeft size={13} /> Mover para o disco…</span>}
+              onChange={moveSelected} popupMatchSelectWidth={false} title="Mover os ficheiros para outro disco"
+              options={Object.entries(disks).map(([k, v]) => ({ value: k, label: `${k} — ${v}` }))}
+            />
           )}
-          {(tab === 'movies' ? selectedFix.length : selectedSeriesFix.length) > 0 && <button className="btn btn-sm btn-primary" onClick={fixSelected} title="Converte só o que o browser não toca (ex.: o som), pela fila"><VolumeX size={14} />Corrigir ({tab === 'movies' ? selectedFix.length : selectedSeriesFix.reduce((n, s) => n + s.compat_bad, 0)})</button>}
-          {selectedToConvert.length > 0 && <button className="btn btn-sm btn-ghost" onClick={() => convertSelected(false)}><Wand2 size={14} />Converter para MP4 ({selectedToConvert.length})</button>}
-          {selectedMp4.length > 0 && <button className="btn btn-sm btn-ghost" onClick={() => convertSelected(true)} title="Volta a codificar com as definições atuais do ffmpeg"><RefreshCw size={14} />Reconverter ({selectedMp4.length})</button>}
-          <button className="btn btn-sm btn-danger-ghost" onClick={askDelete}><Trash2 size={14} />Apagar selecionados</button>
-          <button className="btn btn-sm btn-ghost ml-auto" onClick={() => setSelected(new Set())}><X size={14} />Limpar seleção</button>
+          {(tab === 'movies' ? selectedFix.length : selectedSeriesFix.length) > 0 && <Button size="small" type="primary" icon={<VolumeX size={14} />} onClick={fixSelected} title="Converte só o que o browser não toca (ex.: o som), pela fila">Corrigir ({tab === 'movies' ? selectedFix.length : selectedSeriesFix.reduce((n, s) => n + s.compat_bad, 0)})</Button>}
+          {selectedToConvert.length > 0 && <Button size="small" icon={<Wand2 size={14} />} onClick={() => convertSelected(false)}>Converter para MP4 ({selectedToConvert.length})</Button>}
+          {selectedMp4.length > 0 && <Button size="small" icon={<RefreshCw size={14} />} onClick={() => convertSelected(true)} title="Volta a codificar com as definições atuais do ffmpeg">Reconverter ({selectedMp4.length})</Button>}
+          <Button size="small" danger icon={<Trash2 size={14} />} onClick={askDelete}>Apagar selecionados</Button>
+          <Button size="small" type="text" className="ml-auto" icon={<X size={14} />} onClick={() => setSelected(new Set())}>Limpar seleção</Button>
         </div>
       )}
 
       {!items ? (
-        <div className="loading-block"><Spinner size={22} /></div>
+        <div className="loading-block"><Spin /></div>
       ) : items.length === 0 ? (
         <div className="card">{source === 'network'
           ? <Empty icon={Network} title="Nada na rede">Liga-te a outros servidores em APIMesh para veres aqui o que eles têm.</Empty>
           : <Empty icon={Clapperboard} title="Nada por aqui">Importa a partir de um torrent ou adiciona manualmente.</Empty>}</div>
       ) : view === 'table' ? (
         <div className="card table-card">
-          <table className="table lib-table">
-            <thead>
-              <tr>
-                <th className="w-check"><input type="checkbox" checked={allSelected} onChange={toggleAll} /></th>
-                <th className="w-thumb" />
-                <th>{tab === 'movies' ? 'Filme' : 'Série'}</th>
-                {source !== 'local' && <th>Origem</th>}
-                <th>Ano</th>
-                <th>IMDb</th>
-                {tab === 'movies' ? <><th>Disco</th><th>Legenda</th></> : <><th>Temporadas</th><th>Episódios</th></>}
-                <th>Tamanho</th>
-                <th>Vistos</th>
-                <th>Adicionado</th>
-                <th className="w-actions-s" />
-              </tr>
-            </thead>
-            <tbody>
-              {items.map((it) => {
-                const k = keyOf(it);
-                const isMovie = tab === 'movies';
-                if (it.remote) {
-                  return (
-                    <tr key={k} className="row-remote" onClick={() => openRemote(it, tab)} title={it.editable ? `De ${it.server} — podes editar a informação, capa, legendas e intro/créditos` : `De ${it.server} — só ver`}>
-                      <td className="w-check" />
-                      <td className="w-thumb"><Poster src={isMovie ? (it.has_image ? imageUrl(it.id) : null) : (it.cover_id ? imageUrl(it.cover_id) : null)} alt={it.name} className="poster-xs" /></td>
-                      <td><b>{it.name}</b>{it.imdbrating && <span className="imdb-r small"> <Star size={11} fill="currentColor" />{String(it.imdbrating).split('/')[0]}</span>}</td>
-                      <td><span className="tag tag-info"><Network size={11} />{it.server}</span></td>
-                      <td>{it.year || '—'}</td>
-                      <td className="mono small">{it.imdbid || '—'}</td>
-                      {isMovie ? <><td className="muted">—</td><td>{it.has_subtitle ? <Captions size={15} className="ok" /> : <span className="muted">—</span>}</td></> : <><td>{it.seasons}</td><td>{it.episodes}</td></>}
-                      <td className="muted">—</td>
-                      <td>{it.hits}</td>
-                      <td className="small muted">{timeAgo(it.added)}</td>
-                      <td className="ta-r">{it.editable ? <button className="icon-btn" title={`Editar (no servidor ${it.server})`} onClick={(e) => { e.stopPropagation(); openRemote(it, tab); }}><Pencil size={15} /></button> : <Lock size={14} className="muted" title="Só ver: o dono não te deu permissão para editar" />}</td>
-                    </tr>
-                  );
-                }
-                return (
-                  <tr key={k} className={selected.has(k) ? 'selected' : ''} onMouseDown={noTextSelect} onClick={(e) => { if (e.target.closest('button,input,a')) return; toggle(k, e); }}>
-                    <td className="w-check"><input type="checkbox" checked={selected.has(k)} onChange={() => {}} onClick={(e) => toggle(k, e)} title="Shift ou Ctrl + clique: seleciona o intervalo" /></td>
-                    <td className="w-thumb"><Poster src={isMovie ? (it.has_image ? imageUrl(it.id, bust) : null) : (it.cover_id ? imageUrl(it.cover_id, bust) : null)} alt={it.name} className="poster-xs" /></td>
-                    <td>
-                      <b>{it.name}</b>{it.imdbrating && <span className="imdb-r small"> <Star size={11} fill="currentColor" />{it.imdbrating.split('/')[0]}</span>}
-                      {isMovie && !isMp4(it.ext) && <span className="tag tag-warn ext-tag" title="Não é MP4 — abre para converter">.{it.ext}</span>}
-                      {!isMovie && it.not_mp4 > 0 && <span className="tag tag-warn ext-tag" title="Episódios que não são MP4">{it.not_mp4} por converter</span>}
-                      {isMovie && <CompatBadge compat={it.compat} variant="tag" />}
-                      {!isMovie && it.compat_audio > 0 && <span className="tag tag-warn ext-tag" title="Episódios com áudio que o browser não toca (AC3/DTS) — abre a série para corrigir"><VolumeX size={12} />{it.compat_audio} sem som</span>}
-                      {isMovie && <ConvertState job={byMedia[it.id]} onCancel={() => cancelJob(byMedia[it.id].id, toast).then(refreshJobs)} />}
-                    </td>
-                    {source !== 'local' && <td><span className="tag"><HardDrive size={11} />Local</span></td>}
-                    <td>{it.year || '—'}</td>
-                    <td className="mono small">{it.imdbid || <span className="err">—</span>}</td>
-                    {isMovie
-                      ? <><td>{it.disk}</td><td>{it.has_subtitle ? <Captions size={15} className="ok" /> : <span className="muted">—</span>}</td></>
-                      : <><td>{it.seasons}</td><td>{it.episodes}</td></>}
-                    <td className="mono small nowrap" title={it.size ? `${it.size.toLocaleString('pt-PT')} bytes` : 'Ficheiro não encontrado'}>{it.size ? formatBytes(it.size) : <span className="muted">—</span>}</td>
-                    <td>{it.hits}</td>
-                    <td className="small muted">{timeAgo(isMovie ? it.creation_date : it.last_added)}</td>
-                    <td>
-                      <div className="row-actions">
-                        <button className="icon-btn" title="Editar" onClick={() => (isMovie ? setEditing(it.id) : setSeries(it.name))}><Pencil size={15} /></button>
-                        <button className="icon-btn danger" title="Apagar" onClick={() => setDeleting(isMovie ? { ids: [it.id], series: [] } : { ids: [], series: [it.name] })}><Trash2 size={15} /></button>
-                      </div>
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
+          <ResponsiveTable
+            rowKey={keyOf} size="middle" pagination={items.length > 100 ? { pageSize: 100, showSizeChanger: false } : false} dataSource={items}
+            columns={libColumns({ tab, source, bust, byMedia, toast, refreshJobs, openRemote, setEditing, setSeries, setDeleting })}
+            tableLayout="fixed" scroll={{ x: 1150 }}
+            rowSelection={{
+              columnWidth: 40,
+              selectedRowKeys: [...selected],
+              getCheckboxProps: (it) => ({ disabled: !!it.remote, title: 'Shift ou Ctrl + clique: seleciona o intervalo' }),
+              onSelect: (it, _sel, _rows, e) => toggle(keyOf(it), e),
+              onSelectAll: toggleAll,
+            }}
+            rowClassName={(it) => (it.remote ? 'row-remote antd-row-click' : 'antd-row-click')}
+            onRow={(it) => ({
+              onMouseDown: noTextSelect,
+              onClick: (e) => {
+                if (e.target.closest('button,input,a,.ant-checkbox-wrapper,.ant-table-row-expand-icon')) return;
+                if (it.remote) openRemote(it, tab); else toggle(keyOf(it), e);
+              },
+            })}
+          />
         </div>
       ) : tab === 'movies' ? (
         <div className="poster-grid">
@@ -390,6 +337,57 @@ export default function Library() {
   );
 }
 
+/** colunas da vista em tabela (filmes ou séries, locais ou da rede) */
+function libColumns({ tab, source, bust, byMedia, toast, refreshJobs, openRemote, setEditing, setSeries, setDeleting }) {
+  const isMovie = tab === 'movies';
+  const thumb = (it) => (isMovie ? (it.has_image ? imageUrl(it.id, it.remote ? undefined : bust) : null) : (it.cover_id ? imageUrl(it.cover_id, it.remote ? undefined : bust) : null));
+  return [
+    { title: '', key: 'thumb', width: 56, mobile: true, mobileWidth: 52, render: (_, it) => <Poster src={thumb(it)} alt={it.name} className="poster-xs" /> },
+    {
+      title: isMovie ? 'Filme' : 'Série', key: 'name', mobile: true,
+      render: (_, it) => (
+        <>
+          <b>{it.name}</b>{it.imdbrating && <span className="imdb-r small"> <Star size={11} fill="currentColor" />{String(it.imdbrating).split('/')[0]}</span>}
+          {!it.remote && isMovie && !isMp4(it.ext) && <Tag color="warning" className="ext-tag" title="Não é MP4 — abre para converter">.{it.ext}</Tag>}
+          {!it.remote && !isMovie && it.not_mp4 > 0 && <Tag color="warning" className="ext-tag" title="Episódios que não são MP4">{it.not_mp4} por converter</Tag>}
+          {!it.remote && isMovie && <CompatBadge compat={it.compat} variant="tag" />}
+          {!it.remote && !isMovie && it.compat_audio > 0 && <Tag color="warning" className="ext-tag antd-tag-icon" title="Episódios com áudio que o browser não toca (AC3/DTS) — abre a série para corrigir"><VolumeX size={12} />{it.compat_audio} sem som</Tag>}
+          {!it.remote && isMovie && <ConvertState job={byMedia[it.id]} onCancel={() => cancelJob(byMedia[it.id].id, toast).then(refreshJobs)} />}
+        </>
+      ),
+    },
+    ...(source !== 'local' ? [{
+      title: 'Origem', key: 'origin', width: 130,
+      render: (_, it) => (it.remote ? <Tag color="blue" className="antd-tag-icon"><Network size={11} />{it.server}</Tag> : <Tag className="antd-tag-icon"><HardDrive size={11} />Local</Tag>),
+    }] : []),
+    { title: 'Ano', dataIndex: 'year', width: 70, render: (y) => y || '—' },
+    { title: 'IMDb', dataIndex: 'imdbid', width: 110, render: (v, it) => <span className="mono small">{v || (it.remote ? '—' : <span className="err">—</span>)}</span> },
+    ...(isMovie ? [
+      { title: 'Disco', dataIndex: 'disk', width: 90, render: (d, it) => (it.remote ? <span className="muted">—</span> : d) },
+      { title: 'Legenda', dataIndex: 'has_subtitle', width: 80, render: (v) => (v ? <Captions size={15} className="ok" /> : <span className="muted">—</span>) },
+    ] : [
+      { title: 'Temporadas', dataIndex: 'seasons', width: 100 },
+      { title: 'Episódios', dataIndex: 'episodes', width: 90 },
+    ]),
+    { title: 'Tamanho', dataIndex: 'size', width: 100, render: (v, it) => (it.remote || !v ? <span className="muted">—</span> : <span className="mono small nowrap" title={`${v.toLocaleString('pt-PT')} bytes`}>{formatBytes(v)}</span>) },
+    { title: 'Vistos', dataIndex: 'hits', width: 70 },
+    { title: 'Adicionado', key: 'added', width: 110, render: (_, it) => <span className="small muted">{timeAgo(it.remote ? it.added : isMovie ? it.creation_date : it.last_added)}</span> },
+    {
+      title: '', detailTitle: 'Ações', key: 'actions', width: 90, align: 'right',
+      render: (_, it) => (it.remote ? (
+        it.editable
+          ? <Button type="text" size="small" icon={<Pencil size={15} />} title={`Editar (no servidor ${it.server})`} onClick={() => openRemote(it, tab)} />
+          : <Lock size={14} className="muted" title="Só ver: o dono não te deu permissão para editar" />
+      ) : (
+        <span className="row-actions">
+          <Button type="text" size="small" icon={<Pencil size={15} />} title="Editar" onClick={() => (isMovie ? setEditing(it.id) : setSeries(it.name))} />
+          <Button type="text" size="small" danger icon={<Trash2 size={15} />} title="Apagar" onClick={() => setDeleting(isMovie ? { ids: [it.id], series: [] } : { ids: [], series: [it.name] })} />
+        </span>
+      )),
+    },
+  ];
+}
+
 function RemoteCard({ it, series, onOpen }) {
   const img = series ? (it.cover_id ? imageUrl(it.cover_id) : null) : (it.has_image ? imageUrl(it.id) : null);
   return (
@@ -412,7 +410,11 @@ function RemoteInfo({ it, onClose }) {
   const series = it.type === 'series';
   const img = series ? (it.cover_id ? imageUrl(it.cover_id) : null) : (it.has_image ? imageUrl(it.id) : null);
   return (
-    <Modal open onClose={onClose} title={it.name} subtitle={`${series ? 'Série' : 'Filme'} na rede · ${it.server} — só leitura`} footer={<button className="btn btn-primary" onClick={onClose}>Fechar</button>}>
+    <Modal
+      open onCancel={onClose} width={720}
+      title={<div><div>{it.name}</div><div className="small muted antd-modal-sub">{`${series ? 'Série' : 'Filme'} na rede · ${it.server} — só leitura`}</div></div>}
+      footer={<Button type="primary" onClick={onClose}>Fechar</Button>}
+    >
       <div className="remote-info">
         <div className="remote-info-poster"><Poster src={img} alt={it.name} /></div>
         <div className="remote-info-body">
@@ -423,7 +425,7 @@ function RemoteInfo({ it, onClose }) {
             {it.genre && <span className="muted">{it.genre}</span>}
           </div>
           {it.plot && <p className="small muted">{it.plot}</p>}
-          <div className="small"><span className="tag tag-info"><Network size={11} />{it.server}</span> {it.hits ? <span className="muted">· {it.hits} visualizações lá</span> : null}</div>
+          <div className="small"><Tag color="blue" className="antd-tag-icon"><Network size={11} />{it.server}</Tag> {it.hits ? <span className="muted">· {it.hits} visualizações lá</span> : null}</div>
           {series && it.season_list && (
             <div className="remote-seasons">
               {Object.entries(it.season_list).sort((a, b) => Number(a[0]) - Number(b[0])).map(([s, eps]) => (

@@ -1,10 +1,15 @@
 import { useCallback, useEffect, useState } from 'react';
 import { HardDrive, ArrowDown, ArrowUp, Activity, Plus, Trash2, Save, CheckCircle2, AlertTriangle, FolderSearch, Star, Film, Tv, Download, Link2, Copy, Settings2, Network, Server } from 'lucide-react';
 import { api, formatBytes, formatSpeed } from '../api.js';
-import { Spinner, Progress, useToast, Modal } from '../components/ui.jsx';
+import { Alert, App, Button, Input, Modal, Progress, Radio, Spin, Tag } from 'antd';
+import { SwitchRow } from '../components/AntdForm.jsx';
+
+const toneColor = (pct) => (pct > 90 ? '#ff4d5e' : pct > 75 ? '#f5b638' : '#4ea1ff');
+/** barra de espaço usado com a percentagem ao lado */
+const SpaceBar = ({ pct }) => <div className="disk-bar"><Progress percent={Math.min(100, pct)} showInfo={false} size="small" strokeColor={toneColor(pct)} /><span className="mono small">{pct.toFixed(1)}%</span></div>;
 
 export default function Disks() {
-  const toast = useToast();
+  const { message } = App.useApp();
   const [data, setData] = useState(null);
   const [error, setError] = useState('');
   const [editing, setEditing] = useState(false);
@@ -23,8 +28,8 @@ export default function Disks() {
     return () => { clearInterval(id); clearInterval(id2); };
   }, [load, loadMesh]);
 
-  if (error && !data) return <div className="page"><div className="alert alert-error">{error}</div></div>;
-  if (!data) return <div className="page"><div className="loading-block"><Spinner size={22} /></div></div>;
+  if (error && !data) return <div className="page"><Alert type="error" showIcon title={error} /></div>;
+  if (!data) return <div className="page"><div className="loading-block"><Spin /></div></div>;
 
   const online = data.disks.filter((d) => d.online);
   // discos no mesmo dispositivo físico contam uma vez nos totais
@@ -56,7 +61,7 @@ export default function Disks() {
           <h1>Discos</h1>
           <p className="muted">Espaço, leitura e escrita em tempo real de cada disco da biblioteca.</p>
         </div>
-        <button className="btn btn-primary" onClick={() => setEditing(true)}><FolderSearch size={16} />Configurar discos</button>
+        <Button type="primary" icon={<FolderSearch size={16} />} onClick={() => setEditing(true)}>Configurar discos</Button>
       </div>
 
       <div className="stats">
@@ -68,10 +73,7 @@ export default function Disks() {
       </div>
 
       {data.orphan.length > 0 && (
-        <div className="alert alert-warn">
-          <AlertTriangle size={16} />
-          Há títulos em discos que não estão configurados: {data.orphan.map((o) => <b key={o.disk}>&nbsp;{o.disk} ({o.movies} filmes, {o.episodes} episódios)</b>)}. Adiciona-os em “Configurar caminhos”.
-        </div>
+        <Alert className="mb" type="warning" showIcon title={<>Há títulos em discos que não estão configurados: {data.orphan.map((o) => <b key={o.disk}>&nbsp;{o.disk} ({o.movies} filmes, {o.episodes} episódios)</b>)}. Adiciona-os em “Configurar discos”.</>} />
       )}
 
       <h2 className="section-h">Pasta dos torrents descarregados</h2>
@@ -101,8 +103,8 @@ export default function Disks() {
         </>
       )}
 
-      {editing && <DiskEditor onClose={() => setEditing(false)} onSaved={() => { setEditing(false); toast('Discos guardados'); load(); }} />}
-      {editingTorrent && <TorrentEditor t={data.torrent} onClose={() => setEditingTorrent(false)} onSaved={(msg) => { setEditingTorrent(false); toast(msg); load(); }} />}
+      {editing && <DiskEditor onClose={() => setEditing(false)} onSaved={() => { setEditing(false); message.success('Discos guardados'); load(); }} />}
+      {editingTorrent && <TorrentEditor t={data.torrent} onClose={() => setEditingTorrent(false)} onSaved={(msg) => { setEditingTorrent(false); message.success(msg); load(); }} />}
     </div>
   );
 }
@@ -130,7 +132,7 @@ function TorrentCard({ t, onEdit }) {
           <h3>Downloads do uTorrent</h3>
           <div className="mono small muted">{t.root || 'não configurada'}{t.clientDir && t.clientDir !== t.root ? <>  ·  no uTorrent: {t.clientDir}</> : null}</div>
         </div>
-        <button className="btn btn-sm btn-ghost" onClick={onEdit}><Settings2 size={14} />Configurar</button>
+        <Button size="small" icon={<Settings2 size={14} />} onClick={onEdit}>Configurar</Button>
       </div>
 
       {!t.root ? (
@@ -144,7 +146,7 @@ function TorrentCard({ t, onEdit }) {
               <span><b>{formatBytes(t.used)}</b> <span className="muted">usados no disco</span>{t.entries != null && <span className="muted"> · {t.entries} item(s) na pasta</span>}</span>
               <span className="muted">{formatBytes(t.free)} livres de {formatBytes(t.total)}</span>
             </div>
-            <div className="disk-bar"><Progress value={pct} state={pct > 90 ? 'error' : pct > 75 ? 'warn' : 'info'} /><span className="mono small">{pct.toFixed(1)}%</span></div>
+            <SpaceBar pct={pct} />
           </div>
           <div className="disk-io">
             <div className="io-box"><div className="io-label"><ArrowDown size={13} />Leitura</div><div className="io-value mono">{t.readSpeed != null ? formatSpeed(t.readSpeed) : 'n/d'}</div></div>
@@ -167,7 +169,7 @@ function TorrentCard({ t, onEdit }) {
 }
 
 function TorrentEditor({ t, onClose, onSaved }) {
-  const toast = useToast();
+  const { message } = App.useApp();
   const [dir, setDir] = useState(t.root || '');
   const [clientDir, setClientDir] = useState(t.clientDir && t.clientDir !== t.root ? t.clientDir : '');
   const [apply, setApply] = useState(true);
@@ -186,29 +188,27 @@ function TorrentEditor({ t, onClose, onSaved }) {
     setSaving(true);
     try {
       const r = await api('/admin/disks/torrent', { method: 'PUT', body: { dir: dir.trim(), clientDir: clientDir.trim(), applyToClient: apply } });
-      if (r.client && !r.client.ok) toast(`Guardado, mas o uTorrent recusou: ${r.client.error}`, 'error');
+      if (r.client && !r.client.ok) message.error(`Guardado, mas o uTorrent recusou: ${r.client.error}`);
       onSaved(r.client?.ok ? `Pasta guardada e aplicada no uTorrent (${r.client.dir})` : 'Pasta dos torrents guardada');
-    } catch (e) { toast(e.message, 'error'); } finally { setSaving(false); }
+    } catch (e) { message.error(e.message); } finally { setSaving(false); }
   }
 
   return (
     <Modal
       open
-      onClose={onClose}
-      title="Pasta dos torrents descarregados"
-      subtitle="Onde o uTorrent guarda os downloads — a API vai buscar lá os ficheiros para os importar."
-      footer={<>
-        <button className="btn btn-ghost" onClick={onClose}>Cancelar</button>
-        <button className="btn btn-primary" disabled={saving} onClick={save}>{saving ? <Spinner /> : <Save size={16} />}Guardar</button>
-      </>}
+      onCancel={onClose}
+      width={640}
+      title={<ModalTitle title="Pasta dos torrents descarregados" sub="Onde o uTorrent guarda os downloads — a API vai buscar lá os ficheiros para os importar." />}
+      okText="Guardar" cancelText="Cancelar" onOk={save}
+      okButtonProps={{ loading: saving, icon: <Save size={16} /> }}
     >
       <div className="form-grid">
         <label className="field span-2">
           <span className="field-label">Pasta (dentro do contentor da API)</span>
           <div className="path-cell">
             <div className="inline-row">
-              <input className="input mono" value={dir} placeholder="/media/jupiter/torrents" onChange={(e) => { setDir(e.target.value); setCheck(null); }} onBlur={() => dir && test()} />
-              <button className="btn btn-ghost" onClick={test} disabled={!dir}>{check?.loading ? <Spinner size={13} /> : 'Testar'}</button>
+              <Input className="mono" value={dir} placeholder="/media/jupiter/torrents" onChange={(e) => { setDir(e.target.value); setCheck(null); }} onBlur={() => dir && test()} />
+              <Button onClick={test} disabled={!dir} loading={!!check?.loading}>Testar</Button>
             </div>
             {check && !check.loading && (check.ok
               ? <span className="ok small"><CheckCircle2 size={13} />Existe · {formatBytes(check.free)} livres de {formatBytes(check.total)}</span>
@@ -218,14 +218,11 @@ function TorrentEditor({ t, onClose, onSaved }) {
         </label>
         <label className="field span-2">
           <span className="field-label">Caminho como o uTorrent a vê (opcional)</span>
-          <input className="input mono" value={clientDir} placeholder={dir || 'igual ao de cima'} onChange={(e) => setClientDir(e.target.value)} />
+          <Input className="mono" value={clientDir} placeholder={dir || 'igual ao de cima'} onChange={(e) => setClientDir(e.target.value)} />
           <span className="field-hint">Só se for diferente — ex.: uTorrent no Windows <span className="mono">D:\Torrents</span> ou noutro contentor com outro caminho. A API traduz um para o outro sozinha.</span>
         </label>
       </div>
-      <label className="toggle-row">
-        <span className="switch"><input type="checkbox" checked={apply} onChange={(e) => setApply(e.target.checked)} /><span /></span>
-        <span><span className="toggle-title">Configurar também no uTorrent</span><span className="small muted block">Define esta pasta como destino dos downloads novos no uTorrent (os torrents que já existem não mudam de sítio).</span></span>
-      </label>
+      <SwitchRow checked={apply} onChange={setApply} title="Configurar também no uTorrent" desc="Define esta pasta como destino dos downloads novos no uTorrent (os torrents que já existem não mudam de sítio)." />
 
       {mounts.length > 0 && (
         <>
@@ -235,7 +232,7 @@ function TorrentEditor({ t, onClose, onSaved }) {
               <button key={m.path} className="mount" onClick={() => { setDir(m.path); setCheck(null); }}>
                 <HardDrive size={15} className="muted" />
                 <span className="mono small grow ellipsis">{m.path}</span>
-                <span className="tag">{m.fstype}</span>
+                <Tag>{m.fstype}</Tag>
                 {m.usage && <span className="small muted">{formatBytes(m.usage.free)} livres</span>}
               </button>
             ))}
@@ -253,7 +250,7 @@ function DiskCard({ d, isDefault, remote }) {
         <div className="disk-card-head">
           <div className="disk-icon err"><HardDrive size={20} /></div>
           <div className="grow"><h3>{d.name}</h3><div className="mono small muted">{d.root}</div></div>
-          <span className="pill pill-error"><span className="pill-dot" />Indisponível</span>
+          <Tag color="error">Indisponível</Tag>
         </div>
         <p className="small err"><AlertTriangle size={14} /> {d.error}</p>
         {!remote && <p className="small muted">Confirma que a pasta está montada no contentor <span className="mono">movies-api</span> (volumes do stack) e que o caminho é o mesmo.</p>}
@@ -261,13 +258,12 @@ function DiskCard({ d, isDefault, remote }) {
     );
   }
   const pct = d.total ? (d.used / d.total) * 100 : 0;
-  const tone = pct > 90 ? 'error' : pct > 75 ? 'warn' : 'info';
   return (
     <section className="card pad disk-card">
       <div className="disk-card-head">
         <div className="disk-icon"><HardDrive size={20} /></div>
         <div className="grow">
-          <h3>{d.name} {isDefault && <span className="tag tag-accent"><Star size={10} fill="currentColor" />por defeito</span>}</h3>
+          <h3>{d.name} {isDefault && <Tag color="red" className="antd-tag-icon"><Star size={10} fill="currentColor" />por defeito</Tag>}</h3>
           {!remote && <div className="mono small muted">{d.root}</div>}
           {remote && <div className="small muted">disco de outro servidor</div>}
         </div>
@@ -279,7 +275,7 @@ function DiskCard({ d, isDefault, remote }) {
           <span><b>{formatBytes(d.used)}</b> <span className="muted">usados</span></span>
           <span className="muted">{formatBytes(d.free)} livres de {formatBytes(d.total)}</span>
         </div>
-        <div className="disk-bar"><Progress value={pct} state={tone} /><span className="mono small">{pct.toFixed(1)}%</span></div>
+        <SpaceBar pct={pct} />
       </div>
 
       <div className="disk-io">
@@ -342,7 +338,7 @@ function Sparkline({ history, app }) {
 /* ---------------- editor de caminhos ---------------- */
 
 function DiskEditor({ onClose, onSaved }) {
-  const toast = useToast();
+  const { message } = App.useApp();
   const [rows, setRows] = useState(null);
   const [def, setDef] = useState('');
   const [checks, setChecks] = useState({});
@@ -369,7 +365,7 @@ function DiskEditor({ onClose, onSaved }) {
   async function save() {
     const clean = rows.filter((r) => r.name.trim() && r.path.trim());
     const names = clean.map((r) => r.name.trim());
-    if (new Set(names).size !== names.length) return toast('Há nomes de disco repetidos', 'error');
+    if (new Set(names).size !== names.length) return message.error('Há nomes de disco repetidos');
     setSaving(true);
     try {
       await api('/admin/settings', {
@@ -378,7 +374,7 @@ function DiskEditor({ onClose, onSaved }) {
       });
       onSaved();
     } catch (e) {
-      toast(e.message, 'error');
+      message.error(e.message);
     } finally {
       setSaving(false);
     }
@@ -387,16 +383,13 @@ function DiskEditor({ onClose, onSaved }) {
   return (
     <Modal
       open
-      onClose={onClose}
-      size="lg"
-      title="Configurar caminhos dos discos"
-      subtitle="O nome é o que fica no campo “disk” de cada título; o caminho é a pasta dentro do contentor da API."
-      footer={<>
-        <button className="btn btn-ghost" onClick={onClose}>Cancelar</button>
-        <button className="btn btn-primary" disabled={saving || !rows} onClick={save}>{saving ? <Spinner /> : <Save size={16} />}Guardar</button>
-      </>}
+      onCancel={onClose}
+      width={880}
+      title={<ModalTitle title="Configurar caminhos dos discos" sub="O nome é o que fica no campo “disk” de cada título; o caminho é a pasta dentro do contentor da API." />}
+      okText="Guardar" cancelText="Cancelar" onOk={save}
+      okButtonProps={{ loading: saving, disabled: !rows, icon: <Save size={16} /> }}
     >
-      {!rows ? <div className="loading-block"><Spinner /></div> : (
+      {!rows ? <div className="loading-block"><Spin /></div> : (
         <>
           <div className="disk-edit">
             <div className="disk-row head small muted"><span>Nome</span><span>Caminho</span><span>Por defeito</span><span /><span /></div>
@@ -404,21 +397,21 @@ function DiskEditor({ onClose, onSaved }) {
               const c = checks[i];
               return (
                 <div key={i} className="disk-row">
-                  <input className="input" value={r.name} placeholder="ex.: earth" onChange={(e) => set(i, { name: e.target.value.replace(/[^a-z0-9_-]/gi, '') })} />
+                  <Input value={r.name} placeholder="ex.: earth" onChange={(e) => set(i, { name: e.target.value.replace(/[^a-z0-9_-]/gi, '') })} />
                   <div className="path-cell">
-                    <input className="input mono" value={r.path} placeholder="/srv/media/library" onChange={(e) => { set(i, { path: e.target.value }); setChecks((x) => ({ ...x, [i]: null })); }} onBlur={() => r.path && check(i)} />
+                    <Input className="mono" value={r.path} placeholder="/srv/media/library" onChange={(e) => { set(i, { path: e.target.value }); setChecks((x) => ({ ...x, [i]: null })); }} onBlur={() => r.path && check(i)} />
                     {c && !c.loading && (c.ok
                       ? <span className="ok small"><CheckCircle2 size={13} />{formatBytes(c.free)} livres de {formatBytes(c.total)}</span>
                       : <span className="err small"><AlertTriangle size={13} />{c.error}</span>)}
                   </div>
-                  <label className="radio small"><input type="radio" name="def" checked={def === r.name} onChange={() => setDef(r.name)} />defeito</label>
-                  <button className="btn btn-sm btn-ghost" onClick={() => check(i)} disabled={!r.path}>{c?.loading ? <Spinner size={13} /> : 'Testar'}</button>
-                  <button className="icon-btn danger" onClick={() => setRows((l) => l.filter((_, j) => j !== i))}><Trash2 size={15} /></button>
+                  <Radio checked={def === r.name} onChange={() => setDef(r.name)}><span className="small">defeito</span></Radio>
+                  <Button size="small" onClick={() => check(i)} disabled={!r.path} loading={!!c?.loading}>Testar</Button>
+                  <Button type="text" danger size="small" icon={<Trash2 size={15} />} onClick={() => setRows((l) => l.filter((_, j) => j !== i))} title="Remover" />
                 </div>
               );
             })}
           </div>
-          <button className="btn btn-sm btn-ghost mt-s" onClick={() => setRows((l) => [...l, { name: '', path: '/' }])}><Plus size={14} />Adicionar disco</button>
+          <Button size="small" className="mt-s" icon={<Plus size={14} />} onClick={() => setRows((l) => [...l, { name: '', path: '/' }])}>Adicionar disco</Button>
 
           <div className="section-label mt">Pastas montadas no contentor</div>
           <p className="small muted">Clica para usar como caminho de um disco novo. Se a pasta que queres não aparece, falta acrescentá-la aos <span className="mono">volumes</span> do serviço <span className="mono">movies-api</span> no stack (montada no mesmo caminho do servidor) e fazer <i>Update the stack</i>.</p>
@@ -427,7 +420,7 @@ function DiskEditor({ onClose, onSaved }) {
               <button key={m.path} className="mount" onClick={() => setRows((l) => [...l, { name: m.path.split('/').filter(Boolean).pop() || 'disco', path: m.path }])}>
                 <HardDrive size={15} className="muted" />
                 <span className="mono small grow ellipsis">{m.path}</span>
-                <span className="tag">{m.fstype}</span>
+                <Tag>{m.fstype}</Tag>
                 {m.usage && <span className="small muted">{formatBytes(m.usage.free)} livres</span>}
               </button>
             ))}
@@ -436,4 +429,8 @@ function DiskEditor({ onClose, onSaved }) {
       )}
     </Modal>
   );
+}
+
+function ModalTitle({ title, sub }) {
+  return <div><div>{title}</div>{sub && <div className="small muted antd-modal-sub">{sub}</div>}</div>;
 }

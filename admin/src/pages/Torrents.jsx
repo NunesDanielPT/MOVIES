@@ -1,11 +1,16 @@
-import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  Plus, Upload, Search, Play, Pause, RotateCcw, Trash2, FolderInput, ChevronRight, Link2,
-  ArrowDown, ArrowUp, Users, CheckCircle2, AlertTriangle, Download, Sprout, FileVideo, FileText, File, Library, Zap,
+  Plus, Upload, Play, Pause, RotateCcw, Trash2, FolderInput, Link2,
+  ArrowDown, ArrowUp, Users, CheckCircle2, AlertTriangle, Download, Sprout, FileVideo, FileText, File, Library, Zap, X,
 } from 'lucide-react';
+import { Alert, App, Badge, Button, Checkbox, Input, Modal, Progress, Segmented, Spin, Tag, Tooltip } from 'antd';
 import { api, formatBytes, formatSpeed, formatEta, timeAgo } from '../api.js';
-import { Progress, Segmented, Spinner, Empty, useToast, Modal } from '../components/ui.jsx';
+import { Empty } from '../components/ui.jsx';
+import ResponsiveTable from '../components/ResponsiveTable.jsx';
 import ImportModal from './ImportModal.jsx';
+
+const BLUE = '#4ea1ff';
+const TONE = { info: 'processing', success: 'success', muted: 'default', warn: 'warning', error: 'error' };
 
 export const STATE = {
   downloading: { label: 'A descarregar', tone: 'info' },
@@ -27,15 +32,16 @@ const FILTERS = {
   paused: (t) => ['paused', 'stopped'].includes(t.state),
   error: (t) => t.state === 'error',
 };
+const FILTER_LABEL = { all: 'Todos', downloading: 'A descarregar', seeding: 'A semear', done: 'Concluídos', paused: 'Pausados', error: 'Erros' };
 
 export default function Torrents() {
-  const toast = useToast();
+  const { message } = App.useApp();
   const [data, setData] = useState(null);
   const [error, setError] = useState('');
   const [filter, setFilter] = useState('all');
   const [q, setQ] = useState('');
-  const [selected, setSelected] = useState(new Set());
-  const [expanded, setExpanded] = useState(null);
+  const [selected, setSelected] = useState([]);
+  const [expanded, setExpanded] = useState([]);
   const [busy, setBusy] = useState({});
   const [importing, setImporting] = useState(null);
   const [removing, setRemoving] = useState(null);
@@ -69,10 +75,10 @@ export default function Torrents() {
     setBusy((b) => ({ ...b, [hash]: action }));
     try {
       await api(`/admin/torrents/${hash}/${action}`, { method: 'POST' });
-      if (okMsg) toast(okMsg);
+      if (okMsg) message.success(okMsg);
       await load();
     } catch (e) {
-      toast(e.message, 'error');
+      message.error(e.message);
     } finally {
       setBusy((b) => ({ ...b, [hash]: null }));
     }
@@ -82,25 +88,25 @@ export default function Torrents() {
     const hashes = [...selected];
     try {
       await api('/admin/torrents/bulk', { method: 'POST', body: { action, hashes, ...extra } });
-      toast(`${hashes.length} torrent(s) atualizados`);
-      if (action === 'remove') setSelected(new Set());
+      message.success(`${hashes.length} torrent(s) atualizados`);
+      if (action === 'remove') setSelected([]);
       await load();
     } catch (e) {
-      toast(e.message, 'error');
+      message.error(e.message);
     }
   }
 
   async function addFiles(files) {
     const list = [...files].filter((f) => f.name.toLowerCase().endsWith('.torrent'));
-    if (!list.length) return toast('Só ficheiros .torrent', 'error');
+    if (!list.length) return message.error('Só ficheiros .torrent');
     const form = new FormData();
     list.forEach((f) => form.append('files', f));
     try {
       await api('/admin/torrents/add-file', { method: 'POST', form });
-      toast(`${list.length} torrent(s) adicionado(s)`);
+      message.success(`${list.length} torrent(s) adicionado(s)`);
       setTimeout(load, 800);
     } catch (e) {
-      toast(e.message, 'error');
+      message.error(e.message);
     }
   }
 
@@ -124,11 +130,8 @@ export default function Torrents() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const allSelected = filtered.length > 0 && filtered.every((t) => selected.has(t.hash));
-  const toggleAll = () => setSelected(allSelected ? new Set() : new Set(filtered.map((t) => t.hash)));
-  const toggle = (h) => setSelected((s) => { const n = new Set(s); n.has(h) ? n.delete(h) : n.add(h); return n; });
-
   const s = data?.summary;
+  const columns = torrentColumns({ busy, act, onImport: setImporting, onRemove: (t) => setRemoving({ hashes: [t.hash], name: t.name }) });
 
   return (
     <div className="page">
@@ -149,86 +152,45 @@ export default function Torrents() {
 
       <AddBar onAdded={() => setTimeout(load, 800)} onFiles={addFiles} />
 
-      {error && (
-        <div className="alert alert-error">
-          <AlertTriangle size={16} /> {error}
-        </div>
-      )}
+      {error && <Alert className="mb" type="error" showIcon title={error} />}
 
-      <div className="toolbar">
-        <Segmented
-          value={filter}
-          onChange={setFilter}
-          options={[
-            { value: 'all', label: 'Todos', count: counts.all },
-            { value: 'downloading', label: 'A descarregar', count: counts.downloading },
-            { value: 'seeding', label: 'A semear', count: counts.seeding },
-            { value: 'done', label: 'Concluídos', count: counts.done },
-            { value: 'paused', label: 'Pausados', count: counts.paused },
-            { value: 'error', label: 'Erros', count: counts.error },
-          ]}
-        />
-        <div className="search">
-          <Search size={16} />
-          <input placeholder="Procurar torrent…" value={q} onChange={(e) => setQ(e.target.value)} />
+      <div className="antd-toolbar">
+        <div className="seg-scroll">
+          <Segmented
+            value={filter}
+            onChange={setFilter}
+            options={Object.keys(FILTERS).map((k) => ({ value: k, label: <span className="seg-label">{FILTER_LABEL[k]}{counts[k] ? <Badge count={counts[k]} size="small" color={k === 'error' ? undefined : '#2c313b'} /> : null}</span> }))}
+          />
         </div>
+        <Input.Search className="antd-w-280" allowClear placeholder="Procurar torrent…" value={q} onChange={(e) => setQ(e.target.value)} />
       </div>
 
-      {selected.size > 0 && (
+      {selected.length > 0 && (
         <div className="bulkbar">
-          <span><b>{selected.size}</b> selecionado(s)</span>
-          <button className="btn btn-sm btn-ghost" onClick={() => bulk('start')}><Play size={14} />Iniciar</button>
-          <button className="btn btn-sm btn-ghost" onClick={() => bulk('pause')}><Pause size={14} />Pausar</button>
-          <button className="btn btn-sm btn-ghost" onClick={() => bulk('resume')}><Zap size={14} />Retomar</button>
-          <button className="btn btn-sm btn-ghost" onClick={() => bulk('recheck')}><RotateCcw size={14} />Verificar</button>
-          <button className="btn btn-sm btn-danger-ghost" onClick={() => setRemoving({ hashes: [...selected], name: `${selected.size} torrents` })}><Trash2 size={14} />Remover</button>
-          <button className="btn btn-sm btn-ghost ml-auto" onClick={() => setSelected(new Set())}>Limpar</button>
+          <span><b>{selected.length}</b> selecionado(s)</span>
+          <Button size="small" icon={<Play size={14} />} onClick={() => bulk('start')}>Iniciar</Button>
+          <Button size="small" icon={<Pause size={14} />} onClick={() => bulk('pause')}>Pausar</Button>
+          <Button size="small" icon={<Zap size={14} />} onClick={() => bulk('resume')}>Retomar</Button>
+          <Button size="small" icon={<RotateCcw size={14} />} onClick={() => bulk('recheck')}>Verificar</Button>
+          <Button size="small" danger icon={<Trash2 size={14} />} onClick={() => setRemoving({ hashes: [...selected], name: `${selected.length} torrents` })}>Remover</Button>
+          <Button size="small" type="text" className="ml-auto" icon={<X size={14} />} onClick={() => setSelected([])}>Limpar</Button>
         </div>
       )}
 
       <div className="card table-card">
         {!data && !error ? (
-          <div className="loading-block"><Spinner size={22} /></div>
+          <div className="loading-block"><Spin /></div>
         ) : filtered.length === 0 ? (
           <Empty icon={Download} title={items.length ? 'Nada neste filtro' : 'Sem torrents'}>
             {items.length ? 'Experimenta outro filtro ou pesquisa.' : 'Cola um magnet acima ou arrasta um ficheiro .torrent para esta página.'}
           </Empty>
         ) : (
-          <table className="table torrents">
-            <thead>
-              <tr>
-                <th className="w-check"><input type="checkbox" checked={allSelected} onChange={toggleAll} /></th>
-                <th>Nome</th>
-                <th className="w-status">Estado</th>
-                <th className="w-progress">Progresso</th>
-                <th className="w-speed">Velocidade</th>
-                <th className="w-eta">ETA</th>
-                <th className="w-actions" />
-              </tr>
-            </thead>
-            <tbody>
-              {filtered.map((t) => (
-                <Fragment key={t.hash}>
-                  <TorrentRow
-                    t={t}
-                    selected={selected.has(t.hash)}
-                    onSelect={() => toggle(t.hash)}
-                    expanded={expanded === t.hash}
-                    onExpand={() => setExpanded(expanded === t.hash ? null : t.hash)}
-                    busy={busy[t.hash]}
-                    onAct={act}
-                    onImport={() => setImporting(t)}
-                    onRemove={() => setRemoving({ hashes: [t.hash], name: t.name })}
-                  />
-                  {expanded === t.hash && (
-                    <tr className="files-row">
-                      <td colSpan={7}><FilesPanel hash={t.hash} /></td>
-                    </tr>
-                  )}
-                </Fragment>
-              ))}
-            </tbody>
-          </table>
+          <ResponsiveTable
+            rowKey="hash" size="middle" pagination={false} dataSource={filtered} columns={columns} tableLayout="fixed" scroll={{ x: 1050 }}
+            rowSelection={{ selectedRowKeys: selected, onChange: setSelected, columnWidth: 40 }}
+            rowClassName={(t) => (t.state === 'error' ? 'antd-row-error' : '')}
+            expandable={{ expandedRowKeys: expanded, onExpandedRowsChange: (k) => setExpanded([...k]), expandedRowRender: (t) => <FilesPanel hash={t.hash} />, columnWidth: 34 }}
+          />
         )}
       </div>
 
@@ -249,16 +211,16 @@ export default function Torrents() {
       <RemoveModal
         target={removing}
         onClose={() => setRemoving(null)}
-        onDone={async (data) => {
+        onDone={async (withData) => {
           const hashes = removing.hashes;
           try {
-            if (hashes.length === 1) await api(`/admin/torrents/${hashes[0]}?data=${data ? 1 : 0}`, { method: 'DELETE' });
-            else await api('/admin/torrents/bulk', { method: 'POST', body: { action: 'remove', hashes, data } });
-            toast(data ? 'Torrent e ficheiros removidos' : 'Torrent removido');
-            setSelected(new Set());
+            if (hashes.length === 1) await api(`/admin/torrents/${hashes[0]}?data=${withData ? 1 : 0}`, { method: 'DELETE' });
+            else await api('/admin/torrents/bulk', { method: 'POST', body: { action: 'remove', hashes, data: withData } });
+            message.success(withData ? 'Torrent e ficheiros removidos' : 'Torrent removido');
+            setSelected([]);
             load();
           } catch (e) {
-            toast(e.message, 'error');
+            message.error(e.message);
           }
           setRemoving(null);
         }}
@@ -280,23 +242,22 @@ function Stat({ icon: Icon, label, value, tone = 'muted', mono }) {
 }
 
 function AddBar({ onAdded, onFiles }) {
-  const toast = useToast();
+  const { message } = App.useApp();
   const [url, setUrl] = useState('');
   const [label, setLabel] = useState('');
   const [loading, setLoading] = useState(false);
   const fileRef = useRef();
 
-  async function submit(e) {
-    e?.preventDefault();
+  async function submit() {
     if (!url.trim()) return;
     setLoading(true);
     try {
       const r = await api('/admin/torrents/add-url', { method: 'POST', body: { url: url.trim(), label: label || undefined } });
-      toast(`${r.added} torrent(s) adicionado(s)`);
+      message.success(`${r.added} torrent(s) adicionado(s)`);
       setUrl('');
       onAdded();
     } catch (err) {
-      toast(err.message, 'error');
+      message.error(err.message);
     } finally {
       setLoading(false);
     }
@@ -310,102 +271,112 @@ function AddBar({ onAdded, onFiles }) {
   }
 
   return (
-    <form className="addbar" onSubmit={submit}>
-      <div className="addbar-input">
-        <Link2 size={18} className="muted" />
-        <input
-          value={url}
-          onChange={(e) => setUrl(e.target.value)}
-          placeholder="Cola um link magnet ou URL de um .torrent (vários: um por linha)"
-          onPaste={(e) => {
-            const t = e.clipboardData.getData('text');
-            if (/^magnet:/i.test(t.trim())) { e.preventDefault(); setUrl(t.trim()); }
-          }}
-        />
-        {!url && <button type="button" className="btn btn-sm btn-ghost" onClick={paste}>Colar</button>}
-      </div>
-      <input className="input addbar-label" placeholder="Label (opcional)" value={label} onChange={(e) => setLabel(e.target.value)} />
-      <button className="btn btn-primary" disabled={!url.trim() || loading}>
-        {loading ? <Spinner /> : <Plus size={16} />} Adicionar
-      </button>
-      <button type="button" className="btn btn-ghost" onClick={() => fileRef.current.click()}>
-        <Upload size={16} /> .torrent
-      </button>
+    <div className="addbar antd-addbar">
+      <Input
+        className="addbar-url"
+        prefix={<Link2 size={16} className="muted" />}
+        value={url}
+        onChange={(e) => setUrl(e.target.value)}
+        onPressEnter={submit}
+        placeholder="Cola um link magnet ou URL de um .torrent (vários: um por linha)"
+        onPaste={(e) => {
+          const t = e.clipboardData.getData('text');
+          if (/^magnet:/i.test(t.trim())) { e.preventDefault(); setUrl(t.trim()); }
+        }}
+        suffix={!url ? <Button size="small" type="text" onClick={paste}>Colar</Button> : null}
+      />
+      <Input className="addbar-label" placeholder="Label (opcional)" value={label} onChange={(e) => setLabel(e.target.value)} onPressEnter={submit} />
+      <Button type="primary" icon={<Plus size={16} />} loading={loading} disabled={!url.trim()} onClick={submit}>Adicionar</Button>
+      <Button icon={<Upload size={16} />} onClick={() => fileRef.current.click()}>.torrent</Button>
       <input ref={fileRef} type="file" accept=".torrent,application/x-bittorrent" multiple hidden onChange={(e) => { onFiles(e.target.files); e.target.value = ''; }} />
-    </form>
+    </div>
   );
 }
 
-function TorrentRow({ t, selected, onSelect, expanded, onExpand, busy, onAct, onImport, onRemove }) {
-  const st = STATE[t.state] || { label: t.state, tone: 'muted' };
-  const running = ['downloading', 'seeding', 'checking', 'queued', 'queued_seed'].includes(t.state);
-  const done = t.progress >= 100;
-  const barState = t.state === 'error' ? 'error' : done ? 'success' : t.state === 'paused' || t.state === 'stopped' ? 'muted' : 'info';
-
-  return (
-    <tr className={`${selected ? 'selected' : ''} ${expanded ? 'expanded' : ''}`}>
-      <td className="w-check"><input type="checkbox" checked={selected} onChange={onSelect} /></td>
-      <td>
-        <div className="t-name">
-          <button className={`chev ${expanded ? 'open' : ''}`} onClick={onExpand} aria-label="Ficheiros"><ChevronRight size={16} /></button>
-          <div className="t-name-text">
-            <div className="t-title" title={t.name}>{t.name}</div>
-            <div className="t-meta">
-              <span>{formatBytes(t.size)}</span>
-              {t.label && <span className="tag">{t.label}</span>}
-              <span>{timeAgo(t.addedOn)}</span>
-              {(t.peersConnected > 0 || t.seedsConnected > 0) && (
-                <span title="seeds / peers ligados"><Users size={12} /> {t.seedsConnected}/{t.peersConnected}</span>
-              )}
-              {t.ratio > 0 && <span title="ratio">R {t.ratio.toFixed(2)}</span>}
-              {t.mediaId && <span className="tag tag-success"><Library size={11} /> Na biblioteca</span>}
-            </div>
+function torrentColumns({ busy, act, onImport, onRemove }) {
+  return [
+    {
+      title: 'Nome', key: 'name', mobile: true,
+      render: (_, t) => (
+        <div className="t-name-text">
+          <div className="t-title" title={t.name}>{t.name}</div>
+          <div className="t-meta">
+            <span>{formatBytes(t.size)}</span>
+            {t.label && <Tag>{t.label}</Tag>}
+            <span>{timeAgo(t.addedOn)}</span>
+            {(t.peersConnected > 0 || t.seedsConnected > 0) && <span title="seeds / peers ligados"><Users size={12} /> {t.seedsConnected}/{t.peersConnected}</span>}
+            {t.ratio > 0 && <span title="ratio">R {t.ratio.toFixed(2)}</span>}
+            {t.mediaId && <Tag color="success" className="antd-tag-icon"><Library size={11} /> Na biblioteca</Tag>}
           </div>
         </div>
-      </td>
-      <td className="w-status">
-        <span className={`pill pill-${st.tone}`} title={t.status}>
-          <span className="pill-dot" />{st.label}
-        </span>
-        {t.state === 'error' && <div className="status-msg" title={t.status}>{t.status.replace(/^Error:\s*/i, '')}</div>}
-      </td>
-      <td className="w-progress">
-        <div className="progress-cell">
-          <Progress value={t.progress} state={barState} />
-          <span className="mono small">{done ? <CheckCircle2 size={15} className="ok" /> : `${t.progress.toFixed(1)}%`}</span>
-        </div>
-      </td>
-      <td className="w-speed mono small">
-        <div className="speeds">
+      ),
+    },
+    {
+      title: 'Estado', key: 'state', width: 150,
+      render: (_, t) => {
+        const st = STATE[t.state] || { label: t.state, tone: 'muted' };
+        return (
+          <>
+            <Tag color={TONE[st.tone]} title={t.status}>{st.label}</Tag>
+            {t.state === 'error' && <div className="status-msg" title={t.status}>{t.status.replace(/^Error:\s*/i, '')}</div>}
+          </>
+        );
+      },
+    },
+    {
+      title: 'Progresso', key: 'progress', width: 190, mobile: true, mobileWidth: 112,
+      render: (_, t) => {
+        const done = t.progress >= 100;
+        const color = t.state === 'error' ? '#ff4d5e' : done ? undefined : t.state === 'paused' || t.state === 'stopped' ? '#5b6270' : BLUE;
+        return (
+          <div className="job-prog">
+            <Progress percent={Math.min(100, t.progress)} showInfo={false} size="small" status={done ? 'success' : 'normal'} strokeColor={color} />
+            <span className="mono small">{done ? <CheckCircle2 size={15} className="ok" /> : `${t.progress.toFixed(1)}%`}</span>
+          </div>
+        );
+      },
+    },
+    {
+      title: 'Velocidade', key: 'speed', width: 120,
+      render: (_, t) => (
+        <div className="speeds mono small">
           <span className={t.downloadSpeed ? 'down' : 'muted'}><ArrowDown size={12} />{formatSpeed(t.downloadSpeed)}</span>
           <span className={t.uploadSpeed ? 'up' : 'muted'}><ArrowUp size={12} />{formatSpeed(t.uploadSpeed)}</span>
         </div>
-      </td>
-      <td className="w-eta mono small">{done ? '—' : formatEta(t.eta)}</td>
-      <td className="w-actions">
-        <div className="row-actions">
-          {t.state === 'error' ? (
-            /can.?t open \.?torrent|torrent file|no such file/i.test(t.status || '') ? (
-              <button className="btn btn-sm btn-warn" disabled={!!busy} onClick={() => onAct(t.hash, 'readd', 'A voltar a pôr no uTorrent e a verificar os ficheiros…')} title="O uTorrent perdeu o .torrent: volta a pô-lo na mesma pasta e verifica o que já está descarregado (não descarrega outra vez)">
-                {busy ? <Spinner size={14} /> : <Zap size={14} />} Recuperar
-              </button>
+      ),
+    },
+    { title: 'ETA', key: 'eta', width: 90, render: (_, t) => <span className="mono small">{t.progress >= 100 ? '—' : formatEta(t.eta)}</span> },
+    {
+      title: '', detailTitle: 'Ações', key: 'actions', width: 220, align: 'right',
+      render: (_, t) => {
+        const b = busy[t.hash];
+        const running = ['downloading', 'seeding', 'checking', 'queued', 'queued_seed'].includes(t.state);
+        const done = t.progress >= 100;
+        return (
+          <span className="row-actions">
+            {t.state === 'error' ? (
+              /can.?t open \.?torrent|torrent file|no such file/i.test(t.status || '') ? (
+                <Tooltip title="O uTorrent perdeu o .torrent: volta a pô-lo na mesma pasta e verifica o que já está descarregado (não descarrega outra vez)">
+                  <Button size="small" className="btn-antd-warn" loading={!!b} icon={<Zap size={14} />} onClick={() => act(t.hash, 'readd', 'A voltar a pôr no uTorrent e a verificar os ficheiros…')}>Recuperar</Button>
+                </Tooltip>
+              ) : (
+                <Tooltip title="Parar → verificar → iniciar">
+                  <Button size="small" className="btn-antd-warn" loading={!!b} icon={<Zap size={14} />} onClick={() => act(t.hash, 'resume', 'A retomar…')}>Retomar</Button>
+                </Tooltip>
+              )
+            ) : running ? (
+              <Button type="text" size="small" loading={!!b} icon={<Pause size={16} />} onClick={() => act(t.hash, 'pause')} title="Pausar" />
             ) : (
-              <button className="btn btn-sm btn-warn" disabled={!!busy} onClick={() => onAct(t.hash, 'resume', 'A retomar…')} title="Parar → verificar → iniciar">
-                {busy ? <Spinner size={14} /> : <Zap size={14} />} Retomar
-              </button>
-            )
-          ) : running ? (
-            <button className="icon-btn" disabled={!!busy} onClick={() => onAct(t.hash, 'pause')} title="Pausar">{busy ? <Spinner size={15} /> : <Pause size={16} />}</button>
-          ) : (
-            <button className="icon-btn" disabled={!!busy} onClick={() => onAct(t.hash, t.state === 'paused' ? 'unpause' : 'start')} title="Iniciar">{busy ? <Spinner size={15} /> : <Play size={16} />}</button>
-          )}
-          <button className="icon-btn" disabled={!!busy} onClick={() => onAct(t.hash, 'recheck', 'A verificar ficheiros')} title="Verificar ficheiros"><RotateCcw size={16} /></button>
-          <button className="icon-btn accent" disabled={!done} onClick={onImport} title={done ? 'Guardar na biblioteca' : 'Disponível quando terminar'}><FolderInput size={16} /></button>
-          <button className="icon-btn danger" onClick={onRemove} title="Remover"><Trash2 size={16} /></button>
-        </div>
-      </td>
-    </tr>
-  );
+              <Button type="text" size="small" loading={!!b} icon={<Play size={16} />} onClick={() => act(t.hash, t.state === 'paused' ? 'unpause' : 'start')} title="Iniciar" />
+            )}
+            <Button type="text" size="small" disabled={!!b} icon={<RotateCcw size={16} />} onClick={() => act(t.hash, 'recheck', 'A verificar ficheiros')} title="Verificar ficheiros" />
+            <Button type="text" size="small" className="btn-antd-accent" disabled={!done} icon={<FolderInput size={16} />} onClick={() => onImport(t)} title={done ? 'Guardar na biblioteca' : 'Disponível quando terminar'} />
+            <Button type="text" size="small" danger icon={<Trash2 size={16} />} onClick={() => onRemove(t)} title="Remover" />
+          </span>
+        );
+      },
+    },
+  ];
 }
 
 /**
@@ -413,14 +384,15 @@ function TorrentRow({ t, selected, onSelect, expanded, onExpand, busy, onAct, on
  * ex.: temporada inteira só para ter o episódio que falta → "Só este" ou "Só os que me faltam".
  */
 function FilesPanel({ hash }) {
-  const toast = useToast();
+  const { message } = App.useApp();
+  const toast = (text, kind) => (kind === 'error' ? message.error(text) : kind === 'info' ? message.info(text) : message.success(text));
   const [d, setD] = useState(null);
   const [err, setErr] = useState('');
   const [busy, setBusy] = useState(false);
   const load = useCallback(() => api(`/admin/torrents/${hash}`).then(setD).catch((e) => setErr(e.message)), [hash]);
   useEffect(() => { load(); }, [load]);
   if (err) return <div className="files-panel muted">{err}</div>;
-  if (!d) return <div className="files-panel"><Spinner /></div>;
+  if (!d) return <div className="files-panel"><Spin size="small" /></div>;
 
   const have = new Set(d.library || []);
   const inLib = (f) => f.episode != null && have.has(`${Number(f.season) || 0}x${Number(f.episode)}`);
@@ -451,12 +423,12 @@ function FilesPanel({ hash }) {
         <span className="muted small">{wanted.length} de {d.files.length} ficheiro(s) a descarregar · {formatBytes(wanted.reduce((a, f) => a + f.size, 0))}</span>
       </div>
       <div className="files-actions">
-        {busy && <Spinner size={14} />}
-        <button className="btn btn-sm btn-ghost" disabled={busy} onClick={() => apply(Object.fromEntries(d.files.map((f) => [f.index, 2])), 'Vai descarregar todos os ficheiros')}>Descarregar todos</button>
+        {busy && <Spin size="small" />}
+        <Button size="small" disabled={busy} onClick={() => apply(Object.fromEntries(d.files.map((f) => [f.index, 2])), 'Vai descarregar todos os ficheiros')}>Descarregar todos</Button>
         {series && d.library?.length > 0 && missingKeys.size > 0 && missingKeys.size < new Set(d.files.filter((f) => f.isVideo && f.episode != null).map(epKey)).size && (
-          <button className="btn btn-sm btn-primary" disabled={busy} onClick={() => onlyEpisodes(missingKeys, `Só os ${missingKeys.size} episódio(s) que faltam na biblioteca`)}>
+          <Button size="small" type="primary" disabled={busy} onClick={() => onlyEpisodes(missingKeys, `Só os ${missingKeys.size} episódio(s) que faltam na biblioteca`)}>
             Só os que me faltam ({missingKeys.size})
-          </button>
+          </Button>
         )}
         <span className="small muted">Desmarca o que não queres: o uTorrent deixa de o descarregar (o que já veio fica).</span>
       </div>
@@ -466,17 +438,17 @@ function FilesPanel({ hash }) {
           const on = f.priority !== 0;
           return (
             <li key={f.index} className={on ? '' : 'skipped'}>
-              <input type="checkbox" className="file-cb" checked={on} disabled={busy} onChange={() => toggle(f)} title={on ? 'Não descarregar este ficheiro' : 'Descarregar este ficheiro'} />
+              <Checkbox className="file-cb" checked={on} disabled={busy} onChange={() => toggle(f)} title={on ? 'Não descarregar este ficheiro' : 'Descarregar este ficheiro'} />
               <Icon size={15} className={f.isVideo ? 'accent-text' : 'muted'} />
               <span className="file-name" title={f.name}>{f.name}</span>
-              {inLib(f) && <span className="tag tag-success" title="Este episódio já está na biblioteca">já tens</span>}
-              {!on && <span className="tag">não descarrega</span>}
+              {inLib(f) && <Tag color="success" title="Este episódio já está na biblioteca">já tens</Tag>}
+              {!on && <Tag>não descarrega</Tag>}
               {f.isVideo && f.episode != null && (
-                <button className="btn btn-xs btn-ghost" disabled={busy} onClick={() => onlyEpisodes(new Set([epKey(f)]), `Só S${String(f.season).padStart(2, '0')}E${String(f.episode).padStart(2, '0')}: o resto deixa de descarregar`)} title="Descarregar só este episódio (e a legenda dele)">Só este</button>
+                <Button size="small" type="text" disabled={busy} onClick={() => onlyEpisodes(new Set([epKey(f)]), `Só S${String(f.season).padStart(2, '0')}E${String(f.episode).padStart(2, '0')}: o resto deixa de descarregar`)} title="Descarregar só este episódio (e a legenda dele)">Só este</Button>
               )}
-              {f.episode != null && <span className="tag">S{String(f.season).padStart(2, '0')}E{String(f.episode).padStart(2, '0')}</span>}
+              {f.episode != null && <Tag>S{String(f.season).padStart(2, '0')}E{String(f.episode).padStart(2, '0')}</Tag>}
               <span className="mono small muted">{formatBytes(f.size)}</span>
-              <div className="file-progress"><Progress value={f.progress} state={f.progress >= 100 ? 'success' : 'info'} /></div>
+              <div className="file-progress"><Progress percent={Math.min(100, f.progress || 0)} showInfo={false} size="small" status={f.progress >= 100 ? 'success' : 'normal'} strokeColor={f.progress >= 100 ? undefined : BLUE} /></div>
               <span className="mono small w-pct">{f.progress}%</span>
             </li>
           );
@@ -493,24 +465,19 @@ function RemoveModal({ target, onClose, onDone }) {
   return (
     <Modal
       open={!!target}
-      onClose={onClose}
+      onCancel={onClose}
       title="Remover torrent"
-      size="sm"
-      footer={<>
-        <button className="btn btn-ghost" onClick={onClose}>Cancelar</button>
-        <button className="btn btn-danger" disabled={loading} onClick={async () => { setLoading(true); await onDone(withData); }}>
-          {loading ? <Spinner /> : <Trash2 size={15} />} Remover
-        </button>
-      </>}
+      width={460}
+      okText="Remover"
+      cancelText="Cancelar"
+      okButtonProps={{ danger: true, icon: <Trash2 size={15} />, loading }}
+      onOk={async () => { setLoading(true); await onDone(withData); }}
     >
       <p className="muted">Vais remover <b className="text">{target?.name}</b> do uTorrent.</p>
-      <label className="check-row danger">
-        <input type="checkbox" checked={withData} onChange={(e) => setWithData(e.target.checked)} />
-        <div>
-          <div>Apagar também os ficheiros descarregados</div>
-          <div className="small muted">Ficheiros já importados por hardlink/cópia continuam na biblioteca.</div>
-        </div>
-      </label>
+      <Checkbox checked={withData} onChange={(e) => setWithData(e.target.checked)}>
+        <div>Apagar também os ficheiros descarregados</div>
+        <div className="small muted">Ficheiros já importados por hardlink/cópia continuam na biblioteca.</div>
+      </Checkbox>
     </Modal>
   );
 }
