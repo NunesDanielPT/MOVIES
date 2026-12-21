@@ -747,7 +747,7 @@ function ReplaceSubtitle({ id, onDone }) {
   );
 }
 
-/** gerar a legenda com o Whisper (contentor movies-whisper): na língua falada ou traduzida para inglês */
+/** gerar a legenda com o Whisper (contentor movies-whisper): na língua falada ou traduzida para inglês ou português */
 function WhisperGenerate({ id, onDone }) {
   const toast = useToast();
   const [busy, setBusy] = useState(null);
@@ -771,7 +771,7 @@ function WhisperGenerate({ id, onDone }) {
       </Button>
       {!busy && (
         <Select size="small" value={task} onChange={setTask} title="Língua da legenda gerada"
-          options={[{ value: 'transcribe', label: 'Whisper: na língua falada' }, { value: 'translate', label: 'Whisper: traduzida para inglês' }]} />
+          options={[{ value: 'transcribe', label: 'Whisper: na língua falada' }, { value: 'translate', label: 'Whisper: traduzida para inglês' }, { value: 'pt', label: 'Whisper: traduzida para português' }]} />
       )}
     </>
   );

@@ -922,14 +922,14 @@ r.post('/admin/media/:id/subtitle/replace', asyncHandler(async (req, res) => {
   res.status(202).json({ job: job.id });
 }));
 
-// gerar a legenda com o Whisper (na língua falada, ou traduzida para inglês) → 202 { job }; resultado em job.result
+// gerar a legenda com o Whisper (na língua falada, ou traduzida para inglês ou português) → 202 { job }; resultado em job.result
 r.post('/admin/media/:id/subtitle/whisper', asyncHandler(async (req, res) => {
   if (!whisperOn()) throw new HttpError(400, 'O Whisper está desligado (Definições → Legendas)');
   const m = await getMedia(req.params.id);
   if (!m) throw new HttpError(404, 'Não encontrado');
-  const task = req.body?.task === 'translate' ? 'translate' : req.body?.task === 'transcribe' ? 'transcribe' : undefined;
+  const task = ['transcribe', 'translate', 'pt'].includes(req.body?.task) ? req.body.task : undefined;
   const job = queueGenerate(m, { task });
-  res.locals.audit = { entityId: m.id, entityName: m.name, summary: `Gerar legenda com o Whisper${task === 'translate' ? ' (inglês)' : ''}` };
+  res.locals.audit = { entityId: m.id, entityName: m.name, summary: `Gerar legenda com o Whisper${task === 'translate' ? ' (inglês)' : task === 'pt' ? ' (português)' : ''}` };
   res.status(202).json({ job: job.id });
 }));
 

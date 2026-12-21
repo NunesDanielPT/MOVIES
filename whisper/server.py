@@ -3,7 +3,7 @@ MOVIESFLIX — serviço Whisper (faster-whisper): transforma o som de um filme e
 
 Usado pela API (movies-api) para:
   - saber exatamente quando há fala (acertar legendas difíceis: música alta, ação, pouco diálogo)
-  - gerar uma legenda quando não há nenhuma (na língua falada, ou traduzida para inglês)
+  - gerar uma legenda quando não há nenhuma (na língua falada, traduzida para inglês ou para português)
 
   GET  /health                 → { ok, device, compute_type, model, loaded, busy, note }
   POST /transcribe?task=transcribe|translate&language=en&model=small
@@ -13,9 +13,12 @@ Usado pela API (movies-api) para:
          {"type":"info","language":"en","probability":0.98,"duration":5423.1}
          {"type":"seg","s":12.3,"e":15.8,"text":"…","words":[[12.3,12.6],…]}
          {"type":"done","segments":812}   ou   {"type":"error","error":"…"}
+  POST /translate              corpo JSON {"lines": ["…", …], "to": "pt"} → {"lines": ["…", …]}
+       inglês → português de Portugal (OPUS-MT tc-big en-pt, CTranslate2, no processador; vem na imagem, em /opt/mt)
 
 Variáveis: WHISPER_MODEL (small), WHISPER_DEVICE (auto|cuda|cpu), WHISPER_COMPUTE_TYPE (auto),
-           WHISPER_MODELS_DIR (/models), WHISPER_IDLE_UNLOAD (300 s; liberta a memória da gráfica), PORT (9000)
+           WHISPER_MODELS_DIR (/models), WHISPER_IDLE_UNLOAD (300 s; liberta a memória da gráfica), PORT (9000),
+           MT_DIR (/opt/mt — modelos de tradução, uma pasta por par: en-pt)
 Um pedido de cada vez (a gráfica só tem 4 GB numa GTX 1650); os outros esperam pela vez.
 """
 import json
@@ -34,9 +37,14 @@ COMPUTE = os.environ.get("WHISPER_COMPUTE_TYPE", "auto")
 MODELS_DIR = os.environ.get("WHISPER_MODELS_DIR", "/models")
 IDLE_UNLOAD = float(os.environ.get("WHISPER_IDLE_UNLOAD", "300"))
 MAX_BODY = 2 * 1024 ** 3  # 2 GB de som chega para qualquer filme
+MT_DIR = os.environ.get("MT_DIR", "/opt/mt")
+# alvo → (pasta do modelo, marcador da língua de chegada): >>por<< = português europeu (>>pob<< seria o do Brasil)
+MT_PAIRS = {"pt": ("en-pt", ">>por<<")}
 
 state = {"model": None, "name": None, "device": None, "compute": None, "note": "", "busy": False, "last": 0.0}
 lock = threading.Lock()  # um reconhecimento de cada vez
+mt = {"models": {}, "last": 0.0}
+mt_lock = threading.Lock()  # uma tradução de cada vez (é rápida: ~1 min por filme no processador)
 
 
 def log(*a):
@@ -102,10 +110,47 @@ def unload():
 def idle_watch():
     while True:
         time.sleep(30)
+        if IDLE_UNLOAD > 0 and mt["models"] and time.time() - mt["last"] > IDLE_UNLOAD:
+            with mt_lock:
+                mt["models"].clear()
         if IDLE_UNLOAD > 0 and state["model"] is not None and not state["busy"] and time.time() - state["last"] > IDLE_UNLOAD:
             with lock:
                 if not state["busy"]:
                     unload()
+
+
+def mt_available():
+    return [to for to, (d, _) in MT_PAIRS.items() if os.path.isfile(os.path.join(MT_DIR, d, "model.bin"))]
+
+
+def get_translator(to):
+    """(tradutor, tokenizador de partida, tokenizador de chegada, marcador) — carregado na 1.ª vez"""
+    if to in mt["models"]:
+        return mt["models"][to]
+    import ctranslate2
+    import sentencepiece as spm
+    folder, tag = MT_PAIRS[to]
+    d = os.path.join(MT_DIR, folder)
+    threads = max(1, min(8, (os.cpu_count() or 2) // 2))
+    tr = ctranslate2.Translator(d, device="cpu", compute_type="int8", inter_threads=1, intra_threads=threads)
+    item = (tr, spm.SentencePieceProcessor(model_file=os.path.join(d, "source.spm")),
+            spm.SentencePieceProcessor(model_file=os.path.join(d, "target.spm")), tag)
+    mt["models"][to] = item
+    log(f"tradutor {folder} carregado (processador, {threads} threads)")
+    return item
+
+
+def translate_lines(lines, to):
+    tr, sp_src, sp_tgt, tag = get_translator(to)
+    out = [""] * len(lines)
+    todo = [(i, l.strip()) for i, l in enumerate(lines) if l and l.strip()]
+    for k in range(0, len(todo), 32):  # lotes de 32 frases
+        part = todo[k:k + 32]
+        toks = [[tag] + sp_src.encode(l, out_type=str)[:400] for _, l in part]
+        res = tr.translate_batch(toks, beam_size=4, max_decoding_length=512)
+        for (i, _), r in zip(part, res):
+            out[i] = sp_tgt.decode(r.hypotheses[0]).strip()
+    return out
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -137,6 +182,7 @@ class Handler(BaseHTTPRequestHandler):
             "busy": state["busy"],
             "note": state["note"],
             "models": MODELS,
+            "translate": mt_available(),  # línguas para onde sabe traduzir (a partir do inglês)
         })
 
     def read_body(self, out):
@@ -181,8 +227,34 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write((json.dumps(obj, ensure_ascii=False) + "\n").encode())
         self.wfile.flush()
 
+    def do_translate(self):
+        try:
+            left = int(self.headers.get("Content-Length") or 0)
+            if left > 20 * 1024 ** 2:
+                return self.send_json(400, {"error": "texto demasiado grande"})
+            body = json.loads(self.rfile.read(left) or b"{}")
+        except ValueError:
+            return self.send_json(400, {"error": "JSON inválido"})
+        lines, to = body.get("lines"), str(body.get("to") or "pt")
+        if not isinstance(lines, list) or not all(isinstance(x, str) for x in lines):
+            return self.send_json(400, {"error": "lines: lista de textos"})
+        if to not in mt_available():
+            return self.send_json(400, {"error": f"sem modelo de tradução para '{to}' (imagem antiga do movies-whisper?)"})
+        t0 = time.time()
+        try:
+            with mt_lock:
+                out = translate_lines(lines, to)
+                mt["last"] = time.time()
+        except Exception as e:
+            log("erro na tradução:", e)
+            return self.send_json(500, {"error": str(e)[:500]})
+        log(f"tradução en→{to}: {len(lines)} frases em {time.time() - t0:.1f} s")
+        self.send_json(200, {"lines": out})
+
     def do_POST(self):
         u = urlparse(self.path)
+        if u.path == "/translate":
+            return self.do_translate()
         if u.path != "/transcribe":
             return self.send_json(404, {"error": "não encontrado"})
         q = {k: v[-1] for k, v in parse_qs(u.query).items()}
@@ -257,7 +329,8 @@ def main():
     os.makedirs(MODELS_DIR, exist_ok=True)
     threading.Thread(target=idle_watch, daemon=True).start()
     port = int(os.environ.get("PORT", "9000"))
-    log(f"Whisper pronto na porta {port} — {pick_device()} ({cuda_count()} gráfica(s) NVIDIA), modelo por defeito {DEFAULT_MODEL}")
+    log(f"Whisper pronto na porta {port} — {pick_device()} ({cuda_count()} gráfica(s) NVIDIA), modelo por defeito {DEFAULT_MODEL}"
+        f", tradução: {', '.join('en→' + x for x in mt_available()) or 'nenhuma'}")
     ThreadingHTTPServer(("0.0.0.0", port), Handler).serve_forever()
 
 
