@@ -9,17 +9,13 @@ import {
 } from 'lucide-react';
 import { api, auth, setUnauthorizedHandler, formatSpeed, SITE_URL } from './api.js';
 import Login from './pages/Login.jsx';
-import Dashboard from './pages/Dashboard.jsx';
 import Torrents from './pages/Torrents.jsx';
 import Library from './pages/Library.jsx';
-import UsersClassic from './pages/UsersClassic.jsx';
 import Settings from './pages/Settings.jsx';
 import Discover from './pages/Discover.jsx';
 import Disks from './pages/Disks.jsx';
 import Migration from './pages/Migration.jsx';
 import Mesh from './pages/Mesh.jsx';
-import Security from './pages/Security.jsx';
-import Traffic from './pages/Traffic.jsx';
 import { Spinner } from './components/ui.jsx';
 
 /**
@@ -38,6 +34,11 @@ const Requests = antdPage(() => import('./pages/Requests.jsx'));
 const Tasks = antdPage(() => import('./pages/Tasks.jsx'));
 const Logs = antdPage(() => import('./pages/Logs.jsx'));
 const Audit = antdPage(() => import('./pages/Audit.jsx'));
+const Dashboard = antdPage(() => import('./pages/Dashboard.jsx'));
+const Security = antdPage(() => import('./pages/Security.jsx'));
+const Traffic = antdPage(() => import('./pages/Traffic.jsx'));
+// a versão clássica usa a tabela de dispositivos da Segurança (antd), por isso também vem dentro do tema
+const UsersClassic = antdPage(() => import('./pages/UsersClassic.jsx'));
 
 const SiteCtx = createContext({ siteName: 'MOVIESFLIX' });
 export const useSite = () => useContext(SiteCtx);

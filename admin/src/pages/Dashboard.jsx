@@ -4,7 +4,10 @@ import {
   Film, Tv, Users, Eye, Inbox, HardDrive, Download, ArrowDown, ArrowUp, AlertTriangle, ImageOff, Captions, CheckCircle2,
 } from 'lucide-react';
 import { api, imageUrl, formatBytes, formatSpeed, timeAgo, epCode } from '../api.js';
-import { Spinner, Progress, Poster } from '../components/ui.jsx';
+import { Alert, Progress, Spin, Tag } from 'antd';
+import { Poster } from '../components/ui.jsx';
+
+const pct = (v) => Math.max(0, Math.min(100, v || 0));
 
 export default function Dashboard() {
   const [d, setD] = useState(null);
@@ -17,8 +20,8 @@ export default function Dashboard() {
     return () => clearInterval(id);
   }, []);
 
-  if (error) return <div className="page"><div className="alert alert-error">{error}</div></div>;
-  if (!d) return <div className="page"><div className="loading-block"><Spinner size={22} /></div></div>;
+  if (error) return <div className="page"><Alert type="error" showIcon title={error} /></div>;
+  if (!d) return <div className="page"><div className="loading-block"><Spin /></div></div>;
   const c = d.counts;
   const t = d.torrents;
 
@@ -46,7 +49,7 @@ export default function Dashboard() {
             <Link to="/torrents" className="link small">Abrir torrents →</Link>
           </div>
           {!t.online ? (
-            <div className="alert alert-error small"><AlertTriangle size={15} />{t.error} — <Link to="/definicoes" className="link">verificar definições</Link></div>
+            <Alert type="error" showIcon title={<span className="small">{t.error} — <Link to="/definicoes" className="link">verificar definições</Link></span>} />
           ) : (
             <div className="mini-stats">
               <div><span className="mini-value">{t.downloading}</span><span className="small muted">a descarregar</span></div>
@@ -68,9 +71,9 @@ export default function Dashboard() {
                 <div className="disk-head">
                   <b>{k.name}</b>
                   <span className="mono small muted">{k.root}</span>
-                  {k.online ? <span className="small muted ml-auto">{formatBytes(k.free)} livres de {formatBytes(k.total)}</span> : <span className="pill pill-error ml-auto"><span className="pill-dot" />Indisponível</span>}
+                  {k.online ? <span className="small muted ml-auto">{formatBytes(k.free)} livres de {formatBytes(k.total)}</span> : <Tag color="error" className="ml-auto">Indisponível</Tag>}
                 </div>
-                {k.online && <Progress value={100 - (k.free / k.total) * 100} state={k.free / k.total < 0.1 ? 'error' : 'info'} />}
+                {k.online && <Progress percent={pct(100 - (k.free / k.total) * 100)} showInfo={false} size="small" strokeColor={k.free / k.total < 0.1 ? '#ff4d5e' : '#4ea1ff'} />}
               </div>
             ))}
           </div>
@@ -85,7 +88,7 @@ export default function Dashboard() {
                   <span className="rank">{i + 1}</span>
                   <Poster src={x.image_id ? imageUrl(x.image_id) : null} alt={x.name} className="poster-xs" />
                   <span className="ellipsis grow">{x.name}</span>
-                  <span className="tag">{x.type === 'series' ? 'Série' : 'Filme'}</span>
+                  <Tag>{x.type === 'series' ? 'Série' : 'Filme'}</Tag>
                   <span className="mono small">{x.hits}</span>
                 </li>
               ))}
@@ -102,7 +105,7 @@ export default function Dashboard() {
                   <div className="avatar avatar-sm" style={{ background: a.color }}>{(a.display_name || a.username).slice(0, 1).toUpperCase()}</div>
                   <div className="grow">
                     <div className="small"><b>{a.display_name || a.username}</b> viu <b>{a.name}</b>{a.type === 'series' && <> {epCode(a.season, a.episode)}</>}</div>
-                    {a.duration > 0 && <Progress value={(a.position / a.duration) * 100} state="accent" />}
+                    {a.duration > 0 && <Progress percent={pct((a.position / a.duration) * 100)} showInfo={false} size="small" />}
                   </div>
                   <span className="small muted">{timeAgo(a.updated_at)}</span>
                 </li>

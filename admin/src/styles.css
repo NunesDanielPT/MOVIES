@@ -1323,3 +1323,15 @@ input[type='checkbox'], input[type='radio'] { accent-color: var(--accent); width
 .rt-details { gap: 6px; }
 .rt-details dd > .ant-space, .rt-details dd > .ant-btn { margin-left: -8px; }
 .rt-details .audit-sum { max-width: none; }
+/* Segmented com contador */
+.seg-label { display: inline-flex; align-items: center; gap: 6px; }
+.seg-label .ant-badge-count { box-shadow: none; }
+/* formulários antd (AntdForm.jsx) */
+.aform .form-grid { row-gap: 0; }
+.aform .aform-item { margin-bottom: 14px; }
+.aform .aform-item .ant-form-item-extra { font-size: 12px; margin-top: 4px; }
+.aswitch-row { display: flex; gap: 12px; align-items: flex-start; padding: 10px 0; cursor: pointer; }
+.aswitch-row .ant-switch { margin-top: 2px; flex-shrink: 0; }
+.aswitch-row.disabled { opacity: 0.5; cursor: default; }
+.settings-grid .aswitch-row + .form-grid, .settings-grid .form-grid + .aswitch-row { margin-top: 6px; }
+.rt-details .row-actions { justify-content: flex-start; flex-wrap: wrap; }
