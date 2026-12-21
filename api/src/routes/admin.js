@@ -228,8 +228,10 @@ r.get('/admin/media', asyncHandler(async (req, res) => {
   const { q, type, disk, sort, page, limit, compat } = req.query;
   const out = await listMedia({ q, type, disk, sort, page, limit, compat, lite: true, admin: true });
   // tamanho de cada ficheiro (Biblioteca → Tabela)
-  const sizes = await sizesFor(out.items).catch(() => ({}));
-  out.items = out.items.map((x) => ({ ...x, size: sizes[x.id] ?? null }));
+  // (o que os discos não devolverem em ~1,5 s fica sem "size" e chega num pedido seguinte)
+  const { sizes, pending } = await sizesFor(out.items).catch(() => ({ sizes: {}, pending: out.items.length }));
+  out.items = out.items.map((x) => (x.id in sizes ? { ...x, size: sizes[x.id] } : x));
+  out.sizes_pending = pending;
   res.json(out);
 }));
 
@@ -588,10 +590,15 @@ r.get('/admin/series', asyncHandler(async (req, res) => {
   try {
     if (list.length) {
       const [eps] = await pool.query("SELECT id, name, disk, type, imdbid, season, episode, ext, file_path FROM media WHERE type = 'series' AND name IN (?)", [list.map((x) => x.name)]);
-      const sizes = await sizesFor(eps);
+      const { sizes } = await sizesFor(eps);
       const tot = {};
-      for (const e of eps) tot[e.name] = (tot[e.name] || 0) + (sizes[e.id] || 0);
-      list.forEach((x) => { x.size = tot[x.name] || null; });
+      const missing = new Set();
+      for (const e of eps) {
+        if (!(e.id in sizes)) missing.add(e.name);
+        tot[e.name] = (tot[e.name] || 0) + (sizes[e.id] || 0);
+      }
+      // série com episódios ainda por medir fica sem "size" (o painel volta a pedir)
+      list.forEach((x) => { if (!missing.has(x.name)) x.size = tot[x.name] || null; });
     }
   } catch { /* sem tamanhos */ }
   res.json(list);
@@ -601,7 +608,7 @@ r.get('/admin/series/:key', asyncHandler(async (req, res) => {
   if (!s) throw new HttpError(404, 'Série não encontrada');
   // tamanho de cada episódio, de cada temporada e da série toda
   const all = s.seasons.flatMap((x) => x.episodes);
-  const sizes = await sizesFor(all).catch(() => ({}));
+  const { sizes } = await sizesFor(all, 4000).catch(() => ({ sizes: {} }));
   let total = 0;
   for (const season of s.seasons) {
     season.size = 0;

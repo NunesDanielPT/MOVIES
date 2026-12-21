@@ -107,6 +107,16 @@ export default function Library() {
     if (y != null) requestAnimationFrame(() => window.scrollTo(0, Number(y) || 0));
   }, [items]);
 
+  // tamanhos que os discos ainda não devolveram (sem "size"): volta a pedir em silêncio, até 5 vezes
+  const sizeTries = useRef(0);
+  useEffect(() => { sizeTries.current = 0; }, [load]);
+  useEffect(() => {
+    if (!items || sizeTries.current >= 5) return;
+    if (!items.some((it) => !it.remote && !('size' in it))) return;
+    const id = setTimeout(() => { sizeTries.current += 1; load(true); }, 4000);
+    return () => clearTimeout(id);
+  }, [items, load]);
+
   const lastDone = useRef(null);
   useEffect(() => {
     if (lastDone.current !== null && doneCount > lastDone.current) setTimeout(() => { load(); loadCompat(); }, 1500);
@@ -388,7 +398,7 @@ function libColumns({ tab, source, bust, byMedia, toast, refreshJobs, openRemote
       { title: 'Temporadas', dataIndex: 'seasons', width: 100 },
       { title: 'Episódios', dataIndex: 'episodes', width: 90 },
     ]),
-    { title: 'Tamanho', dataIndex: 'size', width: 100, render: (v, it) => (it.remote || !v ? <span className="muted">—</span> : <span className="mono small nowrap" title={`${v.toLocaleString('pt-PT')} bytes`}>{formatBytes(v)}</span>) },
+    { title: 'Tamanho', dataIndex: 'size', width: 100, render: (v, it) => (!it.remote && !('size' in it) ? <span className="muted" title="A ler o tamanho no disco…">…</span> : it.remote || !v ? <span className="muted">—</span> : <span className="mono small nowrap" title={`${v.toLocaleString('pt-PT')} bytes`}>{formatBytes(v)}</span>) },
     { title: 'Vistos', dataIndex: 'hits', width: 70 },
     { title: 'Adicionado', key: 'added', width: 110, render: (_, it) => <span className="small muted">{timeAgo(it.remote ? it.added : isMovie ? it.creation_date : it.last_added)}</span> },
     {

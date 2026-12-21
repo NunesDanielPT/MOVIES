@@ -1,6 +1,7 @@
 import './lib/netfix.js'; // DNS robusto — tem de ser o primeiro
 import express from 'express';
 import cors from 'cors';
+import compression from 'compression';
 import { config } from './config.js';
 import { migrate } from './db.js';
 import fsp from 'node:fs/promises';
@@ -31,6 +32,15 @@ app.use(cors({
   maxAge: 86400,
 }));
 console.log(`[api] CORS: ${config.corsOrigins.join(', ')}`);
+// gzip/deflate nas respostas de texto (JSON, legendas, …) quando o cliente o pede.
+// Vídeo, imagens e o teste de rede ficam como estão (já vêm comprimidos ou têm de medir bytes reais).
+app.use(compression({
+  threshold: 1024,
+  filter: (req, res) => {
+    if (/\/(stream|thumbs\.jpg|image)$/.test(req.path) || req.path.startsWith('/api/net/')) return false;
+    return compression.filter(req, res);
+  },
+}));
 app.use(express.json({ limit: '60mb' })); // imagens/legendas em base64
 app.use(incomingLogger);
 // nomes amigáveis dos hosts nos logs (API de filmes, Torznab, uTorrent)
