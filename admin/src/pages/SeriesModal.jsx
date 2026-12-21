@@ -2,7 +2,17 @@ import { useEffect, useRef, useState } from 'react';
 import { Save, Trash2, Pencil, Captions, Eye, RefreshCw, Wand2, X, VolumeX, Clapperboard, HardDrive, ArrowRightLeft, Network } from 'lucide-react';
 import { useConvertJobs, isMp4, ConvertState, cancelJob, confirmReconvert, CompatBadge, needsFix, fixCompat } from '../components/Convert.jsx';
 import { api, imageUrl, epCode, timeAgo, formatBytes } from '../api.js';
-import { Modal, Field, Spinner, useToast, useConfirm, Poster } from '../components/ui.jsx';
+import { Alert, App, Button, Checkbox, Input, Modal, Segmented, Select, Spin, Tag, Tooltip } from 'antd';
+import { Poster } from '../components/ui.jsx';
+import { AForm, AField as Field } from '../components/AntdForm.jsx';
+
+/** toast/confirm com a mesma forma de ui.jsx, mas do Ant Design (os helpers de Convert.jsx recebem-nos) */
+function useAntdFeedback() {
+  const { message, modal } = App.useApp();
+  const toast = (text, type = 'success') => (message[type] || message.success)(text);
+  const confirm = ({ title, message: content, confirmLabel, danger }) => modal.confirm({ title, content, okText: confirmLabel || 'Confirmar', cancelText: 'Cancelar', okButtonProps: { danger: !!danger } });
+  return { toast, confirm };
+}
 import ImdbPicker from '../components/ImdbPicker.jsx';
 import MediaEditor from './MediaEditor.jsx';
 import DeleteModal from '../components/DeleteModal.jsx';
@@ -11,8 +21,7 @@ import MarkersEditor from '../components/MarkersEditor.jsx';
 import { useRangeSelect, noTextSelect } from '../components/rangeSelect.js';
 
 export default function SeriesModal({ name, onClose, onChanged }) {
-  const toast = useToast();
-  const confirm = useConfirm();
+  const { toast, confirm } = useAntdFeedback();
   const [s, setS] = useState(null);
   const [form, setForm] = useState(null);
   const [season, setSeason] = useState(null);
@@ -177,49 +186,54 @@ export default function SeriesModal({ name, onClose, onChanged }) {
   return (
     <Modal
       open
-      onClose={onClose}
-      size="lg"
-      title={s?.name || name}
-      subtitle={s ? `${R ? `Do servidor ${s.peer_name} (APIMesh) · ` : ''}${s.seasons.length} temporada(s) · ${s.episodes} episódio(s)` : ''}
-      footer={form && <>
-        {R ? <span className="small muted mr-auto"><Network size={13} /> Alterações gravadas em {s.peer_name}</span>
-          : <button className="btn btn-danger-ghost mr-auto" onClick={() => setDeleting(true)}><Trash2 size={15} />Apagar série</button>}
-        <button className="btn btn-ghost" onClick={onClose}>Fechar</button>
-        <button className="btn btn-primary" disabled={saving || !form.name} onClick={save}>{saving ? <Spinner /> : <Save size={16} />} Guardar série</button>
-      </>}
+      width={1060}
+      className="media-editor-modal"
+      mask={{ closable: false }}
+      keyboard={!(editingEp || marking || bulkDel)}
+      onCancel={onClose}
+      title={(
+        <div className="antd-modal-title">{s?.name || name}
+          <div className="antd-modal-sub">{s ? `${R ? `Do servidor ${s.peer_name} (APIMesh) · ` : ''}${s.seasons.length} temporada(s) · ${s.episodes} episódio(s)` : ''}</div>
+        </div>
+      )}
+      footer={form && (
+        <div className="editor-foot">
+          {R ? <span className="small muted mr-auto"><Network size={13} /> Alterações gravadas em {s.peer_name}</span>
+            : <Button danger type="text" className="mr-auto" onClick={() => setDeleting(true)} icon={<Trash2 size={15} />}>Apagar série</Button>}
+          <Button onClick={onClose}>Fechar</Button>
+          <Button type="primary" loading={saving} disabled={!form.name} onClick={save} icon={<Save size={16} />}>Guardar série</Button>
+        </div>
+      )}
     >
-      {!s || !form ? <div className="loading-block"><Spinner size={22} /></div> : (
+      {!s || !form ? <div className="loading-block"><Spin /></div> : (
         <div className="editor">
           <aside className="editor-side">
             <div className="editor-poster"><Poster src={posterUrl || (s.cover_id ? imageUrl(s.cover_id, bust) : null)} alt={s.name} /></div>
             <div className="btn-col">
-              <button className="btn btn-sm btn-ghost" onClick={() => setShowImdb((v) => !v)}><RefreshCw size={14} />Procurar no IMDb</button>
-              <input className="input input-sm" placeholder="ou URL do poster" value={posterUrl} onChange={(e) => setPosterUrl(e.target.value)} />
+              <Button size="small" onClick={() => setShowImdb((v) => !v)} icon={<RefreshCw size={14} />}>Procurar no IMDb</Button>
+              <Input size="small" placeholder="ou URL do poster" value={posterUrl} onChange={(e) => setPosterUrl(e.target.value)} allowClear />
             </div>
             <p className="small muted">{R ? `As alterações aplicam-se a todos os episódios desta série em ${s.peer_name}.` : "As alterações aqui aplicam-se a todos os episódios (e renomeiam os ficheiros se mudares o nome)."}</p>
           </aside>
 
           <div className="editor-main">
             {showImdb && <div className="card pad mb"><ImdbPicker initialQuery={form.name} type="series" selectedId={form.imdbid} onPick={pick} /></div>}
-            <div className="form-grid cols-4">
-              <Field label="Nome da série" span={2}><input className="input" value={form.name} onChange={set('name')} /></Field>
-              <Field label="IMDb ID"><input className="input" value={form.imdbid} onChange={set('imdbid')} disabled={R} title={R ? 'Só o dono pode mudar (renomeia ficheiros)' : undefined} /></Field>
-              <Field label="Rating"><input className="input" value={form.imdbrating} onChange={set('imdbrating')} /></Field>
-              <Field label="Ano"><input className="input" value={form.year} onChange={set('year')} /></Field>
-              <Field label="Géneros" span={3}><input className="input" value={form.genre} onChange={set('genre')} /></Field>
-              <Field label="Sinopse" span={4}><textarea className="input" rows={2} value={form.plot} onChange={set('plot')} /></Field>
-            </div>
+            <AForm><div className="form-grid cols-4">
+              <Field label="Nome da série" span={2}><Input value={form.name} onChange={set('name')} /></Field>
+              <Field label="IMDb ID"><Input value={form.imdbid} onChange={set('imdbid')} disabled={R} title={R ? 'Só o dono pode mudar (renomeia ficheiros)' : undefined} /></Field>
+              <Field label="Rating"><Input value={form.imdbrating} onChange={set('imdbrating')} /></Field>
+              <Field label="Ano"><Input value={form.year} onChange={set('year')} /></Field>
+              <Field label="Géneros" span={3}><Input value={form.genre} onChange={set('genre')} /></Field>
+              <Field label="Sinopse" span={4}><Input.TextArea autoSize={{ minRows: 2, maxRows: 6 }} value={form.plot} onChange={set('plot')} /></Field>
+            </div></AForm>
 
             {!R && <div className="series-size small">
               <HardDrive size={14} /> A série toda ocupa <b>{s.size ? formatBytes(s.size) : '—'}</b>
               <span className="muted"> · {s.episodes} episódio(s){current?.size ? ` · temporada ${season}: ${formatBytes(current.size)}` : ''}</span>
             </div>}
-            <div className="season-tabs">
-              {s.seasons.map((x) => (
-                <button key={x.season} className={x.season === season ? 'active' : ''} onClick={() => setSeason(x.season)} title={x.size ? formatBytes(x.size) : undefined}>
-                  Temporada {x.season} <span className="seg-count">{x.episodes.length}</span>
-                </button>
-              ))}
+            <div className="seg-scroll season-seg">
+              <Segmented value={season} onChange={setSeason}
+                options={s.seasons.map((x) => ({ value: x.season, title: x.size ? formatBytes(x.size) : undefined, label: <span className="seg-label">Temporada {x.season}<Tag className="seg-tag">{x.episodes.length}</Tag></span> }))} />
             </div>
             {!R && current?.episodes?.length > 0 && (() => {
               const auto = current.episodes.filter((e) => e.markers_src === 'auto').length;
@@ -227,25 +241,25 @@ export default function SeriesModal({ name, onClose, onChanged }) {
               return (
                 <div className="convert-block convert-bar">
                   <span className="small"><Clapperboard size={14} /> Intro e créditos da temporada {season}: <b>{auto}</b> detetado(s) automaticamente · <b>{manual}</b> marcado(s) à mão · <b>{current.episodes.length - auto - manual}</b> sem marcas.</span>
-                  <button className="btn btn-sm btn-ghost" onClick={() => detectSeason(current.episodes[0])} title="Compara o som e a imagem dos episódios (corre em Tarefas; as marcas feitas à mão ficam)"><Wand2 size={14} />Detetar automaticamente</button>
-                  {current.episodes.some((e) => e.has_subtitle) && (
-                    <button className="btn btn-sm btn-ghost" onClick={() => alignSeason(current.episodes)} title="Compara as frases das legendas com a voz de cada episódio e corrige o atraso/velocidade (corre em Tarefas)"><Captions size={14} />Acertar legendas</button>
-                  )}
+                  <div className="row-actions">
+                    <Button size="small" onClick={() => detectSeason(current.episodes[0])} title="Compara o som e a imagem dos episódios (corre em Tarefas; as marcas feitas à mão ficam)" icon={<Wand2 size={14} />}>Detetar automaticamente</Button>
+                    {current.episodes.some((e) => e.has_subtitle) && (
+                      <Button size="small" onClick={() => alignSeason(current.episodes)} title="Compara as frases das legendas com a voz de cada episódio e corrige o atraso/velocidade (corre em Tarefas)" icon={<Captions size={14} />}>Acertar legendas</Button>
+                    )}
+                  </div>
                 </div>
               );
             })()}
             {R && (
-              <div className="alert alert-info small mesh-edit-note">
-                <Network size={15} />
-                <span>Série de <b>{s.peer_name}</b> (APIMesh). Podes mudar a informação, a capa, as legendas e a intro/créditos dos episódios. Apagar, converter e mover ficam com o dono.</span>
-              </div>
+              <Alert className="mesh-edit-note" type="info" showIcon icon={<Network size={15} />}
+                title={<>Série de <b>{s.peer_name}</b> (APIMesh). Podes mudar a informação, a capa, as legendas e a intro/créditos dos episódios. Apagar, converter e mover ficam com o dono.</>} />
             )}
             {!R && (toConvert.length > 0 || allToConvert.length > 0) && (
               <div className="convert-block convert-bar">
                 <span className="small"><b>{allToConvert.length}</b> episódio(s) não estão em MP4 (o browser e as apps podem não os tocar). A conversão é feita na biblioteca, pela fila.</span>
                 <div className="row-actions">
-                  {toConvert.length > 0 && <button className="btn btn-sm btn-primary" onClick={() => convert(toConvert)}><Wand2 size={14} />Converter temporada {season} ({toConvert.length})</button>}
-                  {allToConvert.length > toConvert.length && <button className="btn btn-sm btn-ghost" onClick={() => convert(allToConvert)}><Wand2 size={14} />Converter todos ({allToConvert.length})</button>}
+                  {toConvert.length > 0 && <Button size="small" type="primary" onClick={() => convert(toConvert)} icon={<Wand2 size={14} />}>Converter temporada {season} ({toConvert.length})</Button>}
+                  {allToConvert.length > toConvert.length && <Button size="small" onClick={() => convert(allToConvert)} icon={<Wand2 size={14} />}>Converter todos ({allToConvert.length})</Button>}
                 </div>
               </div>
             )}
@@ -253,60 +267,55 @@ export default function SeriesModal({ name, onClose, onChanged }) {
               <div className="convert-block convert-bar">
                 <span className="small"><VolumeX size={14} /> <b>{allFix.length}</b> episódio(s) tocam <b>sem som</b> ou com vídeo que o browser não mostra (ex.: áudio AC3/DTS). A correção converte só o que falha, pela fila, um de cada vez.</span>
                 <div className="row-actions">
-                  {seasonFix.length > 0 && <button className="btn btn-sm btn-primary" onClick={() => fix(seasonFix)}><Wand2 size={14} />Corrigir temporada {season} ({seasonFix.length})</button>}
-                  {allFix.length > seasonFix.length && <button className="btn btn-sm btn-ghost" onClick={() => fix(allFix)}><Wand2 size={14} />Corrigir todos ({allFix.length})</button>}
+                  {seasonFix.length > 0 && <Button size="small" type="primary" onClick={() => fix(seasonFix)} icon={<Wand2 size={14} />}>Corrigir temporada {season} ({seasonFix.length})</Button>}
+                  {allFix.length > seasonFix.length && <Button size="small" onClick={() => fix(allFix)} icon={<Wand2 size={14} />}>Corrigir todos ({allFix.length})</Button>}
                 </div>
               </div>
             )}
             {!R && <AutoSubs s={s} season={season} onStarted={() => setTimeout(load, 15000)} />}
             {!R && seasonMp4.length > 1 && (
               <div className="reconvert reconvert-season">
-                <button className="btn btn-sm btn-ghost" onClick={() => convert(seasonMp4, true)} title="Volta a codificar com as definições atuais do ffmpeg"><RefreshCw size={14} />Reconverter temporada {season} ({seasonMp4.length})</button>
+                <Button size="small" onClick={() => convert(seasonMp4, true)} title="Volta a codificar com as definições atuais do ffmpeg" icon={<RefreshCw size={14} />}>Reconverter temporada {season} ({seasonMp4.length})</Button>
               </div>
             )}
             {!R && <div className={`ep-selbar ${chosen.length ? 'on' : ''}`}>
-              <label className="ep-check" title={seasonAll ? 'Tirar a temporada da seleção' : 'Selecionar todos os episódios desta temporada'}>
-                <input type="checkbox" checked={seasonAll} ref={(el) => { if (el) el.indeterminate = !seasonAll && seasonIds.some((x) => sel.has(x)); }} onChange={toggleSeason} />
-                <span className="small">Selecionar todos (T{season})</span>
-              </label>
-              {s.seasons.length > 1 && chosen.length < allEps.length && <button className="btn btn-sm btn-ghost" onClick={selAllSeries}>Toda a série ({allEps.length})</button>}
+              <Tooltip title={seasonAll ? 'Tirar a temporada da seleção' : 'Selecionar todos os episódios desta temporada'}>
+                <Checkbox checked={seasonAll} indeterminate={!seasonAll && seasonIds.some((x) => sel.has(x))} onChange={toggleSeason}><span className="small">Selecionar todos (T{season})</span></Checkbox>
+              </Tooltip>
+              {s.seasons.length > 1 && chosen.length < allEps.length && <Button size="small" onClick={selAllSeries}>Toda a série ({allEps.length})</Button>}
               <span className="grow" />
               {chosen.length > 0 && (<>
                 <span className="small"><b>{chosen.length}</b> escolhido(s)</span>
                 {Object.keys(disks).length > 1 && (
-                  <label className="move-disk" title="Mover os ficheiros para outro disco">
-                    <ArrowRightLeft size={14} />
-                    <select className="input input-sm" value="" onChange={(ev) => moveChosen(ev.target.value)}>
-                      <option value="">Mover para o disco…</option>
-                      {Object.entries(disks).map(([k, v]) => <option key={k} value={k}>{k} — {v}</option>)}
-                    </select>
-                  </label>
+                  <Select size="small" className="antd-w-200" value={null} placeholder={<span className="seg-label"><ArrowRightLeft size={13} />Mover para o disco…</span>}
+                    onChange={moveChosen} popupMatchSelectWidth={false} title="Mover os ficheiros para outro disco"
+                    options={Object.entries(disks).map(([k, v]) => ({ value: k, label: `${k} — ${v}` }))} />
                 )}
-                <button className="btn btn-sm btn-primary" disabled={!chosenConvert.length} onClick={() => convert(chosenConvert).then(() => setSel(new Set()))} title={chosenConvert.length ? 'Os que não estão em MP4 entram na fila' : 'Nenhum dos escolhidos precisa de conversão'}><Wand2 size={14} />Converter ({chosenConvert.length})</button>
-                {chosenFix.length > 0 && <button className="btn btn-sm btn-primary" onClick={() => fix(chosenFix).then(() => setSel(new Set()))}><VolumeX size={14} />Corrigir ({chosenFix.length})</button>}
-                {chosenReconvert.length > 0 && <button className="btn btn-sm btn-ghost" onClick={() => convert(chosenReconvert, true).then(() => setSel(new Set()))}><RefreshCw size={14} />Reconverter ({chosenReconvert.length})</button>}
-                <button className="btn btn-sm btn-danger-ghost" onClick={() => setBulkDel(true)}><Trash2 size={14} />Apagar ({chosen.length})</button>
-                <button className="icon-btn" title="Limpar seleção" onClick={() => setSel(new Set())}><X size={14} /></button>
+                <Button size="small" type="primary" disabled={!chosenConvert.length} onClick={() => convert(chosenConvert).then(() => setSel(new Set()))} title={chosenConvert.length ? 'Os que não estão em MP4 entram na fila' : 'Nenhum dos escolhidos precisa de conversão'} icon={<Wand2 size={14} />}>Converter ({chosenConvert.length})</Button>
+                {chosenFix.length > 0 && <Button size="small" type="primary" onClick={() => fix(chosenFix).then(() => setSel(new Set()))} icon={<VolumeX size={14} />}>Corrigir ({chosenFix.length})</Button>}
+                {chosenReconvert.length > 0 && <Button size="small" onClick={() => convert(chosenReconvert, true).then(() => setSel(new Set()))} icon={<RefreshCw size={14} />}>Reconverter ({chosenReconvert.length})</Button>}
+                <Button size="small" danger onClick={() => setBulkDel(true)} icon={<Trash2 size={14} />}>Apagar ({chosen.length})</Button>
+                <Button size="small" type="text" title="Limpar seleção" onClick={() => setSel(new Set())} icon={<X size={14} />} />
               </>)}
             </div>}
             <div className="ep-list">
               {current?.episodes.map((e) => (
                 <div key={e.id} className={`ep-item ${sel.has(e.id) ? 'selected' : ''}`} onMouseDown={noTextSelect}>
-                  {!R && <input type="checkbox" className="ep-cb" checked={sel.has(e.id)} onChange={() => {}} onClick={(ev) => toggleSel(e.id, ev)} title="Shift ou Ctrl + clique: seleciona o intervalo" aria-label={`Selecionar ${epCode(e.season, e.episode)}`} />}
+                  {!R && <Checkbox className="ep-cb" checked={sel.has(e.id)} onChange={(ev) => toggleSel(e.id, ev.nativeEvent)} title="Shift ou Ctrl + clique: seleciona o intervalo" aria-label={`Selecionar ${epCode(e.season, e.episode)}`} />}
                   <span className="mono ep-code">{epCode(e.season, e.episode)}</span>
                   <span className="grow small muted">
-                    {isMp4(e.ext) ? '.mp4' : <span className="tag tag-warn">.{e.ext}</span>} · <b className="ep-size">{R ? '' : e.size ? formatBytes(e.size) : 'sem ficheiro'}</b>{R ? '' : ' · '}{e.disk} · {timeAgo(e.creation_date)}
+                    {isMp4(e.ext) ? '.mp4' : <Tag color="warning" className="antd-mb-0">.{e.ext}</Tag>} · <b className="ep-size">{R ? '' : e.size ? formatBytes(e.size) : 'sem ficheiro'}</b>{R ? '' : ' · '}{e.disk} · {timeAgo(e.creation_date)}
                     {' '}<CompatBadge compat={e.compat} variant="tag" />
                     <ConvertState job={byMedia[e.id]} onCancel={() => cancelJob(byMedia[e.id].id, toast).then(refreshJobs)} />
                   </span>
-                  {!R && !busyJob(e) && isMp4(e.ext) && needsFix(e.compat) && <button className="icon-btn" onClick={() => fix([e])} title="Corrigir o som/vídeo para o browser (só o que falha)"><VolumeX size={15} /></button>}
+                  {!R && !busyJob(e) && isMp4(e.ext) && needsFix(e.compat) && <Button size="small" type="text" onClick={() => fix([e])} title="Corrigir o som/vídeo para o browser (só o que falha)" icon={<VolumeX size={15} />} />}
                   {!R && !busyJob(e) && (isMp4(e.ext)
-                    ? <button className="icon-btn" onClick={() => convert([e], true)} title="Reconverter com as definições atuais do ffmpeg"><RefreshCw size={15} /></button>
-                    : <button className="icon-btn" onClick={() => convert([e])} title="Converter para MP4"><Wand2 size={15} /></button>)}
+                    ? <Button size="small" type="text" onClick={() => convert([e], true)} title="Reconverter com as definições atuais do ffmpeg" icon={<RefreshCw size={15} />} />
+                    : <Button size="small" type="text" onClick={() => convert([e])} title="Converter para MP4" icon={<Wand2 size={15} />} />)}
                   {e.has_subtitle ? <span className={`badge ${e.subtitle_sync === 'unsure' || e.subtitle_sync === 'mismatch' ? 'warn' : ''}`} title={`Legenda${{ ok: ' · sincronização verificada', auto: ' · acertada automaticamente', manual: ' · acertada à mão', unsure: ' · sincronização por confirmar', mismatch: ' · parece de outra versão', few: ' · poucas frases para verificar' }[e.subtitle_sync] || ''}`}><Captions size={12} /></span> : <span className="badge dim" title="Sem legenda"><Captions size={12} /></span>}
                   <span className="badge" title="Visualizações"><Eye size={12} />{e.hits}</span>
-                  <button className={`icon-btn ${e.intro_start != null || e.credits_len != null ? 'mk-has' : ''}`} onClick={() => setMarking(e)} title={e.intro_start != null || e.credits_len != null ? `Intro e créditos ${e.markers_src === 'auto' ? `detetados automaticamente (${Math.round((e.markers_conf || 0) * 100)}%)` : 'marcados'}${e.intro_start != null ? ` · intro ${Math.round(e.intro_start)}–${Math.round(e.intro_end)} s` : ''}${e.credits_len != null ? ` · créditos ${Math.round(e.credits_len)} s antes do fim` : ''}` : 'Marcar intro e créditos'}><Clapperboard size={15} /></button>
-                  <button className="icon-btn" onClick={() => setEditingEp(e.id)} title="Editar episódio"><Pencil size={15} /></button>
+                  <Button size="small" type="text" className={e.intro_start != null || e.credits_len != null ? 'mk-has' : ''} icon={<Clapperboard size={15} />} onClick={() => setMarking(e)} title={e.intro_start != null || e.credits_len != null ? `Intro e créditos ${e.markers_src === 'auto' ? `detetados automaticamente (${Math.round((e.markers_conf || 0) * 100)}%)` : 'marcados'}${e.intro_start != null ? ` · intro ${Math.round(e.intro_start)}–${Math.round(e.intro_end)} s` : ''}${e.credits_len != null ? ` · créditos ${Math.round(e.credits_len)} s antes do fim` : ''}` : 'Marcar intro e créditos'} />
+                  <Button size="small" type="text" onClick={() => setEditingEp(e.id)} title="Editar episódio" icon={<Pencil size={15} />} />
                 </div>
               ))}
             </div>
@@ -340,7 +349,7 @@ const SUB_LANGS = [['por', 'Português'], ['pob', 'Português (BR)'], ['eng', 'I
 
 /** legendas online para os episódios sem legenda (temporada ou série), com o mesmo release em todos */
 function AutoSubs({ s, season, onStarted }) {
-  const toast = useToast();
+  const { toast } = useAntdFeedback();
   const [open, setOpen] = useState(false);
   const [lang, setLang] = useState(() => localStorage.getItem('admin.autoSubsLang') || 'por');
   const [scope, setScope] = useState('season');
@@ -367,9 +376,9 @@ function AutoSubs({ s, season, onStarted }) {
   if (!open) {
     return (
       <div className="reconvert reconvert-season">
-        <button className="btn btn-sm btn-ghost" onClick={() => setOpen(true)} title="Procura no OpenSubtitles a legenda de cada episódio, na língua que escolheres">
-          <Captions size={14} />Legendas automáticas{totalWithout ? ` (${totalWithout} sem legenda)` : ''}
-        </button>
+        <Button size="small" onClick={() => setOpen(true)} title="Procura no OpenSubtitles a legenda de cada episódio, na língua que escolheres" icon={<Captions size={14} />}>
+          Legendas automáticas{totalWithout ? ` (${totalWithout} sem legenda)` : ''}
+        </Button>
       </div>
     );
   }
@@ -378,17 +387,12 @@ function AutoSubs({ s, season, onStarted }) {
       <div className="autosubs-row">
         <Captions size={15} />
         <b className="small">Legendas automáticas</b>
-        <select className="input input-sm" value={lang} onChange={(e) => setLang(e.target.value)}>
-          {SUB_LANGS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
-        </select>
-        <select className="input input-sm" value={scope} onChange={(e) => setScope(e.target.value)}>
-          <option value="season">Temporada {season}</option>
-          <option value="series">Série toda</option>
-        </select>
-        <label className="small autosubs-check"><input type="checkbox" checked={overwrite} onChange={(e) => setOverwrite(e.target.checked)} />substituir as que já têm</label>
+        <Select size="small" className="antd-w-160" value={lang} onChange={setLang} options={SUB_LANGS.map(([value, label]) => ({ value, label }))} />
+        <Select size="small" className="antd-w-160" value={scope} onChange={setScope} options={[{ value: 'season', label: `Temporada ${season}` }, { value: 'series', label: 'Série toda' }]} />
+        <Checkbox checked={overwrite} onChange={(e) => setOverwrite(e.target.checked)}><span className="small">substituir as que já têm</span></Checkbox>
         <span className="grow" />
-        <button className="btn btn-sm btn-ghost" onClick={() => setOpen(false)}>Cancelar</button>
-        <button className="btn btn-sm btn-primary" onClick={go} disabled={busy || !n}>{busy ? <Spinner size={13} /> : <Wand2 size={14} />}Procurar ({n})</button>
+        <Button size="small" onClick={() => setOpen(false)}>Cancelar</Button>
+        <Button size="small" type="primary" onClick={go} loading={busy} disabled={!n} icon={<Wand2 size={14} />}>Procurar ({n})</Button>
       </div>
       <p className="small muted">Usa a legenda mais descarregada de cada episódio e tenta que sejam todas do <b>mesmo release</b> (ex.: WEB-DL do mesmo grupo), para os tempos baterem certo. Depois de acertares um episódio em “Sincronizar legenda”, os outros costumam estar iguais.</p>
     </div>
