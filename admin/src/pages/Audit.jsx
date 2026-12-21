@@ -3,6 +3,7 @@ import { ShieldCheck, RefreshCw, ArrowRight, AlertTriangle, Copy } from 'lucide-
 import { App, Button, Descriptions, Input, Modal, Select, Table, Tag, Tooltip } from 'antd';
 import { api, timeAgo } from '../api.js';
 import { Empty } from '../components/ui.jsx';
+import ResponsiveTable from '../components/ResponsiveTable.jsx';
 
 const ENTITY = { media: 'Título', series: 'Série', torrent: 'Torrent', request: 'Pedido', user: 'Utilizador', settings: 'Definições', disk: 'Disco', search: 'Pesquisa', migration: 'Migração', logs: 'Logs', system: 'Sistema' };
 
@@ -57,7 +58,7 @@ export default function Audit() {
       render: (u, a) => <div className="small"><b>{u || '—'}</b>{a.ip && <div className="muted mono">{a.ip}</div>}</div>,
     },
     {
-      title: 'Ação', dataIndex: 'label', width: 220,
+      title: 'Ação', dataIndex: 'label', width: 220, mobile: true,
       render: (label, a) => <div className="small"><b>{label}</b><div className="mono muted">{a.action}</div></div>,
     },
     {
@@ -71,15 +72,15 @@ export default function Audit() {
     },
     {
       title: 'Resumo', key: 'summary', ellipsis: true,
-      render: (_, a) => (
+      render: (_, a) => (!a.summary && !a.changes?.changes?.length ? null : (
         <div className="small audit-sum">
           {a.summary && <div className="ellipsis" title={a.summary}>{a.summary}</div>}
           {a.changes?.changes?.length > 0 && <div className="muted ellipsis">{a.changes.changes.slice(0, 3).map((c) => c.field).join(', ')}{a.changes.changes.length > 3 ? '…' : ''} alterado(s)</div>}
         </div>
-      ),
+      )),
     },
     {
-      title: 'Resultado', dataIndex: 'ok', width: 110, align: 'center',
+      title: 'Resultado', dataIndex: 'ok', width: 110, align: 'center', mobile: true, mobileWidth: 96,
       render: (ok, a) => (ok ? <Tag color="success">{a.status || 'ok'}</Tag> : <Tag color="error">{a.status || 'erro'}</Tag>),
     },
   ];
@@ -107,7 +108,7 @@ export default function Audit() {
       </div>
 
       <div className="card table-card">
-        <Table
+        <ResponsiveTable
           rowKey="id" size="middle" columns={columns} dataSource={items || []} loading={!items} pagination={false}
           scroll={{ x: 1000 }} tableLayout="fixed"
           rowClassName={(a) => `antd-row-click${a.ok ? '' : ' antd-row-error'}`}

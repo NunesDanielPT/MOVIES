@@ -1299,3 +1299,27 @@ input[type='checkbox'], input[type='radio'] { accent-color: var(--accent); width
 .logs-wrap .log-date { margin-left: 8px; font-size: 11px; }
 @media (max-width: 1280px) { .logs-wrap .log-date { display: none; } }
 .page-head .head-actions { flex-shrink: 0; }
+/* Tarefas em tabela */
+.job-label { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.job-label .ellipsis { min-width: 0; }
+.job-prog { display: flex; align-items: center; gap: 8px; }
+.job-prog .ant-progress { flex: 1; margin: 0; min-width: 40px; }
+.job-details { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
+.job-row-cancelled td { opacity: 0.6; }
+/* ResponsiveTable: no telemóvel as colunas secundárias passam para o painel da linha */
+.rt-compact .ant-table-cell { padding-left: 8px !important; padding-right: 8px !important; }
+.rt-expanded > td { background: var(--bg-2, #171a20) !important; }
+.rt-details { margin: 0; display: grid; gap: 8px; }
+.rt-details > div { display: grid; grid-template-columns: 96px 1fr; gap: 10px; align-items: start; }
+.rt-details > div.rt-notitle { grid-template-columns: 1fr; }
+.rt-details dt { color: var(--muted); font-size: 12px; padding-top: 2px; }
+.rt-details dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
+.rt-details dd .ellipsis { white-space: normal; }
+/* filtros Segmented largos: deslizam na horizontal em vez de alargar a página */
+.seg-scroll { max-width: 100%; overflow-x: auto; scrollbar-width: none; }
+.seg-scroll::-webkit-scrollbar { display: none; }
+.antd-toolbar .ant-segmented { max-width: 100%; overflow-x: auto; scrollbar-width: none; }
+.rt-compact .ant-tag { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: middle; }
+.rt-details { gap: 6px; }
+.rt-details dd > .ant-space, .rt-details dd > .ant-btn { margin-left: -8px; }
+.rt-details .audit-sum { max-width: none; }

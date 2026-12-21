@@ -4,8 +4,9 @@
  */
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { App, Avatar, Button, Form, Input, InputNumber, Modal, Popconfirm, Segmented, Space, Switch, Table, Tag, Tooltip, Typography } from 'antd';
+import { App, Avatar, Button, Form, Input, InputNumber, Modal, Popconfirm, Segmented, Space, Switch, Tag, Tooltip, Typography } from 'antd';
 import { UserPlus, Pencil, Trash2, Shield, User, MonitorSmartphone, LogOut, Search } from 'lucide-react';
+import ResponsiveTable from '../components/ResponsiveTable.jsx';
 import { DevicesTable } from './Security.jsx';
 import { api, timeAgo } from '../api.js';
 import { useSite } from '../App.jsx';
@@ -59,7 +60,7 @@ export default function Users() {
 
   const columns = [
     {
-      title: 'Utilizador', key: 'user',
+      title: 'Utilizador', key: 'user', mobile: true,
       sorter: (a, b) => (a.display_name || '').localeCompare(b.display_name || '', 'pt'),
       render: (_, u) => (
         <Space size={12}>
@@ -94,7 +95,7 @@ export default function Users() {
       render: (x) => (x ? <Tooltip title={fullDate(x)}><Typography.Text type="secondary">{timeAgo(x)}</Typography.Text></Tooltip> : <Typography.Text type="secondary">nunca</Typography.Text>),
     },
     {
-      title: 'Ativo', dataIndex: 'active', key: 'active', width: 90,
+      title: 'Ativo', dataIndex: 'active', key: 'active', width: 90, mobile: true, mobileWidth: 64,
       render: (a, u) => (
         <Tooltip title={u.id === me?.id ? 'Não te podes desativar a ti próprio' : a ? 'Pode entrar no site' : 'Bloqueado: não consegue entrar'}>
           <Switch size="small" checked={!!a} loading={!!busy[u.id]} disabled={u.id === me?.id} onChange={() => toggle(u)} />
@@ -102,7 +103,7 @@ export default function Users() {
       ),
     },
     {
-      title: '', key: 'actions', width: 170, align: 'right',
+      title: '', detailTitle: 'Ações', key: 'actions', width: 170, align: 'right',
       render: (_, u) => {
         const self = u.id === me?.id;
         return (
@@ -137,7 +138,7 @@ export default function Users() {
         <Typography.Text type="secondary" style={{ marginLeft: 'auto' }}>{users ? `${rows.length} de ${users.length}` : ''}</Typography.Text>
       </div>
 
-      <Table
+      <ResponsiveTable
         rowKey="id"
         loading={!users}
         dataSource={rows}

@@ -2,9 +2,10 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ScrollText, ArrowDownLeft, ArrowUpRight, RefreshCw, Trash2, Activity, AlertTriangle, CheckCircle2, Copy, Wifi, Globe, Clock, Clapperboard,
 } from 'lucide-react';
-import { App, Button, Card, Input, Modal, Popconfirm, Segmented, Select, Spin, Switch, Table, Tabs, Tag, Tooltip } from 'antd';
+import { App, Button, Card, Input, Modal, Popconfirm, Segmented, Select, Spin, Switch, Tabs, Tag, Tooltip } from 'antd';
 import { api, timeAgo } from '../api.js';
 import { Empty } from '../components/ui.jsx';
+import ResponsiveTable from '../components/ResponsiveTable.jsx';
 
 const fmtSecs = (sec) => {
   const t = Math.round(Number(sec) || 0);
@@ -26,12 +27,12 @@ const LOG_COLUMNS = [
     render: (ts) => { const t = fmtTs(ts); return <span className="mono small nowrap"><span>{t.time}</span><span className="muted log-date">{t.date}</span></span>; },
   },
   {
-    title: '', dataIndex: 'direction', width: 40, align: 'center',
+    title: '', detailTitle: 'Direção', dataIndex: 'direction', width: 40, align: 'center',
     render: (d) => (d === 'job' ? <Clapperboard size={16} className="dir-job" title="Conversão (ffmpeg)" /> : d === 'out' ? <ArrowUpRight size={16} className="dir-out" title="Enviado" /> : <ArrowDownLeft size={16} className="dir-in" title="Recebido" />),
   },
   { title: 'Origem', dataIndex: 'source', width: 130, ellipsis: true, render: (v) => <Tag className="antd-tag-ellipsis" title={v}>{v}</Tag> },
   {
-    title: 'Pedido', key: 'req',
+    title: 'Pedido', key: 'req', mobile: true,
     render: (_, l) => {
       const target = l.direction === 'job' ? (l.path || '') : `${l.direction === 'out' ? `${l.host}${l.port ? `:${l.port}` : ''}` : ''}${l.path || ''}`;
       return (
@@ -43,7 +44,7 @@ const LOG_COLUMNS = [
     },
   },
   {
-    title: 'Estado', key: 'status', width: 96, align: 'center',
+    title: 'Estado', key: 'status', width: 96, align: 'center', mobile: true, mobileWidth: 120,
     render: (_, l) => (l.direction === 'job'
       ? <Tag color={jobTone(l)}>{l.ok ? 'OK' : l.error_code}</Tag>
       : l.status ? <Tag color={l.ok ? 'success' : 'error'}>{l.status}</Tag> : <Tag color="error">{l.error_code || 'falhou'}</Tag>),
@@ -176,7 +177,7 @@ export default function Logs() {
       </div>
 
       <div className="card table-card logs-wrap">
-        <Table
+        <ResponsiveTable
           rowKey="id" size="small" columns={LOG_COLUMNS} dataSource={items || []} loading={!items} pagination={false}
           scroll={{ x: 1100 }} tableLayout="fixed"
           rowClassName={(l) => `antd-row-click${l.ok ? '' : ' antd-row-error'}`}
