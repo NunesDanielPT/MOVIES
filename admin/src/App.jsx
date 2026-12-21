@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useState } from 'react';
+import { createContext, lazy, Suspense, useContext, useEffect, useState } from 'react';
 import { useLocation } from 'react-router-dom';
 import BrandMark from './components/BrandMark.jsx';
 import { Navigate, NavLink, Route, Routes } from 'react-router-dom';
@@ -13,7 +13,9 @@ import Dashboard from './pages/Dashboard.jsx';
 import Torrents from './pages/Torrents.jsx';
 import Library from './pages/Library.jsx';
 import Requests from './pages/Requests.jsx';
-import Users from './pages/Users.jsx';
+import UsersClassic from './pages/UsersClassic.jsx';
+// piloto Ant Design: carregado só quando se abre a página (o resto do painel não fica mais pesado)
+const UsersAntd = lazy(() => import('./pages/UsersAntd.jsx'));
 import Settings from './pages/Settings.jsx';
 import Tasks from './pages/Tasks.jsx';
 import Discover from './pages/Discover.jsx';
@@ -87,7 +89,8 @@ export default function App() {
             <Route path="/auditoria" element={<Audit />} />
             <Route path="/biblioteca" element={<Library />} />
             <Route path="/pedidos" element={<Requests />} />
-            <Route path="/utilizadores" element={<Users />} />
+            <Route path="/utilizadores" element={<Suspense fallback={<div className="page"><div className="loading-block"><Spinner size={22} /></div></div>}><UsersAntd /></Suspense>} />
+            <Route path="/utilizadores-classico" element={<UsersClassic />} />
             <Route path="/seguranca" element={<Security />} />
             <Route path="/trafego" element={<Traffic />} />
             <Route path="/definicoes" element={<Settings />} />

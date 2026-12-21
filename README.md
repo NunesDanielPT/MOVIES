@@ -182,6 +182,10 @@ Um contentor à parte, `movies-whisper` ([`portainer/stack-whisper.yml`](portain
 - **Modelos**: `small` é rápido e cabe em qualquer gráfica; `medium` ou `large-v3-turbo` escrevem melhor e precisam de ~2–3 GB na gráfica (uma GTX 1650 tem 4 GB). Descarregam-se sozinhos na primeira vez.
 - **Sem gráfica NVIDIA**, o serviço corre no processador (int8), mas é lento: um filme pode demorar mais do que a duração dele. Por isso a opção vem desligada.
 
+### 🐜 Piloto Ant Design (painel)
+
+A página **Utilizadores** do painel está feita em [Ant Design](https://ant.design) 6, com o tema escuro e as cores do painel (`admin/src/antd.jsx`): tabela com pesquisa, filtro por função, ordenação e paginação, e formulário com validação. O Ant Design só se descarrega quando se abre essa página (~270 KB comprimidos), por isso o resto do painel não fica mais pesado. A versão anterior continua em `/admin/utilizadores-classico` para comparar. É um teste: o resto do painel não mudou.
+
 ### 🔌 Ligações
 
 No topo de **Definições**, o quadro *Ligações* mostra se a API consegue falar com cada serviço: MySQL, Redis, uTorrent, Jackett/Torznab e Whisper. Para cada um mostra o estado (ligado, com aviso, sem ligação ou desligado), o endereço (sem palavras-passe), o motivo quando falha e o tempo de resposta. Os testes correm todos ao mesmo tempo, cada um com um limite de 7 s, e o quadro atualiza-se sozinho de 30 em 30 s enquanto a página está aberta (`GET /api/admin/connections`).

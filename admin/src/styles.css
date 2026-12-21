@@ -1278,3 +1278,9 @@ input[type='checkbox'], input[type='radio'] { accent-color: var(--accent); width
 .conn-state.warn { color: var(--warn); } .conn-state.warn .conn-dot { background: var(--warn); box-shadow: 0 0 0 3px var(--warn-soft); }
 .conn-state.error { color: var(--error); } .conn-state.error .conn-dot { background: var(--error); box-shadow: 0 0 0 3px var(--error-soft); }
 .conn-state.off { color: var(--muted); } .conn-state.off .conn-dot { background: var(--muted); opacity: 0.5; }
+
+/* piloto Ant Design (Utilizadores) */
+.antd-toolbar { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 14px; }
+.antd-row-dim td { opacity: 0.5; }
+.antd-grid-2 { display: grid; grid-template-columns: 1fr 1fr; column-gap: 16px; }
+@media (max-width: 640px) { .antd-grid-2 { grid-template-columns: 1fr; } }
