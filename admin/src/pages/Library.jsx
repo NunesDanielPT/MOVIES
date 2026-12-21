@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useRangeSelect, noTextSelect } from '../components/rangeSelect.js';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { Film, Tv, Plus, Captions, Star, Eye, Clapperboard, LayoutGrid, Rows3, Trash2, Pencil, X, Network, HardDrive, Layers, RefreshCw, Wand2, ArrowRightLeft, VolumeX, ListFilter, Lock } from 'lucide-react';
+import { Film, Tv, Plus, Captions, Star, Eye, Clapperboard, LayoutGrid, Rows3, Trash2, Pencil, X, Network, HardDrive, Layers, RefreshCw, Wand2, ArrowRightLeft, VolumeX, ListFilter, Lock, FileWarning } from 'lucide-react';
 import { api, imageUrl, timeAgo, formatBytes } from '../api.js';
 import { Alert, App, Button, Input, Modal, Segmented, Select, Spin, Tag } from 'antd';
 import { Empty, Poster, useConfirm } from '../components/ui.jsx';
@@ -9,6 +9,7 @@ import ResponsiveTable from '../components/ResponsiveTable.jsx';
 import { useConvertJobs, isMp4, ConvertState, cancelJob, confirmReconvert, CompatBadge, needsFix, fixCompat } from '../components/Convert.jsx';
 import BulkDeleteModal from '../components/BulkDeleteModal.jsx';
 import ImdbBulkModal from '../components/ImdbBulkModal.jsx';
+import CompatPending from '../components/CompatPending.jsx';
 
 // filtros da biblioteca guardados no browser: ao voltar de editar (ou noutro dia) fica tudo como estava
 const FILTERS_KEY = 'movies.admin.libfilters';
@@ -33,6 +34,7 @@ export default function Library() {
   const [bulkImdb, setBulkImdb] = useState(false);
   // compatibilidade com o browser (sem som, vídeo que não toca…) — ver api/src/lib/compat.js
   const [compat, setCompat] = useState(null);
+  const [showPending, setShowPending] = useState(false);
   const [onlyBad, setOnlyBad] = useState(!!saved.onlyBad);
   useEffect(() => { try { localStorage.setItem(FILTERS_KEY, JSON.stringify({ tab, q, sort, onlyBad })); } catch { /* */ } }, [tab, q, sort, onlyBad]);
   // abrir um título / série / novo: guarda onde se estava na lista, para voltar ao mesmo sítio
@@ -121,6 +123,8 @@ export default function Library() {
     /* eslint-disable-next-line */
   }, [compat?.pending]);
 
+  // tudo o que falta são ficheiros inacessíveis: já não está a analisar, está à espera
+  const stuck = !!compat && compat.pending > 0 && compat.skipped >= compat.pending && !compat.scanning;
   const confirm = useConfirm();
   const selFree = tab === 'movies' ? localItems.filter((it) => selected.has(keyOf(it)) && !['queued', 'running'].includes(byMedia[it.id]?.state)) : [];
   const selectedToConvert = selFree.filter((it) => !isMp4(it.ext));
@@ -191,12 +195,13 @@ export default function Library() {
         </div>
       </div>
 
+      <CompatPending open={showPending} onClose={() => setShowPending(false)} onChanged={() => { loadCompat(); load(true); }} />
       {compat && (compat.fixable > 0 || compat.pending > 0) && (
         <Alert
           className="mb compat-alert"
-          type={compat.fixable > 0 ? 'warning' : 'info'}
+          type={compat.fixable > 0 || stuck ? 'warning' : 'info'}
           showIcon
-          icon={compat.fixable > 0 ? <VolumeX size={18} /> : <Spin size="small" />}
+          icon={compat.fixable > 0 ? <VolumeX size={18} /> : stuck ? <FileWarning size={18} /> : <Spin size="small" />}
           title={(
             <span className="small">
               {compat.fixable > 0 && (<>
@@ -209,7 +214,14 @@ export default function Library() {
                 ].filter(Boolean).join(' · ')}
                 .{' '}
               </>)}
-              {compat.pending > 0 && <span className="muted">A analisar a biblioteca… faltam {compat.pending}.</span>}
+              {compat.pending > 0 && (
+                <span className="muted">
+                  {stuck
+                    ? <>{compat.pending} título(s) por analisar: o ficheiro não está acessível (apagado, movido ou disco desligado). A análise volta a tentar de hora a hora.</>
+                    : <>A analisar a biblioteca… faltam {compat.pending}.</>}
+                  {' '}<Button type="link" size="small" className="link-inline" onClick={() => setShowPending(true)}>Ver quais</Button>
+                </span>
+              )}
             </span>
           )}
           action={compat.fixable > 0 && (

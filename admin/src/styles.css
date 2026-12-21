@@ -1480,3 +1480,17 @@ html:has(.editor-page) { scroll-padding-bottom: 90px; }
 /* menu encolhido: o grupo da página aberta fica destacado */
 .side-nav .ant-menu-inline-collapsed > .ant-menu-submenu-selected > .ant-menu-submenu-title { background: var(--accent-soft); color: #fff; }
 .side-nav .ant-menu-inline-collapsed > .ant-menu-submenu-selected > .ant-menu-submenu-title .ant-menu-item-icon { color: var(--accent-2); }
+
+/* Biblioteca → títulos por analisar */
+.link-inline.ant-btn { padding: 0; height: auto; font-size: inherit; vertical-align: baseline; }
+.cp-intro { margin: 0 0 12px; line-height: 1.55; }
+.cp-list { display: grid; gap: 8px; max-height: 60vh; overflow-y: auto; }
+.cp-item { display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; align-items: center; gap: 12px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 10px; background: var(--panel-2); }
+.cp-icon { color: var(--muted); }
+.cp-name { font-weight: 700; }
+.cp-path { display: flex; align-items: baseline; gap: 6px; flex-wrap: wrap; margin-top: 2px; }
+.cp-path svg { align-self: center; }
+@media (max-width: 767px) {
+  .cp-item { grid-template-columns: auto minmax(0, 1fr); }
+  .cp-item > .ant-tag, .cp-item > .row-actions { grid-column: 2; justify-self: start; }
+}
