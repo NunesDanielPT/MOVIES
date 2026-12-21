@@ -1,6 +1,7 @@
 import { pool } from '../db.js';
 import { newId } from './util.js';
 import { invalidateCatalog } from './cache.js';
+import { issueWhere } from './libstats.js';
 
 export const PUBLIC_FIELDS = ['id', 'name', 'ext', 'imdbid', 'image', 'type', 'disk', 'hits', 'imdbrating', 'creation_date', 'year', 'subtitle', 'season', 'episode'];
 export const LITE_FIELDS = ['id', 'name', 'ext', 'imdbid', 'type', 'disk', 'hits', 'imdbrating', 'creation_date', 'year', 'season', 'episode', 'plot', 'genre', 'compat', 'intro_start', 'intro_end', 'credits_len', 'start_at', 'subtitle_lang', 'markers_src', 'markers_conf', 'post_credits', 'subtitle_sync'];
@@ -24,7 +25,7 @@ const SORTS = {
 /**
  * lite=true → sem image/subtitle (usa /api/media/:id/image), com has_image/has_subtitle
  */
-export async function listMedia({ q, type, disk, sort = 'recent', page = 1, limit = 48, lite = false, admin = false, compat = null } = {}) {
+export async function listMedia({ q, type, disk, sort = 'recent', page = 1, limit = 48, lite = false, admin = false, compat = null, issue = null } = {}) {
   const where = [];
   const args = [];
   if (q) { where.push('(name LIKE ? OR imdbid = ?)'); args.push(`%${q}%`, q); }
@@ -32,6 +33,9 @@ export async function listMedia({ q, type, disk, sort = 'recent', page = 1, limi
   if (disk) { where.push('disk = ?'); args.push(disk); }
   // só os que não tocam bem no browser (lib/compat.js)
   if (compat === 'bad') where.push("compat IS NOT NULL AND compat <> ''");
+  // só os que têm um problema do resumo da biblioteca (lib/libstats.js)
+  const iw = issue ? issueWhere(issue) : null;
+  if (iw) where.push(`(${iw})`);
   const whereSql = where.length ? `WHERE ${where.join(' AND ')}` : '';
 
   const cols = lite
@@ -102,10 +106,13 @@ export async function deleteMedia(id) {
 }
 
 /** séries agrupadas: uma entrada por série (name + imdbid) */
-export async function listSeries({ q, sort = 'recent', limit = 200 } = {}) {
+export async function listSeries({ q, sort = 'recent', limit = 200, issue = null } = {}) {
   const args = [];
   let where = "WHERE type = 'series'";
   if (q) { where += ' AND name LIKE ?'; args.push(`%${q}%`); }
+  // séries com pelo menos um episódio com este problema (a série aparece com todos os episódios)
+  const iw = issue ? issueWhere(issue) : null;
+  if (iw) where += ` AND name IN (SELECT name FROM (SELECT DISTINCT name FROM media WHERE type = 'series' AND (${iw})) AS si)`;
   const order = { recent: 'last_added DESC', hits: 'hits DESC', name: 'name ASC', year: 'year DESC' }[sort] || 'last_added DESC';
   const [rows] = await pool.query(
     `SELECT name, MAX(imdbid) AS imdbid, MIN(year) AS year, MAX(imdbrating) AS imdbrating,

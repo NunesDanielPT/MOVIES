@@ -31,6 +31,7 @@ import { auditMiddleware, queryAudit, auditFacets } from '../lib/audit.js';
 import { diagnoseHost, fallbackServers } from '../lib/netfix.js';
 import axios from 'axios';
 import { sizesFor, fileSize, forgetSize, saveSize } from '../lib/sizes.js';
+import { libraryStats } from '../lib/libstats.js';
 import { waveform, waveParams } from '../lib/waveform.js';
 import { saveMarkers, saveStart } from '../lib/markers.js';
 import { queueDetect } from '../lib/detect.js';
@@ -224,9 +225,12 @@ r.post('/admin/media/refresh-imdb-all', asyncHandler(async (req, res) => {
 r.get('/admin/media/refresh-imdb-all', (req, res) => res.json(imdbBulkStatus()));
 r.post('/admin/media/refresh-imdb-all/cancel', (req, res) => res.json(cancelImdbBulk()));
 
+// resumo da biblioteca: contagens, espaço e problemas (topo da Biblioteca)
+r.get('/admin/library/stats', asyncHandler(async (req, res) => res.json(await libraryStats())));
+
 r.get('/admin/media', asyncHandler(async (req, res) => {
-  const { q, type, disk, sort, page, limit, compat } = req.query;
-  const out = await listMedia({ q, type, disk, sort, page, limit, compat, lite: true, admin: true });
+  const { q, type, disk, sort, page, limit, compat, issue } = req.query;
+  const out = await listMedia({ q, type, disk, sort, page, limit, compat, issue, lite: true, admin: true });
   // tamanho de cada ficheiro (Biblioteca → Tabela)
   // (o que os discos não devolverem em ~1,5 s fica sem "size" e chega num pedido seguinte)
   const { sizes, pending } = await sizesFor(out.items).catch(() => ({ sizes: {}, pending: out.items.length }));
@@ -586,7 +590,7 @@ async function assertWritableDisk(disk) {
 }
 
 r.get('/admin/series', asyncHandler(async (req, res) => {
-  const list = await listSeries({ q: req.query.q, sort: req.query.sort });
+  const list = await listSeries({ q: req.query.q, sort: req.query.sort, issue: req.query.issue });
   // quanto ocupa cada série (soma dos episódios)
   try {
     if (list.length) {
