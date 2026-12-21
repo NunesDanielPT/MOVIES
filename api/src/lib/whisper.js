@@ -5,7 +5,8 @@
  * devolve as frases com o tempo de cada palavra. Serve para:
  *   - speechFromTranscript: o sinal "há voz" exato (lib/subalign.js usa-o quando a deteção pelo som
  *     não tem confiança: música alta, ação, pouco diálogo)
- *   - transcriptToVtt: uma legenda nova, na língua falada ou traduzida para inglês
+ *   - transcriptToVtt: uma legenda nova, na língua falada, traduzida para inglês ou para português
+ *     (o Whisper só traduz para inglês; para português, o próprio serviço traduz depois o inglês — translateTranscript)
  *
  * O resultado fica em cache no disco (WHISPER_CACHE, por defeito /cache/whisper): o som de um ficheiro não muda,
  * por isso o filme só é ouvido uma vez por tipo (transcrição / tradução) e modelo.
@@ -162,6 +163,36 @@ export async function transcribe(file, { task = 'transcribe', language = null, s
   return out;
 }
 
+/**
+ * transcrição em inglês → a mesma, com o texto traduzido (to = 'pt': português de Portugal).
+ * Os tempos ficam os do Whisper (sem tempos por palavra: as frases mudam de tamanho). Fica em cache como o resto.
+ */
+export async function translateTranscript(file, tr, { to = 'pt', onProgress } = {}) {
+  const key = await cacheKey(file, `translate-${to}`, tr.model);
+  try { return JSON.parse(await fsp.readFile(key, 'utf8')); } catch { /* ainda não */ }
+  onProgress?.(99, `a traduzir ${tr.segments.length} frases para português`);
+  const body = Buffer.from(JSON.stringify({ to, lines: tr.segments.map((x) => x.text) }), 'utf8');
+  const res = await new Promise((resolve, reject) => {
+    let u;
+    try { u = new URL(`${S.whisper.url}/translate`); } catch { return reject(new HttpError(400, 'URL do Whisper inválido')); }
+    const req = (u.protocol === 'https:' ? https : http).request(u, { method: 'POST', headers: { 'Content-Type': 'application/json', 'Content-Length': body.length } }, resolve);
+    req.setTimeout(30 * 60 * 1000, () => req.destroy(new Error('timeout')));
+    req.on('error', (e) => reject(new HttpError(502, `Whisper (tradução): ${e.message}`)));
+    req.end(body);
+  });
+  const txt = await readAll(res);
+  let data = null;
+  try { data = JSON.parse(txt); } catch { /* não é JSON */ }
+  if (res.statusCode === 404) throw new HttpError(502, 'Este movies-whisper ainda não traduz para português — atualiza a imagem do contentor');
+  if (res.statusCode !== 200) throw new HttpError(502, `Whisper (tradução): ${data?.error || txt.slice(0, 200) || res.statusCode}`);
+  const lines = data?.lines;
+  if (!Array.isArray(lines) || lines.length !== tr.segments.length) throw new HttpError(502, 'Whisper (tradução): resposta inesperada');
+  const out = { ...tr, task: `translate-${to}`, segments: tr.segments.map((x, i) => ({ s: x.s, e: x.e, text: lines[i] || x.text })) };
+  await fsp.mkdir(WHISPER_CACHE, { recursive: true }).catch(() => {});
+  await fsp.writeFile(key, JSON.stringify(out)).catch(() => {});
+  return out;
+}
+
 const fmtClock = (v) => { const t = Math.round(v); const h = Math.floor(t / 3600), m = Math.floor((t % 3600) / 60), s = t % 60; return `${h ? `${h}:` : ''}${String(m).padStart(h ? 2 : 1, '0')}:${String(s).padStart(2, '0')}`; };
 
 /* ------------------------------------------------------------------ usar o resultado */
@@ -234,5 +265,5 @@ export function transcriptToVtt(tr) {
     c.e = Math.min(Math.max(c.e, c.s + 1), c.s + 7, next - 0.05);
     if (c.e <= c.s) c.e = c.s + 0.5;
   }
-  return `WEBVTT\n\n${WHISPER_NOTE}${tr.model ? ` (${tr.model}${tr.task === 'translate' ? ', traduzida' : ''})` : ''}\n\n${cues.map((c) => `${vttTime(c.s)} --> ${vttTime(c.e)}\n${wrap(c.text)}`).join('\n\n')}\n`;
+  return `WEBVTT\n\n${WHISPER_NOTE}${tr.model ? ` (${tr.model}${tr.task === 'translate' ? ', traduzida' : tr.task === 'translate-pt' ? ', traduzida para português' : ''})` : ''}\n\n${cues.map((c) => `${vttTime(c.s)} --> ${vttTime(c.e)}\n${wrap(c.text)}`).join('\n\n')}\n`;
 }

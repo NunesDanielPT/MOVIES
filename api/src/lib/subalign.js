@@ -31,7 +31,7 @@ import { trackData } from './subtracks.js';
 import { searchSubtitles, fetchSubtitle, movieHash, downloadBudget, releaseTokens } from './opensubs.js';
 import { updateMedia } from './media.js';
 import { startSubsTask, subsBusy } from './jobs.js';
-import { whisperOn, whisperHealth, transcribe, speechFromTranscript, transcriptToVtt, isWhisperVtt, lang3 } from './whisper.js';
+import { whisperOn, whisperHealth, transcribe, translateTranscript, speechFromTranscript, transcriptToVtt, isWhisperVtt, lang3 } from './whisper.js';
 import { addTrack, listTracks } from './subtracks.js';
 import { toVttDataUri } from './subtitles.js';
 
@@ -531,7 +531,9 @@ export function queueReplace(m) {
 /* ------------------------------------------------------------------ gerar com o Whisper */
 
 /**
- * Gera uma legenda com o Whisper: na língua falada (task 'transcribe') ou em inglês ('translate').
+ * Gera uma legenda com o Whisper: na língua falada (task 'transcribe'), em inglês ('translate') ou em
+ * português ('pt': o Whisper traduz para inglês e o serviço traduz o inglês para português de Portugal;
+ * se o filme já for falado em português, fica a transcrição).
  * Sem legenda → fica a padrão; com legenda → entra como outra língua. Nunca substitui uma legenda a sério
  * na mesma língua (só uma gerada antes pelo Whisper). → { lang, cues, main, info }
  */
@@ -541,12 +543,18 @@ export async function generateSubtitle(m, { task = S.whisper?.task || 'transcrib
   if (!file) throw new HttpError(400, 'Sem ficheiro');
   try { await fsp.access(file); } catch { throw new HttpError(404, 'O ficheiro não está no disco'); }
   const mark = () => pool.query('UPDATE media SET whisper_at = NOW() WHERE id = ?', [m.id]).catch(() => {});
-  const tr = await transcribe(file, { task, stopped, onProgress });
+  let tr = await transcribe(file, { task: task === 'pt' ? 'translate' : task, stopped, onProgress });
   if (tr.segments.length < 5) { await mark(); throw new HttpError(422, `Quase sem fala reconhecida (${tr.segments.length} frase(s)) — não se gerou legenda`); }
-  const lang = task === 'translate' ? 'eng' : lang3(tr.language);
+  let how = task === 'translate' ? ', traduzida para inglês' : '';
+  let lang = task === 'translate' ? 'eng' : lang3(tr.language);
+  if (task === 'pt') {
+    if (tr.language === 'pt') tr = await transcribe(file, { task: 'transcribe', stopped, onProgress }); // já é português
+    else { tr = await translateTranscript(file, tr, { to: 'pt', onProgress }); how = ', traduzida para português'; }
+    lang = 'por';
+  }
   const dataUri = toVttDataUri(Buffer.from(transcriptToVtt(tr), 'utf8'), 'whisper.vtt');
   const cues = parseCues(dataUriToText(dataUri)).length;
-  const info = `gerada pelo Whisper (${tr.model}${task === 'translate' ? ', traduzida para inglês' : ''}) · ${cues} frases`.slice(0, 250);
+  const info = `gerada pelo Whisper (${tr.model}${how}) · ${cues} frases`.slice(0, 250);
   const cur = await getFull(m.id);
   if (!cur) throw new HttpError(404, 'Título não encontrado');
   const keep = () => new HttpError(409, `Já há uma legenda em ${lang} — a gerada pelo Whisper não a substitui (apaga-a primeiro se a quiseres trocar)`);

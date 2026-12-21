@@ -12,6 +12,7 @@
 # Precisa (só com NVIDIA): driver NVIDIA recente (≥ 535) e o NVIDIA Container Toolkit no servidor.
 # SEM gráfica NVIDIA: apaga o bloco "deploy:" em baixo (senão o Docker recusa arrancar o contentor).
 # Os modelos (0,5–3 GB) descarregam-se sozinhos na 1.ª vez para ${DATA_PATH}/whisper-models.
+# A tradução para português (inglês → pt-PT) já vem dentro da imagem e corre sempre no processador.
 # ─────────────────────────────────────────────────────────────────────────────
 services:
   movies-whisper:

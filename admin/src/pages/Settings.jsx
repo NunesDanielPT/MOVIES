@@ -331,8 +331,8 @@ function WhisperSettings({ s, set, bind, bindSel }) {
             <AField label="Modelo" hint="small: rápido e cabe em qualquer gráfica · medium / large-v3-turbo: melhor texto (precisam de ~2–3 GB na gráfica). Descarrega-se sozinho na 1.ª vez.">
               <Select {...bindSel('whisper_model')} options={['tiny', 'base', 'small', 'medium', 'large-v3-turbo', 'large-v3'].map((m) => ({ value: m, label: m }))} />
             </AField>
-            <AField label="Legendas geradas" hint="O Whisper só traduz para inglês. Na língua falada, um filme em inglês dá uma legenda em inglês.">
-              <Select {...bindSel('whisper_task')} options={opts([['transcribe', 'Na língua falada'], ['translate', 'Traduzidas para inglês']])} />
+            <AField label="Legendas geradas" hint="Em português: o Whisper passa a fala para inglês e o próprio contentor traduz para português de Portugal (um filme já falado em português fica tal como é dito). Na língua falada, um filme em inglês dá uma legenda em inglês.">
+              <Select {...bindSel('whisper_task')} options={opts([['transcribe', 'Na língua falada'], ['translate', 'Traduzidas para inglês'], ['pt', 'Traduzidas para português']])} />
             </AField>
           </div>
           <Toggle checked={s.whisper_auto_generate} onChange={(v) => set('whisper_auto_generate', v)} title="Gerar sozinho para os títulos sem legenda"
@@ -340,7 +340,7 @@ function WhisperSettings({ s, set, bind, bindSel }) {
           <div className="test-row">
             <Button onClick={runTest} loading={!!test?.busy} icon={<Plug size={15} />}>Testar ligação</Button>
             {test && !test.busy && (test.ok
-              ? <span className="ok small"><CheckCircle2 size={15} /> Ligado · {test.device === 'cuda' ? `gráfica NVIDIA (${test.compute_type})` : 'só processador (mais lento)'}{test.loaded ? ` · modelo ${test.model} carregado` : ''}{test.busy ? ' · a trabalhar' : ''}{test.note ? ` · ${test.note}` : ''}</span>
+              ? <span className="ok small"><CheckCircle2 size={15} /> Ligado · {test.device === 'cuda' ? `gráfica NVIDIA (${test.compute_type})` : 'só processador (mais lento)'}{test.loaded ? ` · modelo ${test.model} carregado` : ''}{test.busy ? ' · a trabalhar' : ''}{test.note ? ` · ${test.note}` : ''}{test.translate?.includes('pt') ? ' · traduz para português' : ' · sem tradução para português (atualiza a imagem do movies-whisper)'}</span>
               : <span className="err small"><AlertTriangle size={15} /> {test.error}</span>)}
           </div>
           <p className="small muted mt-s">Guarda as definições depois de mudar o URL ou o modelo.</p>

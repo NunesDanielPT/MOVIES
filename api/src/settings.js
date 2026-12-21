@@ -119,7 +119,7 @@ const DEFS = {
   whisper_model: { def: env.WHISPER_MODEL || 'small', type: 'string' },
   // gerar sozinho uma legenda para os títulos que ficaram sem nenhuma
   whisper_auto_generate: { def: env.WHISPER_AUTO_GENERATE ?? 'false', type: 'bool' },
-  // legenda gerada: 'transcribe' (na língua falada) ou 'translate' (traduzida para inglês)
+  // legenda gerada: 'transcribe' (na língua falada), 'translate' (traduzida para inglês) ou 'pt' (traduzida para português)
   whisper_task: { def: env.WHISPER_TASK || 'transcribe', type: 'string' },
   magnet_trackers: {
     def: env.MAGNET_TRACKERS || [
@@ -235,7 +235,7 @@ function rebuild() {
       url: String(raw.whisper_url || '').trim().replace(/\/+$/, ''),
       model: String(raw.whisper_model || 'small').trim() || 'small',
       autoGenerate: cast('whisper_auto_generate', raw.whisper_auto_generate),
-      task: raw.whisper_task === 'translate' ? 'translate' : 'transcribe',
+      task: ['translate', 'pt'].includes(raw.whisper_task) ? raw.whisper_task : 'transcribe',
     },
     subtitleLanguages: String(raw.subtitle_languages || '').split(/[\s,;]+/).map((x) => x.trim().toLowerCase()).filter(Boolean),
     subtitleAllLanguages: cast('subtitle_all_languages', raw.subtitle_all_languages),
