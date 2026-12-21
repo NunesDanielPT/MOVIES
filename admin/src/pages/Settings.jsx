@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Save, Plug, Globe, Download, Database, HardDrive, FolderSync, CheckCircle2, AlertTriangle, ListChecks, ExternalLink, Magnet, Captions, FileVideo, Clock, Square, Ban, Film } from 'lucide-react';
+import { Save, Plug, Globe, Download, Database, HardDrive, FolderSync, CheckCircle2, AlertTriangle, ListChecks, ExternalLink, Magnet, Captions, FileVideo, Clock, Square, Ban, Film, AudioLines } from 'lucide-react';
 import { api, timeAgo, SITE_URL } from '../api.js';
 import FfmpegSettings from '../components/FfmpegSettings.jsx';
 import { Field, Spinner, useToast, Progress } from '../components/ui.jsx';
@@ -258,6 +258,8 @@ export default function Settings() {
           </div>
         </section>
 
+        <WhisperSettings s={s} set={set} bind={bind} />
+
         <section className="card pad">
           <h3 className="section-title"><HardDrive size={17} />Discos</h3>
           <p className="small muted">Os caminhos dos discos, o espaço e a leitura/escrita estão na página própria.</p>
@@ -270,6 +272,54 @@ export default function Settings() {
         </section>
       </div>
     </div>
+  );
+}
+
+/** Whisper (contentor movies-whisper, opcional): desligado = as legendas acertam-se só pela voz no som */
+function WhisperSettings({ s, set, bind }) {
+  const [test, setTest] = useState(null);
+  async function runTest() {
+    setTest({ busy: true });
+    try {
+      setTest(await api(`/admin/whisper/test?url=${encodeURIComponent(s.whisper_url || '')}`));
+    } catch (e) { setTest({ error: e.message }); }
+  }
+  const on = !!s.whisper_enabled;
+  return (
+    <section className="card pad span-2">
+      <h3 className="section-title"><AudioLines size={17} />Whisper (reconhecimento de voz)</h3>
+      <Toggle checked={on} onChange={(v) => set('whisper_enabled', v)} title="Usar o Whisper nas legendas"
+        desc="Desligado: as legendas acertam-se só pela deteção de voz no som, como até agora (rápido, sem gráfica). Ligado: quando essa deteção não tem confiança (música alta, ação, pouco diálogo), o Whisper ouve o filme palavra a palavra e acerta-a com precisão; também gera legendas para títulos que não têm nenhuma. Precisa do contentor movies-whisper (ver portainer/stack-whisper.yml). Com uma gráfica NVIDIA um filme demora minutos; só com o processador funciona, mas é bem mais lento." />
+      {on && (
+        <>
+          <div className="form-grid mt-s">
+            <Field label="URL do serviço" span={2} hint="Na mesma rede Docker: http://movies-whisper:9000">
+              <input className="input mono" {...bind('whisper_url')} />
+            </Field>
+            <Field label="Modelo" hint="small: rápido e cabe em qualquer gráfica · medium / large-v3-turbo: melhor texto (precisam de ~2–3 GB na gráfica). Descarrega-se sozinho na 1.ª vez.">
+              <select className="input" {...bind('whisper_model')}>
+                {['tiny', 'base', 'small', 'medium', 'large-v3-turbo', 'large-v3'].map((m) => <option key={m} value={m}>{m}</option>)}
+              </select>
+            </Field>
+            <Field label="Legendas geradas" hint="O Whisper só traduz para inglês. Na língua falada, um filme em inglês dá uma legenda em inglês.">
+              <select className="input" {...bind('whisper_task')}>
+                <option value="transcribe">Na língua falada</option>
+                <option value="translate">Traduzidas para inglês</option>
+              </select>
+            </Field>
+          </div>
+          <Toggle checked={s.whisper_auto_generate} onChange={(v) => set('whisper_auto_generate', v)} title="Gerar sozinho para os títulos sem legenda"
+            desc="Em Tarefas, um título de cada vez, só quando o OpenSubtitles não tinha nenhuma (títulos sem legenda nenhuma há mais de 30 min). Uma legenda escolhida por ti nunca é substituída por uma gerada." />
+          <div className="test-row">
+            <button className="btn btn-ghost" onClick={runTest} disabled={test?.busy}>{test?.busy ? <Spinner /> : <Plug size={15} />} Testar ligação</button>
+            {test && !test.busy && (test.ok
+              ? <span className="ok small"><CheckCircle2 size={15} /> Ligado · {test.device === 'cuda' ? `gráfica NVIDIA (${test.compute_type})` : 'só processador (mais lento)'}{test.loaded ? ` · modelo ${test.model} carregado` : ''}{test.busy ? ' · a trabalhar' : ''}{test.note ? ` · ${test.note}` : ''}</span>
+              : <span className="err small"><AlertTriangle size={15} /> {test.error}</span>)}
+          </div>
+          <p className="small muted mt-s">Guarda as definições depois de mudar o URL ou o modelo.</p>
+        </>
+      )}
+    </section>
   );
 }
 

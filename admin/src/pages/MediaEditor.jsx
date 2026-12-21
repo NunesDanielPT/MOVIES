@@ -352,6 +352,7 @@ export default function MediaEditor({ id, defaultType = 'movies', onClose, onSav
                 ))}
                 {m?.subtitle && m.subtitle_sync && <SyncState sync={m.subtitle_sync} info={m.subtitle_sync_info} />}
                 {m?.subtitle && m.file_exists && m.imdbid && ['unsure', 'mismatch'].includes(m.subtitle_sync) && <ReplaceSubtitle id={id} onDone={load} />}
+                {m?.whisper_enabled && m.file_exists && <WhisperGenerate id={id} onDone={() => { load(); loadTracks(); }} />}
                 {m?.subtitle && m.file_exists && (
                   <button className="btn btn-sm btn-primary" onClick={() => setSyncing({ kind: 'stored' })} title="Pré-visualizar o vídeo e acertar a legenda padrão numa timeline">
                     <Captions size={14} />Sincronizar legenda
@@ -703,30 +704,41 @@ function SyncState({ sync, info }) {
   return <p className={`small sync-state ${kind}`} title={info || ''}><b>{label}</b>{info ? ` — ${info}` : ''}</p>;
 }
 
+/** espera pela tarefa (fila das legendas, em Tarefas) → job.result; onPhase(texto) enquanto corre */
+async function waitJob(job, onPhase, alive) {
+  for (;;) {
+    await new Promise((ok) => setTimeout(ok, 1500));
+    if (!alive.current) return null;
+    const j = (await api('/admin/jobs').catch(() => [])).find((x) => x.id === job);
+    if (!j) throw new Error('A tarefa desapareceu');
+    if (j.state === 'queued') { onPhase('na fila (há outras legendas antes)'); continue; }
+    if (j.state === 'running') { onPhase(j.phase || 'a trabalhar…'); continue; }
+    if (j.state === 'error') throw new Error(j.error || 'Falhou');
+    if (j.state === 'cancelled') return null;
+    return j.result || {};
+  }
+}
+
+function useAlive() {
+  const alive = useRef(true);
+  useEffect(() => () => { alive.current = false; }, []);
+  return alive;
+}
+
 /** procura no OpenSubtitles uma legenda que bata certo com este ficheiro (hash primeiro) e troca a padrão */
 function ReplaceSubtitle({ id, onDone }) {
   const toast = useToast();
   const [busy, setBusy] = useState(null);
-  const alive = useRef(true);
-  useEffect(() => () => { alive.current = false; }, []);
+  const alive = useAlive();
   async function run() {
     setBusy('na fila');
     try {
       const { job } = await api(`/admin/media/${id}/subtitle/replace`, { method: 'POST' });
-      for (;;) {
-        await new Promise((ok) => setTimeout(ok, 1500));
-        if (!alive.current) return;
-        const j = (await api('/admin/jobs').catch(() => [])).find((x) => x.id === job);
-        if (!j) throw new Error('A tarefa desapareceu');
-        if (j.state === 'queued' || j.state === 'running') { setBusy(j.state === 'queued' ? 'na fila' : (j.phase || 'a procurar…')); continue; }
-        if (j.state === 'error') throw new Error(j.error || 'Falhou');
-        if (j.state === 'cancelled') return;
-        const r = j.result || {};
-        if (r.replaced) toast(`Legenda trocada: ${r.info}`);
-        else toast(r.limitHit ? 'Chegou ao limite de downloads do OpenSubtitles — tenta amanhã' : `Nenhuma bateu certo (${r.tries || 0} experimentadas)`, r.limitHit ? 'error' : 'info');
-        onDone?.();
-        return;
-      }
+      const r = await waitJob(job, setBusy, alive);
+      if (!r) return;
+      if (r.replaced) toast(`Legenda trocada: ${r.info}`);
+      else toast(r.limitHit ? 'Chegou ao limite de downloads do OpenSubtitles — tenta amanhã' : `Nenhuma bateu certo (${r.tries || 0} experimentadas)`, r.limitHit ? 'error' : 'info');
+      onDone?.();
     } catch (e) { if (alive.current) toast(e.message, 'error'); }
     finally { if (alive.current) setBusy(null); }
   }
@@ -734,5 +746,37 @@ function ReplaceSubtitle({ id, onDone }) {
     <button className="btn btn-sm btn-ghost" disabled={!!busy} onClick={run} title="Procura no OpenSubtitles uma feita para este ficheiro (hash) ou do mesmo release, confirma-a contra a voz e troca">
       {busy ? <><Spinner />{busy}</> : <><Search size={14} />Procurar uma que bata certo</>}
     </button>
+  );
+}
+
+/** gerar a legenda com o Whisper (contentor movies-whisper): na língua falada ou traduzida para inglês */
+function WhisperGenerate({ id, onDone }) {
+  const toast = useToast();
+  const [busy, setBusy] = useState(null);
+  const [task, setTask] = useState('transcribe');
+  const alive = useAlive();
+  async function run() {
+    setBusy('na fila');
+    try {
+      const { job } = await api(`/admin/media/${id}/subtitle/whisper`, { method: 'POST', body: { task } });
+      const r = await waitJob(job, setBusy, alive);
+      if (!r) return;
+      toast(`${r.main ? 'Legenda padrão' : `Nova língua (${r.lang})`}: ${r.info}`);
+      onDone?.();
+    } catch (e) { if (alive.current) toast(e.message, 'error'); }
+    finally { if (alive.current) setBusy(null); }
+  }
+  return (
+    <>
+      <button className="btn btn-sm btn-ghost" disabled={!!busy} onClick={run} title="O Whisper ouve o filme e escreve a legenda (demora uns minutos com gráfica NVIDIA; muito mais só com o processador). Nunca substitui uma legenda a sério na mesma língua.">
+        {busy ? <><Spinner />{busy}</> : <><AudioLines size={14} />Gerar com o Whisper</>}
+      </button>
+      {!busy && (
+        <select className="input input-sm" value={task} onChange={(e) => setTask(e.target.value)} title="Língua da legenda gerada">
+          <option value="transcribe">Whisper: na língua falada</option>
+          <option value="translate">Whisper: traduzida para inglês</option>
+        </select>
+      )}
+    </>
   );
 }

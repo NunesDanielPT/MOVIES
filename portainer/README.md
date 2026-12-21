@@ -9,8 +9,9 @@ Nesta pasta:
 | [`stack.yml`](stack.yml) | **Já tens MySQL/uTorrent/Jackett.** Liga-se aos teus e cria a base de dados `movies` no teu MySQL. |
 | [`stack-env.yml`](stack-env.yml) + [`env.txt`](env.txt) | O mesmo, mas com os valores em *Environment variables* (Advanced mode → cola o `env.txt`). |
 | [`stack-com-mysql-novo.yml`](stack-com-mysql-novo.yml) | Só se **não** tiveres MySQL: traz um contentor MySQL próprio. |
+| [`stack-whisper.yml`](stack-whisper.yml) | **Opcional, à parte:** o Whisper para as legendas (melhor com gráfica NVIDIA). Junta-se ao stack que escolheste. |
 
-Escolhe **um**.
+Escolhe **um** (o `stack-whisper.yml` é um extra, que se põe além desse).
 
 ## Stack completo (MySQL + uTorrent + Jackett)
 

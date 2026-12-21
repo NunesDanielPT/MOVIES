@@ -113,6 +113,14 @@ const DEFS = {
   subtitle_auto_replace: { def: env.SUBTITLE_AUTO_REPLACE ?? 'true', type: 'bool' },
   // downloads do OpenSubtitles por dia (0 = sem limite); as tarefas automáticas usam no máximo metade
   opensubtitles_daily_limit: { def: env.OPENSUBTITLES_DAILY_LIMIT || '100', type: 'number' },
+  // Whisper (contentor movies-whisper, opcional): desligado = as legendas acertam-se só pela voz no som (como antes)
+  whisper_enabled: { def: env.WHISPER_ENABLED ?? 'false', type: 'bool' },
+  whisper_url: { def: env.WHISPER_URL || 'http://movies-whisper:9000', type: 'string' },
+  whisper_model: { def: env.WHISPER_MODEL || 'small', type: 'string' },
+  // gerar sozinho uma legenda para os títulos que ficaram sem nenhuma
+  whisper_auto_generate: { def: env.WHISPER_AUTO_GENERATE ?? 'false', type: 'bool' },
+  // legenda gerada: 'transcribe' (na língua falada) ou 'translate' (traduzida para inglês)
+  whisper_task: { def: env.WHISPER_TASK || 'transcribe', type: 'string' },
   magnet_trackers: {
     def: env.MAGNET_TRACKERS || [
       'udp://tracker.opentrackr.org:1337/announce',
@@ -222,6 +230,13 @@ function rebuild() {
     openSubsUserAgent: raw.opensubtitles_user_agent,
     openSubsDailyLimit: Math.max(0, Number(raw.opensubtitles_daily_limit) || 0),
     subtitleAutoReplace: cast('subtitle_auto_replace', raw.subtitle_auto_replace),
+    whisper: {
+      enabled: cast('whisper_enabled', raw.whisper_enabled),
+      url: String(raw.whisper_url || '').trim().replace(/\/+$/, ''),
+      model: String(raw.whisper_model || 'small').trim() || 'small',
+      autoGenerate: cast('whisper_auto_generate', raw.whisper_auto_generate),
+      task: raw.whisper_task === 'translate' ? 'translate' : 'transcribe',
+    },
     subtitleLanguages: String(raw.subtitle_languages || '').split(/[\s,;]+/).map((x) => x.trim().toLowerCase()).filter(Boolean),
     subtitleAllLanguages: cast('subtitle_all_languages', raw.subtitle_all_languages),
     subtitleAuto: cast('subtitle_auto', raw.subtitle_auto),

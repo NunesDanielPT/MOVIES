@@ -28,6 +28,10 @@ jobs:
           - name: movies-web
             context: .
             dockerfile: ./docker/web.Dockerfile
+          # opcional (legendas com Whisper); as bibliotecas CUDA só entram na imagem amd64
+          - name: movies-whisper
+            context: ./whisper
+            dockerfile: ./whisper/Dockerfile
     steps:
       - uses: actions/checkout@v4
 

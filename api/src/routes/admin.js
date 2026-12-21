@@ -11,7 +11,8 @@ import { requireAdmin } from '../middleware/auth.js';
 import { asyncHandler, HttpError, mapTorrentPath, parseReleaseName, parseEpisode, safeFileName, resolveMediaFile, libraryRelPath } from '../lib/util.js';
 import { listMedia, getMedia, createMedia, updateMedia, deleteMedia, toPublic, listSeries, getSeries } from '../lib/media.js';
 import { toVttDataUri, retimeVttDataUri } from '../lib/subtitles.js';
-import { queueAlign, queueAlignMany, queueReplace } from '../lib/subalign.js';
+import { queueAlign, queueAlignMany, queueReplace, queueGenerate } from '../lib/subalign.js';
+import { whisperOn, whisperHealth } from '../lib/whisper.js';
 import { imageUrlToDataUri } from '../lib/omdb.js';
 import { testTmdb } from '../lib/tmdb.js';
 import { searchTitles, getTitle, imdbSuggest, imdbTrending } from '../lib/imdb.js';
@@ -238,7 +239,7 @@ r.get('/admin/media/:id', asyncHandler(async (req, res) => {
   const file = resolveMediaFile(m);
   const size = file ? await fileSize(file) : null;
   if (file) fileExists = size != null || await fsp.access(file).then(() => true, () => false);
-  res.json({ ...toPublic(m), plot: m.plot, genre: m.genre, file_path: m.file_path, torrent_hash: m.torrent_hash, resolved_file: file, file_exists: fileExists, file_size: size, convert_job: activeJobFor(m.id), compat: m.compat ?? null, intro_start: m.intro_start ?? null, intro_end: m.intro_end ?? null, credits_len: m.credits_len ?? null, start_at: m.start_at ?? null, post_credits: m.post_credits ?? null, markers_src: m.markers_src ?? null, markers_conf: m.markers_conf ?? null, subtitle_sync: m.subtitle_sync ?? null, subtitle_sync_info: m.subtitle_sync_info ?? null, subtitle_src: m.subtitle_src ?? null, subtitle_fix_at: m.subtitle_fix_at ?? null, has_os_hash: !!m.os_hash });
+  res.json({ ...toPublic(m), plot: m.plot, genre: m.genre, file_path: m.file_path, torrent_hash: m.torrent_hash, resolved_file: file, file_exists: fileExists, file_size: size, convert_job: activeJobFor(m.id), compat: m.compat ?? null, intro_start: m.intro_start ?? null, intro_end: m.intro_end ?? null, credits_len: m.credits_len ?? null, start_at: m.start_at ?? null, post_credits: m.post_credits ?? null, markers_src: m.markers_src ?? null, markers_conf: m.markers_conf ?? null, subtitle_sync: m.subtitle_sync ?? null, subtitle_sync_info: m.subtitle_sync_info ?? null, subtitle_src: m.subtitle_src ?? null, subtitle_fix_at: m.subtitle_fix_at ?? null, has_os_hash: !!m.os_hash, whisper_enabled: whisperOn(), whisper_at: m.whisper_at ?? null });
 }));
 
 r.post('/admin/media', asyncHandler(async (req, res) => {
@@ -907,6 +908,24 @@ r.post('/admin/media/:id/subtitle/replace', asyncHandler(async (req, res) => {
   const job = queueReplace(m);
   res.locals.audit = { entityId: m.id, entityName: m.name, summary: 'Procurar legenda que bata certo (OpenSubtitles)' };
   res.status(202).json({ job: job.id });
+}));
+
+// gerar a legenda com o Whisper (na língua falada, ou traduzida para inglês) → 202 { job }; resultado em job.result
+r.post('/admin/media/:id/subtitle/whisper', asyncHandler(async (req, res) => {
+  if (!whisperOn()) throw new HttpError(400, 'O Whisper está desligado (Definições → Legendas)');
+  const m = await getMedia(req.params.id);
+  if (!m) throw new HttpError(404, 'Não encontrado');
+  const task = req.body?.task === 'translate' ? 'translate' : req.body?.task === 'transcribe' ? 'transcribe' : undefined;
+  const job = queueGenerate(m, { task });
+  res.locals.audit = { entityId: m.id, entityName: m.name, summary: `Gerar legenda com o Whisper${task === 'translate' ? ' (inglês)' : ''}` };
+  res.status(202).json({ job: job.id });
+}));
+
+// testar o contentor do Whisper (url = o que está escrito no painel, ainda por guardar)
+r.get('/admin/whisper/test', asyncHandler(async (req, res) => {
+  const url = String(req.query.url || '').trim().replace(/\/+$/, '') || undefined;
+  if (url && !/^https?:\/\//i.test(url)) throw new HttpError(400, 'O URL tem de começar por http:// ou https://');
+  res.json(await whisperHealth({ url, force: true }));
 }));
 
 // downloads do OpenSubtitles hoje (para o painel)
