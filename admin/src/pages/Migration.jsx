@@ -4,7 +4,9 @@ import {
   GripVertical, X, Lock, Pin, FileUp, Database, Ban, Image as ImageIcon, Captions,
 } from 'lucide-react';
 import { api, epCode } from '../api.js';
-import { Field, Spinner, useToast, useConfirm, Progress, Empty } from '../components/ui.jsx';
+import { Alert, App, Button, Checkbox, Input, Progress, Select, Spin, Table, Tag, Upload as AUpload } from 'antd';
+import { Empty } from '../components/ui.jsx';
+import { AForm, AField as Field, SwitchRow } from '../components/AntdForm.jsx';
 
 const KEY = 'movies.admin.migration';
 const MAP_KEY = 'movies.admin.migration.maps';
@@ -14,8 +16,9 @@ const save = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } cat
 const ICONS = { mongodb: '🍃', mysql: '🐬', postgres: '🐘', mssql: '🗄️', sqlite: '🪶' };
 
 export default function Migration() {
-  const toast = useToast();
-  const confirm = useConfirm();
+  const { message, modal } = App.useApp();
+  const toast = (text, type = 'success') => (message[type] || message.success)(text);
+  const confirm = ({ title, message: content, confirmLabel }) => modal.confirm({ title, content, okText: confirmLabel, cancelText: 'Cancelar' });
   const saved = load(KEY, {});
   const [drivers, setDrivers] = useState([]);
   const [conn, setConn] = useState({ driver: 'mongodb', uri: '', host: '', port: '', user: '', password: '', database: '', ssl: false, file: '', ...saved.conn, password: '' });
@@ -168,34 +171,33 @@ export default function Migration() {
           ))}
         </div>
 
-        <div className="form-grid cols-4 mt">
+        <AForm className="mt"><div className="form-grid cols-4">
           {driver?.mode === 'uri' && (
             <Field label="URI de ligação" span={4} hint={`Ex.: ${driver.uriHint}. O contentor movies-api tem de chegar a este endereço.`}>
-              <input className="input mono" value={conn.uri} placeholder={driver.uriHint} onChange={setC('uri')} />
+              <Input className="mono" value={conn.uri} placeholder={driver.uriHint} onChange={setC('uri')} />
             </Field>
           )}
           {driver?.mode === 'host' && (<>
-            <Field label="Host" span={2} hint="IP ou nome do contentor na mesma rede Docker"><input className="input mono" value={conn.host} placeholder="10.10.10.5" onChange={setC('host')} /></Field>
-            <Field label="Porta"><input className="input mono" value={conn.port} placeholder={String(driver.port)} onChange={setC('port')} /></Field>
-            <Field label="Base de dados" hint="Opcional — escolhes depois"><input className="input" value={conn.database} onChange={setC('database')} /></Field>
-            <Field label="Utilizador" span={2}><input className="input" value={conn.user} autoComplete="off" onChange={setC('user')} /></Field>
-            <Field label="Password" span={2} hint="Não fica guardada no browser"><input className="input" type="password" value={conn.password} autoComplete="new-password" onChange={setC('password')} /></Field>
-            <label className="check-inline span-4"><input type="checkbox" checked={conn.ssl} onChange={setC('ssl')} /><span>Usar SSL/TLS {conn.driver === 'mssql' ? '(encrypt)' : ''}</span></label>
+            <Field label="Host" span={2} hint="IP ou nome do contentor na mesma rede Docker"><Input className="mono" value={conn.host} placeholder="10.10.10.5" onChange={setC('host')} /></Field>
+            <Field label="Porta"><Input className="mono" value={conn.port} placeholder={String(driver.port)} onChange={setC('port')} /></Field>
+            <Field label="Base de dados" hint="Opcional — escolhes depois"><Input value={conn.database} onChange={setC('database')} /></Field>
+            <Field label="Utilizador" span={2}><Input value={conn.user} autoComplete="off" onChange={setC('user')} /></Field>
+            <Field label="Password" span={2} hint="Não fica guardada no browser"><Input.Password value={conn.password} autoComplete="new-password" onChange={setC('password')} /></Field>
+            <Checkbox className="span-4 antd-check-row" checked={conn.ssl} onChange={(e) => setConn((c) => ({ ...c, ssl: e.target.checked }))}>Usar SSL/TLS {conn.driver === 'mssql' ? '(encrypt)' : ''}</Checkbox>
           </>)}
           {driver?.mode === 'file' && (
             <Field label="Ficheiro SQLite" span={4} hint="Caminho dentro do contentor movies-api (ex.: numa pasta montada) ou envia o ficheiro .db/.sqlite daqui.">
               <div className="row-gap">
-                <input className="input mono grow" value={conn.file} placeholder="/media/library/antigo.db" onChange={setC('file')} />
-                <label className="btn btn-ghost file-btn">
-                  {loading === 'upload' ? <Spinner /> : <FileUp size={15} />}Enviar ficheiro
-                  <input type="file" accept=".db,.sqlite,.sqlite3,.db3" onChange={(e) => upload(e.target.files?.[0])} hidden />
-                </label>
+                <Input className="mono grow" value={conn.file} placeholder="/media/library/antigo.db" onChange={setC('file')} />
+                <AUpload accept=".db,.sqlite,.sqlite3,.db3" showUploadList={false} beforeUpload={(f) => { upload(f); return false; }}>
+                  <Button loading={loading === 'upload'} icon={<FileUp size={15} />}>Enviar ficheiro</Button>
+                </AUpload>
               </div>
             </Field>
           )}
-        </div>
+        </div></AForm>
         <div className="test-row">
-          <button className="btn btn-primary" onClick={() => connect()} disabled={!!loading}>{loading === 'connect' ? <Spinner /> : <Plug size={15} />}Ligar</button>
+          <Button type="primary" onClick={() => connect()} disabled={!!loading && loading !== 'connect'} loading={loading === 'connect'} icon={<Plug size={15} />}>Ligar</Button>
           {source && <span className="ok small"><CheckCircle2 size={14} />Ligado · {source.databases.length} base(s) de dados · {source.tables.length} tabela(s)/coleção(ões) em <b>{source.database}</b></span>}
         </div>
       </section>
@@ -207,28 +209,24 @@ export default function Migration() {
           <div className="mig-tables">
             <div>
               <div className="section-label">Origem · {driver?.label}</div>
-              <div className="form-grid">
+              <AForm><div className="form-grid">
                 <Field label="Base de dados">
-                  <select className="input" value={source.database} onChange={(e) => { setConn((c) => ({ ...c, database: e.target.value })); connect(e.target.value); }}>
-                    {[...new Set([source.database, ...source.databases])].map((d) => <option key={d}>{d}</option>)}
-                  </select>
+                  <Select showSearch style={{ width: '100%' }} value={source.database} onChange={(v) => { setConn((c) => ({ ...c, database: v })); connect(v); }}
+                    options={[...new Set([source.database, ...source.databases])].map((d) => ({ value: d, label: d }))} />
                 </Field>
                 <Field label={conn.driver === 'mongodb' ? 'Coleção' : 'Tabela'}>
-                  <select className="input" value={table} onChange={(e) => setTable(e.target.value)}>
-                    <option value="">— escolher —</option>
-                    {source.tables.map((t) => <option key={t.name} value={t.name}>{t.name}{t.rows != null ? ` (${t.rows})` : ''}</option>)}
-                  </select>
+                  <Select showSearch style={{ width: '100%' }} value={table || undefined} placeholder="— escolher —" onChange={setTable}
+                    options={source.tables.map((t) => ({ value: t.name, label: `${t.name}${t.rows != null ? ` (${t.rows})` : ''}` }))} />
                 </Field>
-              </div>
+              </div></AForm>
             </div>
             <div className="mig-arrow"><ArrowRight size={22} /></div>
             <div>
               <div className="section-label">Destino · base de dados movies</div>
-              <Field label="Tabela">
-                <select className="input" value={target} onChange={(e) => setTarget(e.target.value)}>
-                  {targets.map((t) => <option key={t.name} value={t.name}>{t.name}{t.rows != null ? ` (${t.rows})` : ''}</option>)}
-                </select>
-              </Field>
+              <AForm><Field label="Tabela">
+                <Select style={{ width: '100%' }} value={target} onChange={setTarget}
+                  options={targets.map((t) => ({ value: t.name, label: `${t.name}${t.rows != null ? ` (${t.rows})` : ''}` }))} />
+              </Field></AForm>
             </div>
           </div>
         </section>
@@ -240,8 +238,8 @@ export default function Migration() {
           <div className="card-head">
             <h3><GripVertical size={17} />3. Mapear os campos</h3>
             <div className="head-actions">
-              <button className="btn btn-sm btn-ghost" disabled={!fields} onClick={() => { setMapping(fields.suggested || {}); setFixed({}); }}><Wand2 size={14} />Sugerir</button>
-              <button className="btn btn-sm btn-ghost" disabled={!mappedCount} onClick={() => { setMapping({}); setFixed({}); }}><Eraser size={14} />Limpar</button>
+              <Button size="small" disabled={!fields} onClick={() => { setMapping(fields.suggested || {}); setFixed({}); }} icon={<Wand2 size={14} />}>Sugerir</Button>
+              <Button size="small" disabled={!mappedCount} onClick={() => { setMapping({}); setFixed({}); }} icon={<Eraser size={14} />}>Limpar</Button>
             </div>
           </div>
           <div className="map-title">
@@ -250,11 +248,11 @@ export default function Migration() {
             <span><span className="muted">Tabela BD Movies:</span> <b className="mono">{target}</b></span>
             {fields && <span className="muted small">· {fields.total ?? '?'} registos · campos lidos de {fields.sampled} amostras</span>}
           </div>
-          {loading === 'fields' || !fields || !targetInfo ? <div className="loading-block"><Spinner size={22} /></div> : (
+          {loading === 'fields' || !fields || !targetInfo ? <div className="loading-block"><Spin /></div> : (
             <Mapper fields={fields.fields} target={targetInfo} mapping={mapping} setMapping={setMapping} fixed={fixed} setFixed={setFixed} />
           )}
           <div className="test-row">
-            <button className="btn btn-primary" onClick={runPreview} disabled={!!loading || !mappedCount}>{loading === 'preview' ? <Spinner /> : <Search size={15} />}Pré-visualizar</button>
+            <Button type="primary" onClick={runPreview} disabled={(!!loading && loading !== 'preview') || !mappedCount} loading={loading === 'preview'} icon={<Search size={15} />}>Pré-visualizar</Button>
             <span className="small muted">{mappedCount} coluna(s) com origem</span>
           </div>
         </section>
@@ -272,14 +270,14 @@ export default function Migration() {
             {target === 'media' && <Toggle checked={opts.onlyWithFile} onChange={(v) => setOpts((o) => ({ ...o, onlyWithFile: v }))} title="Só importar se o vídeo existir no disco" hint="Evita títulos no site que não tocam." />}
             {target === 'media' && <Toggle checked={opts.downloadImages} onChange={(v) => setOpts((o) => ({ ...o, downloadImages: v }))} title="Descarregar posters e legendas que sejam URLs" hint="São guardados em base64, como pede a tabela media. Desligado, ficam vazios." />}
             <div className="test-row">
-              <button className="btn btn-primary" onClick={start} disabled={running}>{running ? <Spinner /> : <Upload size={15} />}Migrar {preview.total != null ? `${preview.total} registos` : ''}</button>
+              <Button type="primary" onClick={start} loading={running} icon={<Upload size={15} />}>Migrar {preview.total != null ? `${preview.total} registos` : ''}</Button>
             </div>
           </>)}
 
           {job && (
             <div className="mig-job mt">
               <div className="small muted">{job.source} → <b>{job.target}</b></div>
-              <div className="disk-bar"><Progress value={job.state === 'done' ? 100 : pct} state={job.state === 'error' ? 'error' : job.state === 'done' ? 'success' : 'info'} /><span className="mono small">{job.processed}/{job.total}</span></div>
+              <div className="disk-bar"><Progress className="grow" percent={job.state === 'done' ? 100 : Math.round(pct)} showInfo={false} status={job.state === 'error' ? 'exception' : job.state === 'done' ? 'success' : 'active'} /><span className="mono small">{job.processed}/{job.total}</span></div>
               <div className="mig-counts small">
                 {job.state === 'done' && <span className="ok"><CheckCircle2 size={14} />Concluído</span>}
                 {job.state === 'error' && <span className="err"><AlertTriangle size={14} />Falhou</span>}
@@ -288,7 +286,7 @@ export default function Migration() {
                 <span><b>{job.updated}</b> atualizados</span>
                 <span><b>{job.skipped}</b> ignorados</span>
                 {job.noFile > 0 && <span><b>{job.noFile}</b> sem ficheiro</span>}
-                {running && <button className="btn btn-sm btn-danger-ghost" onClick={() => api('/admin/migration/cancel', { method: 'POST' }).then(setJob)}><Ban size={14} />Cancelar</button>}
+                {running && <Button size="small" danger onClick={() => api('/admin/migration/cancel', { method: 'POST' }).then(setJob)} icon={<Ban size={14} />}>Cancelar</Button>}
               </div>
               {job.errors?.length > 0 && <ul className="mig-errors small">{job.errors.map((e, i) => <li key={i}>{e}</li>)}</ul>}
             </div>
@@ -358,7 +356,7 @@ function Mapper({ fields, target, mapping, setMapping, fixed, setFixed }) {
         <div className="map-col-head">
           <span><Database size={14} />Campos de origem <span className="muted">({fields.length})</span></span>
         </div>
-        <div className="search search-sm"><Search size={14} /><input placeholder="Filtrar campos…" value={q} onChange={(e) => setQ(e.target.value)} /></div>
+        <Input size="small" allowClear prefix={<Search size={14} />} placeholder="Filtrar campos…" value={q} onChange={(e) => setQ(e.target.value)} />
         <div className="field-list">
           {list.length === 0 && <div className="small muted pad-s">Sem campos.</div>}
           {list.map((f) => {
@@ -378,7 +376,7 @@ function Mapper({ fields, target, mapping, setMapping, fixed, setFixed }) {
                   <div className="chip-sample">{f.sample ?? <i>vazio</i>}</div>
                 </div>
                 <div className="chip-meta">
-                  <span className="tag">{f.type}</span>
+                  <Tag className="antd-mb-0">{f.type}</Tag>
                   <span className={`fill ${f.filled < 50 ? 'low' : ''}`}>{f.filled}%</span>
                   {cols && <span className="chip-used" title={`Ligado a ${cols.join(', ')}`}><CheckCircle2 size={13} />{cols.length > 1 ? cols.length : ''}</span>}
                 </div>
@@ -411,7 +409,7 @@ function Mapper({ fields, target, mapping, setMapping, fixed, setFixed }) {
                 {isFixed ? (
                   <div className="fixed-input" onClick={(e) => e.stopPropagation()}>
                     <Lock size={13} className="muted" />
-                    <input className="input input-xs" placeholder="valor fixo" value={fixed[c.name] ?? ''} onChange={(e) => setFixed((x) => ({ ...x, [c.name]: e.target.value }))} autoFocus={!fixed[c.name]} />
+                    <Input size="small" placeholder="valor fixo" value={fixed[c.name] ?? ''} onChange={(e) => setFixed((x) => ({ ...x, [c.name]: e.target.value }))} autoFocus={!fixed[c.name]} />
                     <button className="icon-btn icon-xs" title="Tirar valor fixo" onClick={() => { setFixed((x) => { const n = { ...x }; delete n[c.name]; return n; }); setFixedOpen((s) => { const n = new Set(s); n.delete(c.name); return n; }); }}><X size={13} /></button>
                   </div>
                 ) : f ? (
@@ -435,8 +433,8 @@ function Mapper({ fields, target, mapping, setMapping, fixed, setFixed }) {
               <div className="target-col">
                 <div className="target-name">
                   <span className="mono">{c.name}</span>
-                  {c.primary && <span className="tag tag-accent">chave</span>}
-                  {c.required && <span className={`tag ${missing ? 'tag-warn' : ''}`}>obrigatório</span>}
+                  {c.primary && <Tag color="red">chave</Tag>}
+                  {c.required && <Tag color={missing ? 'warning' : undefined}>obrigatório</Tag>}
                   <span className="muted small mono">{c.type}</span>
                 </div>
                 {c.info && <div className="target-info small muted">{c.info}</div>}
@@ -469,41 +467,22 @@ function PreviewCard({ preview, target }) {
         </>)}
       </div>
 
-      {preview.unmappedRequired.length > 0 && <div className="alert alert-warn small mt-s"><AlertTriangle size={14} />Colunas obrigatórias sem origem: <b>{preview.unmappedRequired.join(', ')}</b></div>}
-      {preview.skippedCount > 0 && <div className="alert alert-warn small mt-s"><AlertTriangle size={14} />{preview.skippedCount} registo(s) da amostra vão ser ignorados: {[...new Set(preview.skipped.map((s) => s.reason))].join(' · ')}</div>}
-      {m?.unknownDisks?.length > 0 && <div className="alert alert-warn small mt-s"><AlertTriangle size={14} />Discos que não existem em <b>Discos</b>: {m.unknownDisks.join(', ')} — cria-os lá com o caminho certo, ou põe um valor fixo na coluna disk.</div>}
-      {m?.withoutEpisode > 0 && <div className="alert alert-warn small mt-s"><AlertTriangle size={14} />{m.withoutEpisode} episódio(s) sem temporada/episódio — ficam importados mas sem número.</div>}
+      {preview.unmappedRequired.length > 0 && <Alert className="mt-s" type="warning" showIcon title={<>Colunas obrigatórias sem origem: <b>{preview.unmappedRequired.join(', ')}</b></>} />}
+      {preview.skippedCount > 0 && <Alert className="mt-s" type="warning" showIcon title={`${preview.skippedCount} registo(s) da amostra vão ser ignorados: ${[...new Set(preview.skipped.map((s) => s.reason))].join(' · ')}`} />}
+      {m?.unknownDisks?.length > 0 && <Alert className="mt-s" type="warning" showIcon title={<>Discos que não existem em <b>Discos</b>: {m.unknownDisks.join(', ')} — cria-os lá com o caminho certo, ou põe um valor fixo na coluna disk.</>} />}
+      {m?.withoutEpisode > 0 && <Alert className="mt-s" type="warning" showIcon title={`${m.withoutEpisode} episódio(s) sem temporada/episódio — ficam importados mas sem número.`} />}
       {m?.files.missingSample.length > 0 && (
-        <div className="alert alert-warn small mt-s mig-missing">
-          <AlertTriangle size={14} />
-          <div>
-            Alguns vídeos não foram encontrados no disco (o registo é importado na mesma). Exemplos:
-            <ul>{m.files.missingSample.map((x, i) => <li key={i}><b>{x.name}{x.season != null ? ` ${epCode(x.season, x.episode)}` : ''}</b> → <span className="mono">{x.path}</span></li>)}</ul>
-          </div>
-        </div>
+        <Alert className="mt-s mig-missing" type="warning" showIcon title="Alguns vídeos não foram encontrados no disco (o registo é importado na mesma). Exemplos:"
+          description={<ul>{m.files.missingSample.map((x, i) => <li key={i}><b>{x.name}{x.season != null ? ` ${epCode(x.season, x.episode)}` : ''}</b> → <span className="mono">{x.path}</span></li>)}</ul>} />
       )}
 
       {preview.sample.length === 0 ? <Empty icon={Table2} title="Nenhum registo válido na amostra">Confirma o mapeamento das colunas obrigatórias.</Empty> : (
-        <div className="card table-card mt preview-wrap">
-          <table className="table preview-table">
-            <thead><tr>{cols.map((c) => <th key={c}>{c}</th>)}</tr></thead>
-            <tbody>
-              {preview.sample.map((r, i) => (
-                <tr key={i}>{cols.map((c) => <td key={c} className={`small ${['id', 'imdbid'].includes(c) ? 'mono' : ''}`} title={r[c] ?? ''}>{r[c] ?? <span className="muted">—</span>}</td>)}</tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+        <Table className="mt preview-antd" size="small" pagination={false} scroll={{ x: 'max-content' }} rowKey="__k"
+          dataSource={preview.sample.map((r, i) => ({ ...r, __k: i }))}
+          columns={cols.map((c) => ({ title: c, dataIndex: c, key: c, ellipsis: true, render: (v) => (v == null ? <span className="muted">—</span> : <span className={`small ${['id', 'imdbid'].includes(c) ? 'mono' : ''}`} title={String(v)}>{String(v)}</span>) }))} />
       )}
     </section>
   );
 }
 
-function Toggle({ checked, onChange, title, hint }) {
-  return (
-    <label className="toggle-row">
-      <span className="switch"><input type="checkbox" checked={checked} onChange={(e) => onChange(e.target.checked)} /><span /></span>
-      <span><span className="toggle-title">{title}</span><span className="small muted block">{hint}</span></span>
-    </label>
-  );
-}
+function Toggle({ hint, ...p }) { return <SwitchRow {...p} desc={hint} />; }

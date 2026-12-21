@@ -1360,3 +1360,23 @@ input[type='checkbox'], input[type='radio'] { accent-color: var(--accent); width
   .files li .file-progress { display: none; }
   .files li .w-pct { margin-left: auto; }
 }
+/* Definições, Rede, Procurar, Migração (antd) */
+.conn-antd .conn-target { word-break: break-all; }
+.antd-check-row { margin-bottom: 14px; }
+.antd-mb { margin-bottom: 14px; }
+.tag-click { cursor: pointer; }
+.mesh-new-token .ant-input { flex: 1; min-width: 200px; }
+.mesh-new-token .ant-checkbox-wrapper { white-space: nowrap; }
+.discover-bar .grow { flex: 1; min-width: 260px; }
+.torrent-actions .w-num { width: 64px; text-align: center; }
+.map-source .ant-input-affix-wrapper { margin-bottom: 8px; }
+.preview-antd .ant-table-cell { max-width: 240px; }
+.mig-missing ul { margin: 4px 0 0; padding-left: 18px; }
+@media (max-width: 767px) {
+  .discover-bar .grow { min-width: 0; }
+  .discover-bar .ant-btn { width: 100%; }
+}
+.settings-grid > * { min-width: 0; }
+.form-grid > * { min-width: 0; }
+.aform .ant-form-item-label { white-space: normal; }
+.aform .ant-form-item-label > label { height: auto; }

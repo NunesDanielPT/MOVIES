@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
+import { Alert, App, Button, Input, Modal, Segmented, Spin, Tag } from 'antd';
 import {
   Search, Film, Tv, Star, Settings as Cog, Inbox, AlertTriangle, Magnet, RefreshCw, TrendingUp, X, Layers, History,
 } from 'lucide-react';
@@ -8,7 +9,10 @@ import SeasonBrowser from '../components/SeasonBrowser.jsx';
 import { useDownloadTarget } from '../components/DownloadTarget.jsx';
 import { AvailabilityTags, existsFor } from '../components/Availability.jsx';
 import { api, timeAgo } from '../api.js';
-import { Segmented, Spinner, Empty, useToast, useConfirm, Poster, Modal } from '../components/ui.jsx';
+import { Empty, Poster } from '../components/ui.jsx';
+
+const segIcon = (Icon, label) => <span className="seg-label"><Icon size={14} />{label}</span>;
+const TYPE_OPTS = [{ value: 'all', label: 'Tudo' }, { value: 'movies', label: segIcon(Film, 'Filmes') }, { value: 'series', label: segIcon(Tv, 'Séries') }];
 
 /**
  * Procurar: pesquisa só no IMDb (rápido, cache de 5 min). Cada título tem um botão para ir
@@ -16,9 +20,10 @@ import { Segmented, Spinner, Empty, useToast, useConfirm, Poster, Modal } from '
  * cache de 5 min. Sem pesquisa, mostra o top 10 do IMDb do momento (cache de 1 dia).
  */
 export default function Discover() {
-  const toast = useToast();
+  const { message, modal } = App.useApp();
+  const toast = (text, type = 'success') => message[type === 'error' ? 'error' : 'success'](text);
   const pickTarget = useDownloadTarget();
-  const confirm = useConfirm();
+  const confirm = ({ title, message: content, confirmLabel }) => modal.confirm({ title, content, okText: confirmLabel, cancelText: 'Cancelar' });
   const [q, setQ] = useState('');
   const [type, setType] = useState('all');
   const [data, setData] = useState(null);
@@ -102,31 +107,25 @@ export default function Discover() {
       </div>
 
       <form className="discover-bar" onSubmit={search}>
-        <div className="search grow">
-          <Search size={16} />
-          <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Nome do filme ou série, ou tt1234567" autoFocus enterKeyHint="search" />
-          {q && <button type="button" className="search-clear" onClick={clear} title="Limpar"><X size={14} /></button>}
-        </div>
-        <Segmented
-          value={type}
-          onChange={setType}
-          options={[{ value: 'all', label: 'Tudo' }, { value: 'movies', label: 'Filmes', icon: Film }, { value: 'series', label: 'Séries', icon: Tv }]}
-        />
-        <button className="btn btn-primary" disabled={loading || !q.trim()}>{loading ? <Spinner /> : <Search size={16} />}Procurar</button>
+        <Input className="grow" size="large" prefix={<Search size={16} />} allowClear={{ clearIcon: <X size={14} /> }} value={q}
+          onChange={(e) => (e.type === 'click' && !e.target.value ? clear() : setQ(e.target.value))}
+          placeholder="Nome do filme ou série, ou tt1234567" autoFocus enterKeyHint="search" />
+        <div className="seg-scroll"><Segmented size="large" value={type} onChange={setType} options={TYPE_OPTS} /></div>
+        <Button type="primary" size="large" htmlType="submit" disabled={!q.trim()} loading={loading} icon={<Search size={16} />}>Procurar</Button>
       </form>
 
-      {error && <div className="alert alert-error"><AlertTriangle size={16} />{error}</div>}
+      {error && <Alert className="antd-mb" type="error" showIcon title={error} />}
       {noSources && (
-        <div className="alert alert-warn"><Cog size={16} />Nenhuma fonte de torrents configurada. <Link className="link" to="/definicoes">Definições → Fontes de torrents</Link></div>
+        <Alert className="antd-mb" type="warning" showIcon icon={<Cog size={16} />} title={<>Nenhuma fonte de torrents configurada. <Link className="link" to="/definicoes">Definições → Fontes de torrents</Link></>} />
       )}
 
-      {loading && <div className="loading-block"><Spinner size={22} /><p className="small muted">A procurar no IMDb…</p></div>}
+      {loading && <div className="loading-block"><Spin /><p className="small muted">A procurar no IMDb…</p></div>}
 
       {!loading && data && (
         <>
           <div className="results-head">
             <span className="muted small">{data.results.length} resultado(s) no IMDb para <b className="text">“{lastQ}”</b></span>
-            <button className="btn btn-sm btn-ghost" onClick={clear}><TrendingUp size={14} />Ver o top 10</button>
+            <Button size="small" onClick={clear} icon={<TrendingUp size={14} />}>Ver o top 10</Button>
           </div>
           {data.results.length === 0
             ? <div className="card"><Empty icon={Search} title="Nada encontrado no IMDb">Experimenta outro nome ou o IMDb ID (tt…).</Empty></div>
@@ -137,7 +136,8 @@ export default function Discover() {
       {!loading && !data && <RecentSearches onPick={(r) => search(null, r)} />}
       {!loading && !data && <Trending onOpen={setOpen} />}
 
-      <Modal open={!!open} onClose={() => setOpen(null)} size="lg" title={open?.title} subtitle={open ? `${open.type === 'series' ? 'Série' : 'Filme'}${open.year ? ` · ${open.years || open.year}` : ''} · ${open.imdbid}` : ''}>
+      <Modal open={!!open} onCancel={() => setOpen(null)} footer={null} width={960} destroyOnHidden
+        title={<div className="antd-modal-title">{open?.title}<div className="antd-modal-sub">{open ? `${open.type === 'series' ? 'Série' : 'Filme'}${open.year ? ` · ${open.years || open.year}` : ''} · ${open.imdbid}` : ''}</div></div>}>
         {open && <ResultCard item={open} onDownload={download} onRequest={addRequest} autoLoad bare />}
       </Modal>
     </div>
@@ -158,7 +158,7 @@ function RecentSearches({ onPick }) {
     <section className="recent-searches">
       <div className="trending-head">
         <h2><History size={18} />Últimas pesquisas</h2>
-        <button className="btn btn-sm btn-ghost" onClick={clearAll}><X size={14} />Limpar</button>
+        <Button size="small" onClick={clearAll} icon={<X size={14} />}>Limpar</Button>
       </div>
       <div className="recent-list">
         {items.map((r) => (
@@ -192,10 +192,10 @@ function Trending({ onOpen }) {
     <section className="trending">
       <div className="trending-head">
         <h2><TrendingUp size={18} />Top 10 do momento no IMDb</h2>
-        <Segmented value={type} onChange={setType} options={[{ value: 'movies', label: 'Filmes', icon: Film }, { value: 'series', label: 'Séries', icon: Tv }]} />
+        <Segmented value={type} onChange={setType} options={TYPE_OPTS.slice(1)} />
       </div>
-      {state.loading && <div className="loading-block"><Spinner size={20} /></div>}
-      {!state.loading && state.error && <div className="alert alert-warn"><AlertTriangle size={16} />Não foi possível obter o top 10: {state.error}</div>}
+      {state.loading && <div className="loading-block"><Spin /></div>}
+      {!state.loading && state.error && <Alert type="warning" showIcon title={`Não foi possível obter o top 10: ${state.error}`} />}
       {!state.loading && !state.error && state.items.length === 0 && <div className="card"><Empty icon={TrendingUp} title="Sem sugestões de momento" /></div>}
       {!state.loading && state.items.length > 0 && (
         <div className="trend-grid">
@@ -212,7 +212,7 @@ function Trending({ onOpen }) {
                   <span>{it.years || it.year || ''}</span>
                   {it.imdbrating && <span className="imdb-r"><Star size={11} fill="currentColor" />{it.imdbrating.split('/')[0]}</span>}
                 </div>
-                <button className="btn btn-sm btn-block" onClick={() => onOpen(it)}><Magnet size={13} />Procurar torrents</button>
+                <Button size="small" block onClick={() => onOpen(it)} icon={<Magnet size={13} />}>Procurar torrents</Button>
               </div>
             </article>
           ))}
@@ -276,7 +276,7 @@ function ResultCard({ item: base, onDownload, onRequest, autoLoad = false, bare 
           <div className="result-title">
             {!bare && <h3>{item.title} <span className="muted">{item.years || item.year || ''}</span></h3>}
             <div className="result-meta small muted">
-              <span className="tag">{isSeries ? 'Série' : 'Filme'}</span>
+              <Tag className="antd-mb-0">{isSeries ? 'Série' : 'Filme'}</Tag>
               <a className="link mono" href={`https://www.imdb.com/title/${item.imdbid}/`} target="_blank" rel="noreferrer">{item.imdbid}</a>
               {item.imdbrating && <span className="imdb-r"><Star size={12} fill="currentColor" />{String(item.imdbrating).split('/')[0]}</span>}
               {item.genre && <span>{item.genre}</span>}
@@ -285,15 +285,15 @@ function ResultCard({ item: base, onDownload, onRequest, autoLoad = false, bare 
           </div>
           <div className="result-flags">
             <AvailabilityTags item={item} />
-            {item.request && <span className="tag tag-warn"><Inbox size={11} />{REQ_LABEL[item.request.status] || 'Nos pedidos'}</span>}
+            {item.request && <Tag color="warning" className="antd-tag-icon"><Inbox size={11} />{REQ_LABEL[item.request.status] || 'Nos pedidos'}</Tag>}
           </div>
         </div>
 
         {isSeries && (
           <div className="torrent-actions">
-            <button className={`btn btn-sm ${browse ? 'btn-ghost' : 'btn-primary'}`} onClick={() => setBrowse((v) => !v)}>
-              <Layers size={14} />{browse ? 'Esconder temporadas' : 'Temporadas e episódios'}
-            </button>
+            <Button size="small" type={browse ? 'default' : 'primary'} onClick={() => setBrowse((v) => !v)} icon={<Layers size={14} />}>
+              {browse ? 'Esconder temporadas' : 'Temporadas e episódios'}
+            </Button>
             <span className="small muted">vê a lista do IMDb, o que já tens e procura a temporada inteira ou os episódios em falta</span>
           </div>
         )}
@@ -301,26 +301,26 @@ function ResultCard({ item: base, onDownload, onRequest, autoLoad = false, bare 
 
         <div className="torrent-actions">
           {isSeries && <>
-            <input className="input w-num" inputMode="numeric" value={season} onChange={(e) => setSeason(e.target.value.replace(/\D/g, ''))} placeholder="Temp." title="Temporada (opcional)" />
-            <input className="input w-num" inputMode="numeric" value={episode} onChange={(e) => setEpisode(e.target.value.replace(/\D/g, ''))} placeholder="Ep." title="Episódio (opcional)" />
+            <Input size="small" className="w-num" inputMode="numeric" value={season} onChange={(e) => setSeason(e.target.value.replace(/\D/g, ''))} placeholder="Temp." title="Temporada (opcional)" />
+            <Input size="small" className="w-num" inputMode="numeric" value={episode} onChange={(e) => setEpisode(e.target.value.replace(/\D/g, ''))} placeholder="Ep." title="Episódio (opcional)" />
           </>}
-          <button className={`btn btn-sm ${isSeries ? 'btn-ghost' : 'btn-primary'}`} onClick={() => loadTorrents(false)} disabled={loading}>
-            {loading ? <Spinner size={14} /> : <Magnet size={14} />}{tor ? 'Procurar de novo' : isSeries ? 'Pesquisa livre' : 'Procurar torrents'}
-          </button>
+          <Button size="small" type={isSeries ? 'default' : 'primary'} onClick={() => loadTorrents(false)} loading={loading} icon={<Magnet size={14} />}>
+            {tor ? 'Procurar de novo' : isSeries ? 'Pesquisa livre' : 'Procurar torrents'}
+          </Button>
           {tor && !loading && (
-            <button className="btn btn-sm btn-ghost" onClick={() => loadTorrents(true)} title="Ignorar a cache e perguntar de novo às fontes"><RefreshCw size={13} />Atualizar</button>
+            <Button size="small" onClick={() => loadTorrents(true)} title="Ignorar a cache e perguntar de novo às fontes" icon={<RefreshCw size={13} />}>Atualizar</Button>
           )}
           {tor?.checkedAt && !loading && <span className="small dim">verificado às {new Date(tor.checkedAt).toLocaleTimeString('pt-PT', { hour: '2-digit', minute: '2-digit' })}</span>}
         </div>
 
-        {loading && <div className="small muted torrent-loading"><Spinner size={14} />A procurar nas fontes de torrents…</div>}
+        {loading && <div className="small muted torrent-loading"><Spin size="small" />A procurar nas fontes de torrents…</div>}
 
         {!loading && tor && (tor.torrents.length === 0 ? (
           <div className="no-torrents">
             <span className="muted">Sem torrents disponíveis{tor.errors?.length ? '' : ' nas fontes configuradas'}.</span>
             {item.request
               ? <span className="small muted">Já está nos pedidos — a página Pedidos verifica de novo sempre que a abres.</span>
-              : <button className="btn btn-sm btn-primary" onClick={request}><Inbox size={14} />Adicionar aos pedidos</button>}
+              : <Button size="small" type="primary" onClick={request} icon={<Inbox size={14} />}>Adicionar aos pedidos</Button>}
           </div>
         ) : (
           <TorrentGroups torrents={tor.torrents} onDownload={download} existsFor={(t) => existsFor(item, t)} />

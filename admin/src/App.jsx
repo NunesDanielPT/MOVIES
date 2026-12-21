@@ -9,10 +9,6 @@ import {
 } from 'lucide-react';
 import { api, auth, setUnauthorizedHandler, formatSpeed, SITE_URL } from './api.js';
 import Login from './pages/Login.jsx';
-import Settings from './pages/Settings.jsx';
-import Discover from './pages/Discover.jsx';
-import Migration from './pages/Migration.jsx';
-import Mesh from './pages/Mesh.jsx';
 import { Spinner } from './components/ui.jsx';
 
 /**
@@ -37,6 +33,10 @@ const Traffic = antdPage(() => import('./pages/Traffic.jsx'));
 const Torrents = antdPage(() => import('./pages/Torrents.jsx'));
 const Library = antdPage(() => import('./pages/Library.jsx'));
 const Disks = antdPage(() => import('./pages/Disks.jsx'));
+const Settings = antdPage(() => import('./pages/Settings.jsx'));
+const Discover = antdPage(() => import('./pages/Discover.jsx'));
+const Migration = antdPage(() => import('./pages/Migration.jsx'));
+const Mesh = antdPage(() => import('./pages/Mesh.jsx'));
 // a versão clássica usa a tabela de dispositivos da Segurança (antd), por isso também vem dentro do tema
 const UsersClassic = antdPage(() => import('./pages/UsersClassic.jsx'));
 
