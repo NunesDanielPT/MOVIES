@@ -362,6 +362,57 @@ export function startSubsTask({ label, run }) {
   return job;
 }
 
+/* ---- trabalhos automáticos (análise da biblioteca, línguas, IMDb, GitHub, limpezas…): só para aparecerem em Tarefas ---- */
+
+const BG_KEEP = 5; // de cada tipo, só as últimas terminadas ficam na lista (as limpezas de hora a hora não enchem Tarefas)
+
+function pruneBg(kind) {
+  const old = [...jobs.values()]
+    .filter((j) => j.bg && j.kind === kind && j.state !== 'running' && j.state !== 'queued')
+    .sort((a, b) => (b.updatedAt || '').localeCompare(a.updatedAt || ''));
+  for (const j of old.slice(BG_KEEP)) jobs.delete(j.id);
+}
+
+/**
+ * Uma tarefa que já está a correr noutro sítio (o trabalho é de quem a chama; isto só a mostra em Tarefas).
+ *  kind: compat · lang · imdb · github · cleanup · sizes   total: quantos passos (0 = sem percentagem)
+ *  stop: () => void — se existir, a tarefa pode ser parada no painel
+ * → { job, step(texto), progress(p, fase), total(n), note(texto), done(resumo), fail(erro), stopped() }
+ */
+export function bgTask({ kind, label, total = 0, stop = null, mediaId = null }) {
+  const now = new Date().toISOString();
+  const job = {
+    id: crypto.randomUUID(), kind, bg: true, label, mode: kind, state: 'running', progress: 0, error: null, mediaId,
+    count: 0, steps: total || 0, phase: null, method: null, createdAt: now, startedAt: now, updatedAt: now,
+  };
+  jobs.set(job.id, job);
+  let stoppedFlag = false;
+  if (stop) stoppers.set(job.id, () => { stoppedFlag = true; try { stop(); } catch { /* */ } finish({ state: 'cancelled', error: null }); });
+  const finish = (patch) => {
+    if (job.state !== 'running') return;
+    stoppers.delete(job.id);
+    update(job, patch);
+    pruneBg(kind);
+  };
+  const pct = () => (job.steps ? Math.min(99.9, Math.round((job.count / job.steps) * 1000) / 10) : job.progress);
+  return {
+    job,
+    stopped: () => stoppedFlag,
+    total(n) { job.steps = Math.max(Number(n) || 0, job.count); update(job, { progress: pct() }); },
+    step(phase) { job.count++; if (job.count > job.steps && job.steps) job.steps = job.count; update(job, { progress: pct(), phase: phase ?? job.phase }); },
+    progress(p, phase) { update(job, { progress: Math.round(Math.min(99.9, p) * 10) / 10, ...(phase !== undefined ? { phase } : {}) }); },
+    note(method) { update(job, { method }); },
+    done(method) { finish({ state: 'done', progress: 100, phase: null, ...(method !== undefined ? { method } : {}) }); },
+    fail(err) { finish({ state: 'error', error: String(err?.message || err).slice(0, 300) }); },
+  };
+}
+
+/** uma tarefa curta de uma vez: corre fn(handle) e regista o resultado (o que fn devolver fica como resumo) */
+export async function bgOnce({ kind, label }, fn) {
+  const t = bgTask({ kind, label });
+  try { const r = await fn(t); t.done(typeof r === 'string' ? r : undefined); return r; } catch (e) { t.fail(e); throw e; }
+}
+
 /* ---- fila da deteção de intro/créditos (lib/detect.js): uma de cada vez, visível em Tarefas ---- */
 const markersQueue = [];
 let markersRunning = false;

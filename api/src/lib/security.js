@@ -11,6 +11,7 @@ import { S } from '../settings.js';
 import { config } from '../config.js';
 import { newId, HttpError } from './util.js';
 import { writeAudit } from './audit.js';
+import { bgOnce } from './jobs.js';
 
 /* ---------------- utilitários ---------------- */
 
@@ -430,6 +431,7 @@ export const hooks = { cutDevice: () => {}, cutUser: () => {}, liveDeviceIds: ()
 
 async function housekeeping() {
   const sec = S.security;
+  let revoked = 0;
   if (sec.inactiveDays > 0) {
     const before = new Date(Date.now() - sec.inactiveDays * 864e5);
     const [rows] = await pool.query(
@@ -438,12 +440,14 @@ async function housekeeping() {
     );
     for (const r of rows) await setDeviceStatus(r.id, 'revoked');
     if (rows.length) console.log(`[security] ${rows.length} dispositivo(s) inativo(s) desligado(s)`);
+    revoked = rows.length;
   }
   await pool.query('DELETE FROM user_ips WHERE last_seen < ?', [new Date(Date.now() - 90 * 864e5)]);
   await pool.query('DELETE FROM security_alerts WHERE ts < ?', [new Date(Date.now() - 180 * 864e5)]);
   await pool.query("DELETE FROM devices WHERE status = 'revoked' AND COALESCE(last_seen, created_at) < ?", [new Date(Date.now() - 180 * 864e5)]);
   for (const [k, v] of alertDedupe) if (v < Date.now()) alertDedupe.delete(k);
   for (const [k, v] of blockedIps) if (v < Date.now()) blockedIps.delete(k);
+  return revoked ? `${revoked} dispositivo(s) inativo(s) desligado(s)` : 'nada a desligar';
 }
 
 let started = false;
@@ -451,6 +455,8 @@ export function startSecurity() {
   if (started) return;
   started = true;
   setInterval(() => flushDevices().catch(() => {}), 60e3).unref();
-  setTimeout(() => housekeeping().catch((e) => console.warn('[security]', e.message)), 30e3).unref();
-  setInterval(() => housekeeping().catch((e) => console.warn('[security]', e.message)), 3600e3).unref();
+  const run = () => bgOnce({ kind: 'cleanup', label: 'Automático · Limpeza de segurança (dispositivos inativos, IPs e alertas antigos)' }, housekeeping)
+    .catch((e) => console.warn('[security]', e.message));
+  setTimeout(run, 30e3).unref();
+  setInterval(run, 3600e3).unref();
 }

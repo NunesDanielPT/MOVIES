@@ -1,11 +1,22 @@
 import { useEffect, useMemo, useState } from 'react';
-import { ListChecks, CheckCircle2, AlertTriangle, Clock, Square, Ban, Copy, Wand2, Captions, Clapperboard } from 'lucide-react';
+import { CheckCircle2, AlertTriangle, Clock, Square, Ban, Copy, Wand2, Captions, Clapperboard, ScanSearch, Languages, Film, GitPullRequest, Eraser, AudioLines } from 'lucide-react';
 import { App, Button, Card, Empty, Form, Popconfirm, Progress, Segmented, Select, Spin, Tag } from 'antd';
 import { api, timeAgo, formatBytes } from '../api.js';
 import ResponsiveTable from '../components/ResponsiveTable.jsx';
 
-const KIND = { file: { label: 'Cópia', icon: Copy }, subs: { label: 'Legenda', icon: Captions }, convert: { label: 'Conversão', icon: Wand2 }, markers: { label: 'Intro/créditos', icon: Clapperboard } };
-const kindOf = (j) => (j.kind === 'file' ? 'file' : j.kind === 'subs' ? 'subs' : j.kind === 'markers' ? 'markers' : 'convert');
+const KIND = {
+  file: { label: 'Cópia', icon: Copy },
+  subs: { label: 'Legenda', icon: Captions },
+  whisper: { label: 'Legenda · Whisper', icon: AudioLines },
+  convert: { label: 'Conversão', icon: Wand2 },
+  markers: { label: 'Intro/créditos', icon: Clapperboard },
+  compat: { label: 'Análise', icon: ScanSearch },
+  lang: { label: 'Língua · Whisper', icon: Languages },
+  imdb: { label: 'IMDb', icon: Film },
+  github: { label: 'GitHub', icon: GitPullRequest },
+  cleanup: { label: 'Limpeza', icon: Eraser },
+};
+const kindOf = (j) => (j.kind === 'subs' && /whisper/i.test(j.label || '') ? 'whisper' : KIND[j.kind] ? j.kind : 'convert');
 
 /** Tarefas: cópias para a biblioteca, conversões e legendas embutidas (filas separadas) */
 export default function Tasks() {
@@ -59,6 +70,7 @@ export default function Tasks() {
   const list = (jobs || []).filter((j) => filter === 'all'
     || (filter === 'active' && (j.state === 'running' || j.state === 'queued'))
     || (filter === 'done' && j.state === 'done')
+    || (filter === 'auto' && isAuto(j))
     || (filter === 'error' && (j.state === 'error' || j.state === 'cancelled')));
 
   return (
@@ -66,7 +78,7 @@ export default function Tasks() {
       <div className="page-head">
         <div>
           <h1>Tarefas</h1>
-          <p className="muted">Cópias/movimentos para a biblioteca (importações dos torrents, mudanças de disco), extração das legendas embutidas (.mkv, uma de cada vez) e conversões para MP4 — cada uma na sua fila. Podes parar a que está a correr ou tirar uma da fila; o ficheiro original fica intacto.</p>
+          <p className="muted">Tudo o que corre em segundo plano: cópias para a biblioteca, conversões, legendas (embutidas, online e geradas pelo Whisper), intro/créditos e os trabalhos automáticos — análise da biblioteca, língua dos títulos (IMDb e Whisper), Novidades do GitHub e limpezas. Podes parar a que está a correr ou tirar uma da fila; o ficheiro original fica intacto. Os automáticos parados voltam sozinhos mais tarde.</p>
         </div>
       </div>
 
@@ -90,7 +102,8 @@ export default function Tasks() {
               { value: 'all', label: `Todas (${jobs?.length || 0})` },
               { value: 'active', label: `A decorrer / na fila (${counts.running + counts.queued})` },
               { value: 'done', label: `Concluídas (${counts.done})` },
-              { value: 'error', label: `Erros / paradas (${(jobs || []).length - counts.running - counts.queued - counts.done})` },
+              { value: 'auto', label: `Automáticas (${(jobs || []).filter(isAuto).length})` },
+            { value: 'error', label: `Erros / paradas (${(jobs || []).length - counts.running - counts.queued - counts.done})` },
             ]}
           />
         </div>
@@ -115,17 +128,20 @@ const STATE_ICON = {
   queued: <Clock size={15} className="muted" />,
 };
 
+const isAuto = (j) => /^Automático/.test(j.label || '');
+
 const queuedText = (j, pos) => (j.kind === 'file' ? `na fila de cópia${pos[j.id] ? ` · ${pos[j.id]}.º` : ''}` : j.kind === 'subs' ? 'na fila de legendas' : j.kind === 'markers' ? 'na fila da deteção' : 'na fila de conversão');
 
 /** barra de progresso pequena + estado em texto (é a coluna que fica visível no telemóvel) */
 function JobProgress({ j, pos }) {
-  if (j.state === 'running' && j.kind === 'subs') return <span className="small muted">a ler o ficheiro…</span>;
+  // legenda embutida (sem progresso) e trabalhos sem passos (GitHub, limpezas): só "a correr"
+  if (j.state === 'running' && !j.progress && (j.kind === 'subs' || j.bg)) return <span className="small muted">{j.kind === 'subs' && !j.phase ? 'a ler o ficheiro…' : 'a correr…'}</span>;
   if (j.state === 'running') {
     const pct = Math.min(100, j.progress || 0);
     return (
       <div className="job-prog">
         <Progress percent={pct} showInfo={false} size="small" strokeColor="#4ea1ff" />
-        <span className="small mono">{pct.toFixed(j.kind === 'file' ? 0 : 1)}%</span>
+        <span className="small mono">{j.bg && j.steps ? `${j.count}/${j.steps}` : `${pct.toFixed(j.kind === 'file' ? 0 : 1)}%`}</span>
       </div>
     );
   }
@@ -163,8 +179,8 @@ function jobColumns({ pos, cancelTask }) {
           ) : null,
           j.state === 'error' && j.error ? <span key="er" className="err small" title={j.error}>{j.error}</span> : null,
           j.warning ? <span key="wa" className="small warn" title={j.warning}><AlertTriangle size={13} />{j.warning}</span> : null,
-          j.state === 'running' && j.phase ? <Tag key="ph">{j.phase}</Tag> : null,
-          j.method ? <Tag key="me">{j.method}</Tag> : null,
+          j.state === 'running' && j.phase ? <Tag key="ph" className="job-tag-wrap" title={j.phase}>{j.phase}</Tag> : null,
+          j.method ? <Tag key="me" className="job-tag-wrap" title={j.method}>{j.method}</Tag> : null,
         ].filter(Boolean);
         return bits.length ? <div className="job-details">{bits}</div> : null;
       },

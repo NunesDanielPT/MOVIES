@@ -191,6 +191,14 @@ def translate_lines(lines, to, src="en"):
     return [x.replace("\u2047", "").strip() for x in run_model("en-pt", lines)]
 
 
+def pad_or_trim_frames(feats, frames):
+    """espectrograma com exatamente 30 s (o que o codificador do Whisper espera)"""
+    import numpy as np
+    if feats.shape[-1] >= frames:
+        return feats[..., :frames]
+    return np.pad(feats, [(0, 0)] * (feats.ndim - 1) + [(0, frames - feats.shape[-1])])
+
+
 class Handler(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.0"  # a resposta acaba quando a ligação fecha (streaming sem Content-Length)
 
@@ -298,6 +306,36 @@ class Handler(BaseHTTPRequestHandler):
         log(f"tradução {src}→{to}: {len(lines)} frases em {time.time() - t0:.1f} s")
         self.send_json(200, {"lines": out})
 
+    @staticmethod
+    def detect_windows(model, path, max_windows):
+        """língua em várias janelas de 30 s só com voz (o VAD tira música e silêncios) → média por língua.
+        O faster-whisper sozinho só olha para os primeiros 30 s com voz; aqui conta o bocado inteiro."""
+        import numpy as np
+        from faster_whisper.audio import decode_audio
+        from faster_whisper.vad import get_speech_timestamps, collect_chunks, VadOptions
+        fe = model.feature_extractor
+        audio = decode_audio(path, sampling_rate=fe.sampling_rate)
+        speech = get_speech_timestamps(audio, VadOptions(min_silence_duration_ms=500))
+        if speech:
+            chunks, _ = collect_chunks(audio, speech)
+            audio = np.concatenate(chunks, axis=0)
+        n = fe.n_samples  # 30 s
+        voice_s = len(audio) / fe.sampling_rate
+        windows = [audio[i:i + n] for i in range(0, len(audio), n)][:max_windows]
+        windows = [w for w in windows if len(w) >= fe.sampling_rate * 8 or len(windows) == 1]  # pedaços de < 8 s de voz não contam
+        totals, per = {}, []
+        for w in windows:
+            feats = fe(w)
+            enc = model.encode(pad_or_trim_frames(feats, fe.nb_max_frames))
+            res = model.model.detect_language(enc)[0]
+            probs = [(tok[2:-2], p) for tok, p in res]
+            per.append(probs[0])
+            for code, p in probs:
+                totals[code] = totals.get(code, 0.0) + p
+        k = max(len(windows), 1)
+        ranked = sorted(((c, p / k) for c, p in totals.items()), key=lambda x: -x[1])
+        return ranked, per, voice_s
+
     def do_detect(self, u):
         """língua falada num bocado de som (≈ 1 min): só a deteção do Whisper, sem transcrever.
         Ocupado com uma legenda → 409 (a API tenta mais tarde; isto nunca passa à frente)."""
@@ -321,15 +359,21 @@ class Handler(BaseHTTPRequestHandler):
             try:
                 model = get_model(name)
                 t0 = time.time()
-                # a língua é detetada logo ao começar (nos primeiros 30 s com voz, por isso o VAD);
-                # os segmentos são um gerador e nunca são pedidos: não se transcreve nada
-                _, info = model.transcribe(path, beam_size=1, vad_filter=True, vad_parameters={"min_silence_duration_ms": 500})
-                top = sorted(info.all_language_probs or [], key=lambda x: -x[1])[:3]
-                log(f"deteção {name}: {info.language} ({info.language_probability:.2f}) em {time.time() - t0:.1f} s")
+                windows = max(1, min(int(q.get("windows") or 4), 10))
+                try:
+                    ranked, per, voice = self.detect_windows(model, path, windows)
+                except Exception as e:  # versão do faster-whisper diferente: deteção simples (primeiros 30 s com voz)
+                    log("deteção por janelas falhou, a usar a simples:", e)
+                    _, info = model.transcribe(path, beam_size=1, vad_filter=True, vad_parameters={"min_silence_duration_ms": 500})
+                    ranked, per, voice = sorted(info.all_language_probs or [], key=lambda x: -x[1]), [(info.language, info.language_probability)], None
+                lang, prob = ranked[0] if ranked else (None, 0.0)
+                log(f"deteção {name}: {lang} ({prob:.2f}) em {len(per)} janela(s) {[f'{c} {p:.2f}' for c, p in per]} em {time.time() - t0:.1f} s")
                 self.send_json(200, {
-                    "language": info.language,
-                    "probability": round(info.language_probability, 3),
-                    "top": [[c, round(p, 3)] for c, p in top],
+                    "language": lang,
+                    "probability": round(prob, 3),  # média das janelas
+                    "top": [[c, round(p, 3)] for c, p in ranked[:3]],
+                    "windows": [[c, round(p, 3)] for c, p in per],  # a melhor de cada janela de 30 s
+                    "voice_seconds": round(voice, 1) if voice is not None else None,
                     "model": name,
                 })
             except Exception as e:

@@ -9,6 +9,7 @@ import { pool } from '../db.js';
 import { getTitle } from './imdb.js';
 import { imageUrlToDataUri } from './omdb.js';
 import { invalidateCatalog } from './cache.js';
+import { bgTask } from './jobs.js';
 
 const state = { job: null };
 export const imdbBulkStatus = () => (state.job ? { ...state.job, cancel: undefined } : null);
@@ -40,6 +41,11 @@ export async function startImdbBulk({ fields = 'missing', posters = 'missing', t
     current: null, errors: [], cancel: false,
   };
   state.job = job;
+  const kindLabel = type === 'movies' ? 'filmes' : type === 'series' ? 'séries' : 'filmes e séries';
+  const task = bgTask({
+    kind: 'imdb', label: `Atualizar do IMDb (${kindLabel}${fields === 'all' ? ', substituir dados' : ', só o que falta'})`, total: list.length,
+    stop: () => { job.cancel = true; },
+  });
 
   (async () => {
     let i = 0;
@@ -47,6 +53,7 @@ export async function startImdbBulk({ fields = 'missing', posters = 'missing', t
       while (i < list.length && !job.cancel) {
         const [imdbid, items] = list[i++];
         job.current = items[0].name;
+        task.progress(task.job.progress, `${items[0].name} (${imdbid})`);
         try {
           const t = await getTitle(imdbid);
           let poster = null;
@@ -73,13 +80,15 @@ export async function startImdbBulk({ fields = 'missing', posters = 'missing', t
           if (job.errors.length < 100) job.errors.push(`${items[0].name} (${imdbid}): ${e.message}`);
         }
         job.processed++;
+        task.step();
         await new Promise((r) => setTimeout(r, 250)); // não massacrar o IMDb/OMDb
       }
     };
     await Promise.all([worker(), worker(), worker()]);
     job.state = job.cancel ? 'cancelled' : 'done';
+    if (!job.cancel) task.done([`${job.updated} atualizado(s)`, `${job.unchanged} sem mudanças`, job.failed && `${job.failed} com erro`].filter(Boolean).join(' · '));
   })()
-    .catch((e) => { job.state = 'error'; job.errors.unshift(e.message); })
+    .catch((e) => { job.state = 'error'; job.errors.unshift(e.message); task.fail(e); })
     .finally(() => { job.finishedAt = new Date().toISOString(); job.current = null; });
 
   return imdbBulkStatus();

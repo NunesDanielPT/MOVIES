@@ -9,6 +9,7 @@ import { Transform, pipeline } from 'node:stream';
 import { pool } from '../db.js';
 import { S } from '../settings.js';
 import { clientIp, getUserSec, httpError, raiseAlert, locate, hooks } from './security.js';
+import { bgOnce } from './jobs.js';
 
 const GiB = 1024 ** 3;
 const ACTIVE_MS = 90e3; // um ecrã conta como "a ver" até 90 s depois do último pedido/heartbeat
@@ -220,7 +221,8 @@ async function flush() {
 }
 
 async function cleanup() {
-  await pool.query('DELETE FROM play_sessions WHERE started_at < ?', [new Date(Date.now() - S.traffic.retentionDays * 864e5)]);
+  const [r] = await pool.query('DELETE FROM play_sessions WHERE started_at < ?', [new Date(Date.now() - S.traffic.retentionDays * 864e5)]);
+  return `${r.affectedRows} registo(s) com mais de ${S.traffic.retentionDays} dias apagado(s)`;
 }
 
 /* ---------------- ao vivo ---------------- */
@@ -380,6 +382,7 @@ export function startTraffic() {
   if (started) return;
   started = true;
   setInterval(() => flush().catch((e) => console.warn('[traffic]', e.message)), 20e3).unref();
-  setTimeout(() => cleanup().catch(() => {}), 60e3).unref();
-  setInterval(() => cleanup().catch(() => {}), 6 * 3600e3).unref();
+  const run = () => bgOnce({ kind: 'cleanup', label: 'Automático · Limpeza do histórico de visualizações antigo' }, cleanup).catch(() => {});
+  setTimeout(run, 60e3).unref();
+  setInterval(run, 6 * 3600e3).unref();
 }
