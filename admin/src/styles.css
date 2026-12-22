@@ -471,7 +471,17 @@ input[type='checkbox'], input[type='radio'] { accent-color: var(--accent); width
 
 /* ---------- definições ---------- */
 .settings-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
-.test-row { display: flex; align-items: center; gap: 14px; margin-top: 14px; }
+.test-row { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 14px; margin-top: 14px; }
+.settings-grid > * { min-width: 0; }
+/* botões com texto comprido (ex.: "Procurar para todos os títulos sem legenda") passam a 2 linhas em vez de alargar a página */
+.settings-grid .ant-btn { max-width: 100%; white-space: normal; height: auto; min-height: 32px; text-align: left; }
+.settings-grid .mono { overflow-wrap: anywhere; }
+@media (max-width: 640px) {
+  .settings-grid .form-grid, .settings-grid .form-grid.cols-4 { grid-template-columns: minmax(0, 1fr); }
+  .settings-grid .form-grid > * { grid-column: auto; }
+  .settings-grid .card.pad { padding: 16px 14px; }
+  .settings-grid .section-title { font-size: 15px; }
+}
 .disk-edit { display: grid; gap: 8px; margin-top: 14px; }
 .disk-row { display: grid; grid-template-columns: 160px 1fr auto 200px 32px; gap: 10px; align-items: center; }
 .disk-status { display: flex; align-items: center; gap: 8px; }
@@ -532,7 +542,9 @@ input[type='checkbox'], input[type='radio'] { accent-color: var(--accent); width
 
 /* ---------- discos ---------- */
 .disk-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(460px, 1fr)); gap: 16px; }
-.disk-card { display: grid; gap: 16px; }
+.disk-card { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }
+.disk-card > * { min-width: 0; }
+.spark-legend { flex-wrap: wrap; }
 .disk-card.offline { border-color: rgba(255, 77, 94, 0.35); }
 .disk-card-head { display: flex; align-items: center; gap: 12px; }
 .disk-card-head h3 { margin: 0; display: flex; align-items: center; gap: 8px; font-size: 17px; }
