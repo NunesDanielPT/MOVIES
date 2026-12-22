@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Activity, CalendarDays, CalendarRange, Radio, Download, Gauge, Users as UsersIcon, Film, Clock, MonitorSmartphone, KeyRound, Table2, BarChart3, Wifi } from 'lucide-react';
-import { App, Button, Segmented, Spin, Table, Tag } from 'antd';
+import { App, Button, Card, Segmented, Spin, Table, Tag } from 'antd';
+import BigStat, { StatRow } from '../components/BigStat.jsx';
 import { api, API_BASE, auth, formatBytes, formatSpeed, timeAgo } from '../api.js';
 import { Empty } from '../components/ui.jsx';
 import ResponsiveTable from '../components/ResponsiveTable.jsx';
@@ -69,15 +70,12 @@ export default function Traffic() {
 
       {!d ? <div className="loading-block"><Spin /></div> : (
         <>
-          <div className="stats">
-            <Stat icon={Activity} label="Hoje" value={formatBytes(d.totals.today)} />
-            <Stat icon={CalendarDays} label="Este mês" value={formatBytes(d.totals.month)} />
-            <Stat icon={CalendarRange} label={`Últimos ${d.days} dias`} value={formatBytes(d.totals.period)} />
-            <Link to="/seguranca?tab=live" className="stat stat-link">
-              <div className="stat-icon"><Radio size={18} /></div>
-              <div><div className="stat-value">{d.live.count}</div><div className="stat-label">a ver agora<span className="muted"> · {formatSpeed(d.live.rate)}</span></div></div>
-            </Link>
-          </div>
+          <StatRow>
+            <BigStat icon={Activity} label="Hoje" value={formatBytes(d.totals.today)} />
+            <BigStat icon={CalendarDays} label="Este mês" value={formatBytes(d.totals.month)} />
+            <BigStat icon={CalendarRange} label={`Últimos ${d.days} dias`} value={formatBytes(d.totals.period)} />
+            <BigStat icon={Radio} label="a ver agora" value={d.live.count} sub={formatSpeed(d.live.rate)} to="/seguranca?tab=live" />
+          </StatRow>
 
           <div className="limits-bar small muted mb">
             <Gauge size={14} />
@@ -85,7 +83,7 @@ export default function Traffic() {
             <Link to="/seguranca?tab=settings" className="ml-auto"><KeyRound size={13} /> Alterar</Link>
           </div>
 
-          <section className="card pad mb">
+          <Card className="mb">
             <div className="chart-head">
               <h3 className="section-title"><BarChart3 size={17} />Tráfego por dia</h3>
               <Segmented value={view} onChange={setView} options={[{ value: 'chart', label: 'Gráfico', icon: <BarChart3 size={14} /> }, { value: 'table', label: 'Tabela', icon: <Table2 size={14} /> }]} />
@@ -107,29 +105,27 @@ export default function Traffic() {
                 ]}
               />
             )}
-          </section>
+          </Card>
 
           <div className="settings-grid mb">
-            <section className="card pad">
-              <h3 className="section-title"><Clock size={17} />Horas de maior uso</h3>
+            <Card title={<span className="antd-card-title"><Clock size={17} />Horas de maior uso</span>}>
               <Bars data={hours.map((x) => ({ key: x.h, value: x.sessions, label: `${x.h}h`, tip: <><b>{x.h}h–{x.h + 1}h</b><div>{x.sessions} sessões · {formatBytes(x.bytes)}</div></> }))} fmt={(v) => `${v}`} every={3} height={150} />
-            </section>
-            <section className="card pad">
-              <h3 className="section-title"><MonitorSmartphone size={17} />Por tipo de acesso</h3>
+            </Card>
+            <Card title={<span className="antd-card-title"><MonitorSmartphone size={17} />Por tipo de acesso</span>}>
               {kinds.length === 0 ? <p className="muted small">Sem tráfego neste período.</p> : (
                 <HBars rows={kinds.map(([k, v]) => ({ key: k, label: <KindTag kind={k} />, value: v }))} />
               )}
-            </section>
+            </Card>
           </div>
 
-          <section className="card table-card mb">
+          <Card className="table-card mb">
             <div className="pad-h"><h3 className="section-title"><UsersIcon size={17} />Por utilizador</h3></div>
             <ResponsiveTable rowKey="user_id" size="middle" pagination={false} dataSource={d.users} columns={userColumns(d.days)} tableLayout="fixed" scroll={{ x: 1100 }} rowClassName={(u) => (u.active ? '' : 'antd-row-dim')} />
             <div className="pad-h small muted">* valor só deste utilizador (muda em Utilizadores → editar).</div>
-          </section>
+          </Card>
 
           <div className="settings-grid">
-            <section className="card table-card">
+            <Card className="table-card">
               <div className="pad-h"><h3 className="section-title"><Film size={17} />Títulos que mais gastam</h3></div>
               {d.titles.length === 0 ? <Empty icon={Film} title="Sem dados" /> : (
                 <ResponsiveTable
@@ -142,8 +138,8 @@ export default function Traffic() {
                   ]}
                 />
               )}
-            </section>
-            <section className="card table-card">
+            </Card>
+            <Card className="table-card">
               <div className="pad-h"><h3 className="section-title"><MonitorSmartphone size={17} />Dispositivos que mais gastam</h3></div>
               {d.devices.length === 0 ? <Empty icon={MonitorSmartphone} title="Sem dados" /> : (
                 <ResponsiveTable
@@ -156,7 +152,7 @@ export default function Traffic() {
                   ]}
                 />
               )}
-            </section>
+            </Card>
           </div>
           <NetTests />
         </>
@@ -227,24 +223,16 @@ function NetTests() {
   const [items, setItems] = useState(null);
   useEffect(() => { api('/admin/net-tests?limit=100').then((r) => setItems(r.items)).catch(() => setItems([])); }, []);
   return (
-    <section className="card table-card mt">
+    <Card className="table-card mt">
       <div className="pad-h"><h3 className="section-title"><Wifi size={17} />Testes de rede dos utilizadores</h3></div>
       <p className="small muted" style={{ margin: '0 16px 10px' }}>Feitos em “Teste de rede” no site (menu do perfil ou no leitor). Mostra a ligação de cada um até ao servidor, a internet dele em geral (Cloudflare) e como estava o servidor nesse momento.</p>
       {!items ? <div className="loading-block"><Spin /></div> : !items.length ? <Empty title="Ainda ninguém fez o teste" /> : (
         <ResponsiveTable rowKey="id" size="small" pagination={items.length > 25 ? { pageSize: 25, showSizeChanger: false } : false} dataSource={items} columns={NET_COLUMNS} tableLayout="fixed" scroll={{ x: 1000 }} />
       )}
-    </section>
+    </Card>
   );
 }
 
-function Stat({ icon: Icon, label, value }) {
-  return (
-    <div className="stat">
-      <div className="stat-icon"><Icon size={18} /></div>
-      <div><div className="stat-value">{value}</div><div className="stat-label">{label}</div></div>
-    </div>
-  );
-}
 
 function DayTip({ x }) {
   const parts = Object.keys(KIND).filter((k) => x[k] > 0);

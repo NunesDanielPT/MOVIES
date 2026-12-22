@@ -1,5 +1,5 @@
 import { ArrowLeft } from 'lucide-react';
-import { Button } from 'antd';
+import { Button, Card } from 'antd';
 
 /**
  * Página de edição (filme, episódio, série): cabeçalho com "Voltar", conteúdo e barra de ações
@@ -16,7 +16,7 @@ export default function EditorPage({ title, sub, onBack, backLabel = 'Voltar', f
           {sub && <p className="muted small">{sub}</p>}
         </div>
       </div>
-      <div className="card pad editor-page-body">{children}</div>
+      <Card className="editor-page-body">{children}</Card>
       {footer && <div className="editor-page-bar">{footer}</div>}
     </div>
   );

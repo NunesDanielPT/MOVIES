@@ -4,7 +4,8 @@ import {
   Radio, Smartphone, Monitor, Tv, Shield, Check, X, LogOut, Ban, Trash2, Pencil, Bell, BellOff, Save, Scissors,
   KeyRound, MonitorSmartphone, Gauge, AlertTriangle, Globe, Network, Activity, Info,
 } from 'lucide-react';
-import { App, Badge, Button, Input, InputNumber, Popconfirm, Segmented, Select, Spin, Tag } from 'antd';
+import { App, Badge, Button, Card, Input, InputNumber, Popconfirm, Segmented, Select, Spin, Tag } from 'antd';
+import BigStat, { StatRow } from '../components/BigStat.jsx';
 import { api, timeAgo, formatBytes, formatSpeed } from '../api.js';
 import { Empty } from '../components/ui.jsx';
 import ResponsiveTable from '../components/ResponsiveTable.jsx';
@@ -135,30 +136,22 @@ function LiveTab() {
   ];
   return (
     <>
-      <div className="stats">
-        <Stat icon={Radio} label="A ver agora" value={rows.length} />
-        <Stat icon={Gauge} label="Velocidade total" value={formatSpeed(total)} />
-        <Stat icon={Activity} label="Transferido nestas sessões" value={formatBytes(rows.reduce((a, x) => a + x.bytes, 0))} />
-      </div>
+      <StatRow>
+        <BigStat icon={Radio} label="A ver agora" value={rows.length} />
+        <BigStat icon={Gauge} label="Velocidade total" value={formatSpeed(total)} />
+        <BigStat icon={Activity} label="Transferido nestas sessões" value={formatBytes(rows.reduce((a, x) => a + x.bytes, 0))} />
+      </StatRow>
       {rows.length === 0 ? (
-        <div className="card"><Empty icon={Radio} title="Ninguém está a ver agora">Atualiza sozinho a cada 3 segundos.</Empty></div>
+        <Card><Empty icon={Radio} title="Ninguém está a ver agora">Atualiza sozinho a cada 3 segundos.</Empty></Card>
       ) : (
-        <div className="card table-card">
+        <Card className="table-card">
           <ResponsiveTable rowKey="key" size="middle" pagination={false} dataSource={rows} columns={columns} tableLayout="fixed" scroll={{ x: 1000 }} />
-        </div>
+        </Card>
       )}
     </>
   );
 }
 
-function Stat({ icon: Icon, label, value, sub }) {
-  return (
-    <div className="stat">
-      <div className="stat-icon"><Icon size={18} /></div>
-      <div><div className="stat-value">{value}</div><div className="stat-label">{label}{sub && <span className="muted"> · {sub}</span>}</div></div>
-    </div>
-  );
-}
 
 /* ---------------- Dispositivos ---------------- */
 
@@ -273,15 +266,15 @@ export function DevicesTable({ userId, showUser }) {
         />
       </div>
       {list.length === 0 ? (
-        <div className="card"><Empty icon={MonitorSmartphone} title={filter === 'pending' ? 'Nenhum dispositivo à espera' : 'Sem dispositivos'}>Cada login no site ou nos APK aparece aqui.</Empty></div>
+        <Card><Empty icon={MonitorSmartphone} title={filter === 'pending' ? 'Nenhum dispositivo à espera' : 'Sem dispositivos'}>Cada login no site ou nos APK aparece aqui.</Empty></Card>
       ) : (
-        <div className="card table-card">
+        <Card className="table-card">
           <ResponsiveTable
             rowKey="id" size="middle" pagination={list.length > 50 ? { pageSize: 50, showSizeChanger: false } : false} dataSource={list} columns={columns}
             tableLayout="fixed" scroll={{ x: showUser ? 1100 : 900 }}
             rowClassName={(d) => (d.status === 'revoked' || d.status === 'blocked' ? 'antd-row-dim' : '')}
           />
-        </div>
+        </Card>
       )}
     </>
   );
@@ -332,14 +325,14 @@ function AlertsTab() {
         <Button size="small" icon={<KeyRound size={14} />} onClick={() => navigate('/seguranca?tab=settings')}>Configurar alertas</Button>
       </div>
       {rows.length === 0 ? (
-        <div className="card"><Empty icon={Bell} title="Sem alertas">Liga os alertas em Definições (dois IPs ao mesmo tempo, demasiados IPs, logins falhados, teto de tráfego).</Empty></div>
+        <Card><Empty icon={Bell} title="Sem alertas">Liga os alertas em Definições (dois IPs ao mesmo tempo, demasiados IPs, logins falhados, teto de tráfego).</Empty></Card>
       ) : (
-        <div className="card table-card">
+        <Card className="table-card">
           <ResponsiveTable
             rowKey="id" size="middle" pagination={rows.length > 50 ? { pageSize: 50, showSizeChanger: false } : false} dataSource={rows} columns={columns}
             tableLayout="fixed" scroll={{ x: 900 }} rowClassName={(a) => (a.seen ? 'antd-row-dim' : '')}
           />
-        </div>
+        </Card>
       )}
     </>
   );
@@ -384,8 +377,7 @@ export function SecuritySettings() {
         <Button type="primary" className="ml-auto" icon={<Save size={16} />} loading={saving} disabled={!dirty} onClick={save}>Guardar</Button>
       </div>
       <AForm className="settings-grid">
-        <section className="card pad">
-          <h3 className="section-title"><MonitorSmartphone size={17} />Dispositivos</h3>
+        <Card title={<span className="antd-card-title"><MonitorSmartphone size={17} />Dispositivos</span>}>
           <div className="form-grid">
             <AField label="Aprovar dispositivos novos" span={2} hint="Um dispositivo à espera mostra 'À espera de aprovação' e entra sozinho quando aprovares. Os administradores nunca ficam à espera.">
               <Select value={s.sec_approval} onChange={(v) => set('sec_approval', v)} options={[{ value: 'off', label: 'Desligado — entra logo' }, { value: 'over_limit', label: 'Só quando passa o limite de dispositivos' }, { value: 'always', label: 'Sempre — cada dispositivo novo precisa da minha aprovação' }]} />
@@ -406,10 +398,9 @@ export function SecuritySettings() {
             <AField label="Terminar sessões sem uso há (dias)" hint="0 = nunca"><InputNumber {...num('sec_inactive_days', 0, 365)} /></AField>
           </div>
           <SwitchRow checked={s.sec_legacy_sessions} onChange={(v) => set('sec_legacy_sessions', v)} title="Aceitar sessões antigas" desc="Sessões abertas antes desta versão não têm dispositivo (não aparecem na lista nem se podem terminar uma a uma). Desliga quando todos tiverem voltado a entrar — quem tiver uma sessão antiga tem de fazer login outra vez." />
-        </section>
+        </Card>
 
-        <section className="card pad">
-          <h3 className="section-title"><Tv size={17} />Ecrãs e links de vídeo</h3>
+        <Card title={<span className="antd-card-title"><Tv size={17} />Ecrãs e links de vídeo</span>}>
           <SwitchRow checked={s.sec_stream_limit} onChange={(v) => set('sec_stream_limit', v)} title="Limitar ecrãs a ver ao mesmo tempo" desc="Como na Netflix: o ecrã a mais vê 'Há demasiados ecrãs a ver nesta conta'. Um ecrã fica livre ~90 s depois de fechar ou pausar o vídeo." />
           {s.sec_stream_limit && <div className="form-grid"><AField label="Máximo de ecrãs por conta"><InputNumber {...num('sec_max_streams', 1, 10)} /></AField></div>}
           <div className="section-label mt">Links protegidos</div>
@@ -418,10 +409,9 @@ export function SecuritySettings() {
             <div className="form-grid"><AField label="Validade do link (horas)"><InputNumber {...num('sec_link_hours', 1, 72)} /></AField></div>
             <div className="note small"><Info size={14} />Os APK (antigos e novos) continuam a funcionar. Quem tiver o site aberto há muito tempo pode ter de recarregar a página (Ctrl+F5).</div>
           </>}
-        </section>
+        </Card>
 
-        <section className="card pad">
-          <h3 className="section-title"><Bell size={17} />Alertas</h3>
+        <Card title={<span className="antd-card-title"><Bell size={17} />Alertas</span>}>
           <SwitchRow checked={s.sec_alert_concurrent_ips} onChange={(v) => set('sec_alert_concurrent_ips', v)} title="A mesma conta a ver de dois IPs ao mesmo tempo" desc="Sinal forte de conta partilhada (ou alguém em casa e no 4G ao mesmo tempo)." />
           <div className="form-grid">
             <AField label="Alertar com mais de N IPs por semana" hint="0 = desligado"><InputNumber {...num('sec_alert_ips_week', 0, 100)} /></AField>
@@ -432,10 +422,9 @@ export function SecuritySettings() {
             </AField>
           </div>
           <SwitchRow checked={s.sec_geoip} onChange={(v) => set('sec_geoip', v)} title="Mostrar cidade aproximada dos IPs" desc="Usa o serviço grátis ip-api.com (o IP é enviado para lá). Desligado: só aparece o IP e 'Rede local'." />
-        </section>
+        </Card>
 
-        <section className="card pad">
-          <h3 className="section-title"><Gauge size={17} />Tráfego</h3>
+        <Card title={<span className="antd-card-title"><Gauge size={17} />Tráfego</span>}>
           <div className="form-grid">
             <AField label="Velocidade máx. por stream (Mbps)" hint="0 = sem limite. 8 Mbps chega para 1080p."><InputNumber {...num('traffic_stream_mbps', 0, 1000)} /></AField>
             <AField label="Velocidade máx. total do servidor (Mbps)" hint="0 = sem limite. Põe um pouco abaixo do teu upload."><InputNumber {...num('traffic_server_mbps', 0, 10000)} /></AField>
@@ -446,7 +435,7 @@ export function SecuritySettings() {
             <AField label="Guardar histórico (dias)"><InputNumber {...num('traffic_retention_days', 7, 3650)} /></AField>
           </div>
           <Button size="small" className="mt-s" icon={<Activity size={14} />} onClick={() => navigate('/trafego')}>Ver estatísticas de tráfego</Button>
-        </section>
+        </Card>
       </AForm>
     </>
   );

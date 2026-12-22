@@ -118,9 +118,9 @@ export default function Changelog() {
       )}
 
       {!data ? (
-        <div className="card pad center"><Spin /></div>
+        <Card className="center"><Spin /></Card>
       ) : items.length === 0 ? (
-        <div className="card"><Empty icon={Sparkles} title={q ? 'Nada encontrado' : 'Ainda sem novidades'}>{q ? 'Experimenta outras palavras.' : 'Os pull requests integrados no GitHub aparecem aqui.'}</Empty></div>
+        <Card><Empty icon={Sparkles} title={q ? 'Nada encontrado' : 'Ainda sem novidades'}>{q ? 'Experimenta outras palavras.' : 'Os pull requests integrados no GitHub aparecem aqui.'}</Empty></Card>
       ) : (
         <>
           {open.length > 0 && (

@@ -6,6 +6,7 @@ import {
 import { api, imageUrl, formatBytes, formatSpeed, timeAgo, epCode } from '../api.js';
 import { Alert, Avatar, Card, Col, Empty, Progress, Row, Spin, Statistic, Tag } from 'antd';
 import { Poster } from '../components/ui.jsx';
+import BigStat from '../components/BigStat.jsx';
 
 const pct = (v) => Math.max(0, Math.min(100, v || 0));
 const none = (text) => <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={text} />;
@@ -153,18 +154,6 @@ export default function Dashboard() {
 }
 
 const CardTitle = ({ icon: Icon, children }) => <span className="antd-card-title"><Icon size={17} className="dash-ico" />{children}</span>;
-
-function BigStat({ icon: Icon, label, value, sub, to, accent }) {
-  const card = (
-    <Card size="small" hoverable={!!to} className={`dash-stat ${accent ? 'accent' : ''}`}>
-      <div className="dash-stat-body">
-        <span className="dash-stat-icon"><Icon size={18} /></span>
-        <Statistic value={value} title={<>{label}{sub && <span className="muted"> · {sub}</span>}</>} />
-      </div>
-    </Card>
-  );
-  return to ? <Link to={to} className="dash-stat-link">{card}</Link> : card;
-}
 
 function HealthTag({ icon: Icon, n, label }) {
   return (

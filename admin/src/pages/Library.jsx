@@ -3,7 +3,7 @@ import { useRangeSelect, noTextSelect } from '../components/rangeSelect.js';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { Film, Tv, Plus, Captions, Star, Eye, Clapperboard, LayoutGrid, Rows3, Trash2, Pencil, X, Network, HardDrive, Layers, RefreshCw, Wand2, ArrowRightLeft, VolumeX, ListFilter, Lock, FileWarning } from 'lucide-react';
 import { api, imageUrl, timeAgo, formatBytes } from '../api.js';
-import { Alert, App, Button, Input, Modal, Segmented, Select, Spin, Tag } from 'antd';
+import { Alert, App, Button, Card, Input, Modal, Segmented, Select, Spin, Tag } from 'antd';
 import { Empty, Poster, useConfirm } from '../components/ui.jsx';
 import ResponsiveTable from '../components/ResponsiveTable.jsx';
 import { useConvertJobs, isMp4, ConvertState, cancelJob, confirmReconvert, CompatBadge, needsFix, fixCompat } from '../components/Convert.jsx';
@@ -346,7 +346,7 @@ export default function Library() {
       {!items ? (
         <div className="loading-block"><Spin /></div>
       ) : items.length === 0 ? (
-        <div className="card">{source === 'network'
+        <Card>{source === 'network'
           ? <Empty icon={Network} title="Nada na rede">Liga-te a outros servidores em APIMesh para veres aqui o que eles têm.</Empty>
           : lang && !issue
             ? <Empty icon={ListFilter} title={lang === 'none' ? 'Nenhum título sem língua' : `Nenhum título em ${langName(lang)}`}><Button size="small" onClick={() => setLang(null)}>Tirar o filtro</Button></Empty>
@@ -354,9 +354,9 @@ export default function Library() {
             ? <Empty icon={ListFilter} title="Nenhum título com problemas no browser"><Button size="small" onClick={() => setOnlyBad(false)}>Mostrar tudo</Button></Empty>
           : issue
             ? <Empty icon={ListFilter} title={`Nenhum ${tab === 'movies' ? 'filme' : 'episódio'} com "${ISSUE_INFO[issue].label}"`}><Button size="small" onClick={() => setIssue(null)}>Tirar o filtro</Button></Empty>
-            : <Empty icon={Clapperboard} title="Nada por aqui">Importa a partir de um torrent ou adiciona manualmente.</Empty>}</div>
+            : <Empty icon={Clapperboard} title="Nada por aqui">Importa a partir de um torrent ou adiciona manualmente.</Empty>}</Card>
       ) : view === 'table' ? (
-        <div className="card table-card">
+        <Card className="table-card">
           <ResponsiveTable
             rowKey={keyOf} size="middle" pagination={items.length > 100 ? { pageSize: 100, showSizeChanger: false } : false} dataSource={items}
             columns={libColumns({ tab, source, bust, byMedia, toast, refreshJobs, openRemote, setEditing, setSeries, setDeleting })}
@@ -377,7 +377,7 @@ export default function Library() {
               },
             })}
           />
-        </div>
+        </Card>
       ) : tab === 'movies' ? (
         <div className="poster-grid">
           {items.map((m) => m.remote ? <RemoteCard key={keyOf(m)} it={m} onOpen={() => openRemote(m, 'movies')} /> : (

@@ -1,8 +1,13 @@
 import { useCallback, useEffect, useState } from 'react';
 import { HardDrive, ArrowDown, ArrowUp, Activity, Plus, Trash2, Save, CheckCircle2, AlertTriangle, FolderSearch, Star, Film, Tv, Download, Link2, Copy, Settings2, Network, Server } from 'lucide-react';
 import { api, formatBytes, formatSpeed } from '../api.js';
-import { Alert, App, Button, Input, Modal, Progress, Radio, Spin, Tag } from 'antd';
+import { Alert, App, Button, Card, Col, Flex, Form, Input, Modal, Progress, Radio, Row, Spin, Statistic, Tag, Typography } from 'antd';
 import { SwitchRow } from '../components/AntdForm.jsx';
+import BigStat, { StatRow } from '../components/BigStat.jsx';
+
+const { Text } = Typography;
+// cartões dos discos: 1 por linha, 2 em ecrãs largos
+const DISK_COL = { xs: 24, xxl: 12 };
 
 const toneColor = (pct) => (pct > 90 ? '#ff4d5e' : pct > 75 ? '#f5b638' : '#4ea1ff');
 /** barra de espaço usado com a percentagem ao lado */
@@ -64,13 +69,13 @@ export default function Disks() {
         <Button type="primary" icon={<FolderSearch size={16} />} onClick={() => setEditing(true)}>Configurar discos</Button>
       </div>
 
-      <div className="stats">
-        <Stat icon={hasNet ? Network : HardDrive} label={hasNet ? 'Total (aqui + rede)' : 'Capacidade total'} value={formatBytes(all.total)} sub={split(totals.total, net.total)} />
-        <Stat icon={HardDrive} label="Em uso" value={formatBytes(all.used)} sub={all.total ? `${Math.round((all.used / all.total) * 100)}%` : ''} />
-        <Stat icon={HardDrive} label="Livre" value={formatBytes(all.free)} sub={split(totals.free, net.free)} tone={all.total && all.free / all.total < 0.1 ? 'error' : 'success'} />
-        <Stat icon={ArrowDown} label="Leitura agora" value={formatSpeed(all.read)} sub={hasNet ? `aqui ${formatSpeed(totals.read)}` : ''} tone="info" mono />
-        <Stat icon={ArrowUp} label="Escrita agora" value={formatSpeed(all.write)} sub={hasNet ? `aqui ${formatSpeed(totals.write)}` : ''} tone="accent" mono />
-      </div>
+      <StatRow>
+        <BigStat icon={hasNet ? Network : HardDrive} label={hasNet ? 'Total (aqui + rede)' : 'Capacidade total'} value={formatBytes(all.total)} sub={split(totals.total, net.total)} />
+        <BigStat icon={HardDrive} label="Em uso" value={formatBytes(all.used)} sub={all.total ? `${Math.round((all.used / all.total) * 100)}%` : ''} />
+        <BigStat icon={HardDrive} label="Livre" value={formatBytes(all.free)} sub={split(totals.free, net.free)} tone={all.total && all.free / all.total < 0.1 ? 'error' : 'success'} />
+        <BigStat icon={ArrowDown} label="Leitura agora" value={formatSpeed(all.read)} sub={hasNet ? `aqui ${formatSpeed(totals.read)}` : ''} tone="info" mono />
+        <BigStat icon={ArrowUp} label="Escrita agora" value={formatSpeed(all.write)} sub={hasNet ? `aqui ${formatSpeed(totals.write)}` : ''} tone="accent" mono />
+      </StatRow>
 
       {data.orphan.length > 0 && (
         <Alert className="mb" type="warning" showIcon title={<>Há títulos em discos que não estão configurados: {data.orphan.map((o) => <b key={o.disk}>&nbsp;{o.disk} ({o.movies} filmes, {o.episodes} episódios)</b>)}. Adiciona-os em “Configurar discos”.</>} />
@@ -80,24 +85,24 @@ export default function Disks() {
       <TorrentCard t={data.torrent} onEdit={() => setEditingTorrent(true)} />
 
       <h2 className="section-h">Discos da biblioteca</h2>
-      <div className="disk-cards">
-        {data.disks.map((d) => <DiskCard key={d.name} d={d} isDefault={d.name === data.defaultDisk} />)}
-      </div>
+      <Row gutter={[16, 16]}>
+        {data.disks.map((d) => <Col key={d.name} {...DISK_COL}><DiskCard d={d} isDefault={d.name === data.defaultDisk} /></Col>)}
+      </Row>
 
       {mesh?.length > 0 && (
         <>
           <h2 className="section-h"><Network size={17} /> Discos da rede (APIMesh)</h2>
           {mesh.map((p) => (
             <div key={p.id} className="mesh-disks">
-              <div className="mesh-disks-head">
+              <Flex align="center" gap={8} wrap className="mesh-disks-head">
                 <Server size={16} /><b>{p.name}</b>
                 {p.ok ? (
-                  <span className="small muted">
+                  <Text type="secondary" className="small">
                     {p.disks.length} disco(s) · {formatBytes(p.disks.filter((d) => d.online).reduce((a, d) => a + (d.free || 0), 0))} livres de {formatBytes(p.disks.filter((d) => d.online).reduce((a, d) => a + (d.total || 0), 0))} · {p.latency} ms
-                  </span>
-                ) : <span className="small err"><AlertTriangle size={13} /> {p.error}</span>}
-              </div>
-              {p.ok && <div className="disk-cards">{p.disks.map((d) => <DiskCard key={d.name} d={d} remote />)}</div>}
+                  </Text>
+                ) : <Text type="danger" className="small"><AlertTriangle size={13} /> {p.error}</Text>}
+              </Flex>
+              {p.ok && <Row gutter={[16, 16]}>{p.disks.map((d) => <Col key={d.name} {...DISK_COL}><DiskCard d={d} remote /></Col>)}</Row>}
             </div>
           ))}
         </>
@@ -109,15 +114,32 @@ export default function Disks() {
   );
 }
 
-function Stat({ icon: Icon, label, value, sub, tone = 'muted', mono }) {
+/** título do cartão: ícone colorido + nome + linha por baixo */
+function DiskTitle({ icon: Icon, tone = 'info', name, sub }) {
   return (
-    <div className={`stat stat-${tone}`}>
-      <div className="stat-icon"><Icon size={17} /></div>
-      <div>
-        <div className={`stat-value ${mono ? 'mono' : ''}`}>{value}</div>
-        <div className="stat-label">{label}{sub && <span className="muted"> · {sub}</span>}</div>
-      </div>
-    </div>
+    <Flex align="center" gap={12} className="disk-title">
+      <span className={`disk-icon ${tone}`}><Icon size={20} /></span>
+      <span className="disk-title-text">
+        <span className="disk-name">{name}</span>
+        {sub && <span className="disk-sub">{sub}</span>}
+      </span>
+    </Flex>
+  );
+}
+
+/** leitura / escrita / ocupação: 3 números lado a lado (Statistic do Ant Design) */
+function IoStats({ items }) {
+  return (
+    <Row gutter={[10, 10]} className="disk-io">
+      {items.map((x) => (
+        <Col key={x.label} xs={24} sm={8}>
+          <Card size="small" className="io-card">
+            <Statistic title={<span className="io-label"><x.icon size={13} />{x.label}</span>} value={x.value} className={x.mono === false ? '' : 'io-mono'} />
+            {x.sub && <div className="io-total small muted" title={x.sub}>{x.sub}</div>}
+          </Card>
+        </Col>
+      ))}
+    </Row>
   );
 }
 
@@ -125,20 +147,16 @@ function TorrentCard({ t, onEdit }) {
   const ut = t.utorrent || {};
   const pct = t.total ? (t.used / t.total) * 100 : 0;
   return (
-    <section className={`card pad disk-card torrent-card ${t.online ? '' : 'offline'}`}>
-      <div className="disk-card-head">
-        <div className={`disk-icon ${t.online ? 'tor' : 'err'}`}><Download size={20} /></div>
-        <div className="grow">
-          <h3>Downloads do uTorrent</h3>
-          <div className="mono small muted">{t.root || 'não configurada'}{t.clientDir && t.clientDir !== t.root ? <>  ·  no uTorrent: {t.clientDir}</> : null}</div>
-        </div>
-        <Button size="small" icon={<Settings2 size={14} />} onClick={onEdit}>Configurar</Button>
-      </div>
+    <Card
+      className={`disk-card torrent-card mb ${t.online ? '' : 'offline'}`}
+      title={<DiskTitle icon={Download} tone={t.online ? 'tor' : 'err'} name="Downloads do uTorrent" sub={<span className="mono">{t.root || 'não configurada'}{t.clientDir && t.clientDir !== t.root ? <>  ·  no uTorrent: {t.clientDir}</> : null}</span>} />}
+      extra={<Button size="small" icon={<Settings2 size={14} />} onClick={onEdit}>Configurar</Button>}
+    >
 
       {!t.root ? (
-        <p className="small muted">Indica a pasta onde o uTorrent guarda os downloads. A API usa-a para encontrar os ficheiros ao importar, e podes aplicá-la diretamente no uTorrent.</p>
+        <Text type="secondary" className="small">Indica a pasta onde o uTorrent guarda os downloads. A API usa-a para encontrar os ficheiros ao importar, e podes aplicá-la diretamente no uTorrent.</Text>
       ) : !t.online ? (
-        <p className="small err"><AlertTriangle size={14} /> {t.error}</p>
+        <Alert type="error" showIcon title={t.error} />
       ) : (
         <>
           <div className="disk-space">
@@ -148,11 +166,11 @@ function TorrentCard({ t, onEdit }) {
             </div>
             <SpaceBar pct={pct} />
           </div>
-          <div className="disk-io">
-            <div className="io-box"><div className="io-label"><ArrowDown size={13} />Leitura</div><div className="io-value mono">{t.readSpeed != null ? formatSpeed(t.readSpeed) : 'n/d'}</div></div>
-            <div className="io-box"><div className="io-label"><ArrowUp size={13} />Escrita</div><div className="io-value mono">{t.writeSpeed != null ? formatSpeed(t.writeSpeed) : 'n/d'}</div></div>
-            <div className="io-box"><div className="io-label"><Activity size={13} />Escrita na pasta</div><div className="io-value">{t.writable ? <span className="ok"><CheckCircle2 size={15} />sim</span> : <span className="err"><AlertTriangle size={15} />não</span>}</div></div>
-          </div>
+          <IoStats items={[
+            { icon: ArrowDown, label: 'Leitura', value: t.readSpeed != null ? formatSpeed(t.readSpeed) : 'n/d' },
+            { icon: ArrowUp, label: 'Escrita', value: t.writeSpeed != null ? formatSpeed(t.writeSpeed) : 'n/d' },
+            { icon: Activity, label: 'Escrita na pasta', mono: false, value: t.writable ? 'sim' : 'não', sub: t.writable ? 'a API consegue gravar aqui' : 'a API não consegue gravar aqui' },
+          ]} />
           <div className="disk-foot small">
             {t.hardlinkDisks.length > 0 && <span className="ok"><Link2 size={13} />Hardlink (sem gastar espaço): {t.hardlinkDisks.join(', ')}</span>}
             {t.copyDisks.length > 0 && <span className="muted"><Copy size={13} />Cópia (outro disco): {t.copyDisks.join(', ')}</span>}
@@ -164,7 +182,7 @@ function TorrentCard({ t, onEdit }) {
           ? <span>uTorrent: descarrega para <span className="mono">{ut.activeDir || 'pasta por defeito do uTorrent'}</span>{ut.completedDir ? <> · move os concluídos para <span className="mono">{ut.completedDir}</span></> : null}</span>
           : <span className="err"><AlertTriangle size={13} />uTorrent desligado — {ut.error}</span>}
       </div>
-    </section>
+    </Card>
   );
 }
 
@@ -202,41 +220,26 @@ function TorrentEditor({ t, onClose, onSaved }) {
       okText="Guardar" cancelText="Cancelar" onOk={save}
       okButtonProps={{ loading: saving, icon: <Save size={16} /> }}
     >
-      <div className="form-grid">
-        <label className="field span-2">
-          <span className="field-label">Pasta (dentro do contentor da API)</span>
-          <div className="path-cell">
-            <div className="inline-row">
-              <Input className="mono" value={dir} placeholder="/media/jupiter/torrents" onChange={(e) => { setDir(e.target.value); setCheck(null); }} onBlur={() => dir && test()} />
-              <Button onClick={test} disabled={!dir} loading={!!check?.loading}>Testar</Button>
-            </div>
-            {check && !check.loading && (check.ok
-              ? <span className="ok small"><CheckCircle2 size={13} />Existe · {formatBytes(check.free)} livres de {formatBytes(check.total)}</span>
-              : <span className="err small"><AlertTriangle size={13} />{check.error}</span>)}
-            <span className="field-hint">Tem de estar montada no <span className="mono">movies-api</span> (volumes do stack). Se estiver dentro de um disco da biblioteca, a importação usa hardlinks e não gasta espaço.</span>
-          </div>
-        </label>
-        <label className="field span-2">
-          <span className="field-label">Caminho como o uTorrent a vê (opcional)</span>
+      <Form layout="vertical" component="div">
+        <Form.Item label="Pasta (dentro do contentor da API)"
+          extra={<>Tem de estar montada no <span className="mono">movies-api</span> (volumes do stack). Se estiver dentro de um disco da biblioteca, a importação usa hardlinks e não gasta espaço.</>}>
+          <Flex gap={8}>
+            <Input className="mono" value={dir} placeholder="/media/jupiter/torrents" onChange={(e) => { setDir(e.target.value); setCheck(null); }} onBlur={() => dir && test()} />
+            <Button onClick={test} disabled={!dir} loading={!!check?.loading}>Testar</Button>
+          </Flex>
+          <CheckResult c={check} okText={(c) => `Existe · ${formatBytes(c.free)} livres de ${formatBytes(c.total)}`} />
+        </Form.Item>
+        <Form.Item label="Caminho como o uTorrent a vê (opcional)"
+          extra={<>Só se for diferente — ex.: uTorrent no Windows <span className="mono">D:\Torrents</span> ou noutro contentor com outro caminho. A API traduz um para o outro sozinha.</>}>
           <Input className="mono" value={clientDir} placeholder={dir || 'igual ao de cima'} onChange={(e) => setClientDir(e.target.value)} />
-          <span className="field-hint">Só se for diferente — ex.: uTorrent no Windows <span className="mono">D:\Torrents</span> ou noutro contentor com outro caminho. A API traduz um para o outro sozinha.</span>
-        </label>
-      </div>
+        </Form.Item>
+      </Form>
       <SwitchRow checked={apply} onChange={setApply} title="Configurar também no uTorrent" desc="Define esta pasta como destino dos downloads novos no uTorrent (os torrents que já existem não mudam de sítio)." />
 
       {mounts.length > 0 && (
         <>
           <div className="section-label mt">Pastas montadas no contentor</div>
-          <div className="mounts">
-            {mounts.map((m) => (
-              <button key={m.path} className="mount" onClick={() => { setDir(m.path); setCheck(null); }}>
-                <HardDrive size={15} className="muted" />
-                <span className="mono small grow ellipsis">{m.path}</span>
-                <Tag>{m.fstype}</Tag>
-                {m.usage && <span className="small muted">{formatBytes(m.usage.free)} livres</span>}
-              </button>
-            ))}
-          </div>
+          <Mounts mounts={mounts} onPick={(m) => { setDir(m.path); setCheck(null); }} />
         </>
       )}
     </Modal>
@@ -246,29 +249,20 @@ function TorrentEditor({ t, onClose, onSaved }) {
 function DiskCard({ d, isDefault, remote }) {
   if (!d.online) {
     return (
-      <section className="card pad disk-card offline">
-        <div className="disk-card-head">
-          <div className="disk-icon err"><HardDrive size={20} /></div>
-          <div className="grow"><h3>{d.name}</h3><div className="mono small muted">{d.root}</div></div>
-          <Tag color="error">Indisponível</Tag>
-        </div>
-        <p className="small err"><AlertTriangle size={14} /> {d.error}</p>
-        {!remote && <p className="small muted">Confirma que a pasta está montada no contentor <span className="mono">movies-api</span> (volumes do stack) e que o caminho é o mesmo.</p>}
-      </section>
+      <Card className="disk-card offline" title={<DiskTitle icon={HardDrive} tone="err" name={d.name} sub={<span className="mono">{d.root}</span>} />} extra={<Tag color="error">Indisponível</Tag>}>
+        <Alert type="error" showIcon title={d.error}
+          description={!remote ? <>Confirma que a pasta está montada no contentor <span className="mono">movies-api</span> (volumes do stack) e que o caminho é o mesmo.</> : null} />
+      </Card>
     );
   }
   const pct = d.total ? (d.used / d.total) * 100 : 0;
   return (
-    <section className="card pad disk-card">
-      <div className="disk-card-head">
-        <div className="disk-icon"><HardDrive size={20} /></div>
-        <div className="grow">
-          <h3>{d.name} {isDefault && <Tag color="red" className="antd-tag-icon"><Star size={10} fill="currentColor" />por defeito</Tag>}</h3>
-          {!remote && <div className="mono small muted">{d.root}</div>}
-          {remote && <div className="small muted">disco de outro servidor</div>}
-        </div>
-        {(!remote || d.fstype) && <div className="disk-device mono small" title={d.source ? `${d.fstype} · ${d.source}` : 'Dispositivo'}>{remote ? d.fstype : d.ioSource === 'app' ? (d.fstype || 'rede') : (d.deviceName || d.device)}</div>}
-      </div>
+    <Card
+      className="disk-card"
+      title={<DiskTitle icon={HardDrive} name={<>{d.name} {isDefault && <Tag color="red" className="antd-tag-icon"><Star size={10} fill="currentColor" />por defeito</Tag>}</>}
+        sub={remote ? 'disco de outro servidor' : <span className="mono">{d.root}</span>} />}
+      extra={(!remote || d.fstype) && <Tag className="mono" title={d.source ? `${d.fstype} · ${d.source}` : 'Dispositivo'}>{remote ? d.fstype : d.ioSource === 'app' ? (d.fstype || 'rede') : (d.deviceName || d.device)}</Tag>}
+    >
 
       <div className="disk-space">
         <div className="disk-space-nums">
@@ -278,28 +272,16 @@ function DiskCard({ d, isDefault, remote }) {
         <SpaceBar pct={pct} />
       </div>
 
-      <div className="disk-io">
-        <div className="io-box">
-          <div className="io-label"><ArrowDown size={13} />Leitura</div>
-          <div className="io-value mono">{d.readSpeed != null ? formatSpeed(d.readSpeed) : 'n/d'}</div>
-          <div className="io-total small muted">{d.totalRead != null ? `${formatBytes(d.totalRead)} desde o arranque` : ''}</div>
-        </div>
-        <div className="io-box">
-          <div className="io-label"><ArrowUp size={13} />Escrita</div>
-          <div className="io-value mono">{d.writeSpeed != null ? formatSpeed(d.writeSpeed) : 'n/d'}</div>
-          <div className="io-total small muted">{d.totalWritten != null ? `${formatBytes(d.totalWritten)} desde o arranque` : ''}</div>
-        </div>
-        <div className="io-box">
-          <div className="io-label"><Activity size={13} />Ocupação</div>
-          <div className="io-value mono">{d.busy != null ? `${d.busy.toFixed(0)}%` : 'n/d'}</div>
-          <div className="io-total small muted">{d.ioSource === 'app' ? 'não disponível em discos de rede' : 'tempo do disco ocupado'}</div>
-        </div>
-      </div>
+      <IoStats items={[
+        { icon: ArrowDown, label: 'Leitura', value: d.readSpeed != null ? formatSpeed(d.readSpeed) : 'n/d', sub: d.totalRead != null ? `${formatBytes(d.totalRead)} desde o arranque` : '' },
+        { icon: ArrowUp, label: 'Escrita', value: d.writeSpeed != null ? formatSpeed(d.writeSpeed) : 'n/d', sub: d.totalWritten != null ? `${formatBytes(d.totalWritten)} desde o arranque` : '' },
+        { icon: Activity, label: 'Ocupação', value: d.busy != null ? `${d.busy.toFixed(0)}%` : 'n/d', sub: d.ioSource === 'app' ? 'não disponível em discos de rede' : 'tempo do disco ocupado' },
+      ]} />
 
       {d.ioSource === 'app' && (
-        <div className="small muted disk-app-io">
+        <Text type="secondary" className="small disk-app-io">
           Disco de rede{d.fstype ? ` (${d.fstype})` : ''}: o sistema não dá a leitura/escrita deste disco, por isso aqui aparece o que a MOVIESFLIX lê e escreve nele (vídeos a tocar, cópias e conversões).
-        </div>
+        </Text>
       )}
       <Sparkline history={d.history} app={d.ioSource === 'app'} />
 
@@ -308,7 +290,7 @@ function DiskCard({ d, isDefault, remote }) {
         <span><Tv size={13} /> {d.library.series} séries · {d.library.episodes} episódios</span>
         {d.sharedWith?.length > 0 && <span>mesmo disco físico que: {d.sharedWith.join(', ')}</span>}
       </div>
-    </section>
+    </Card>
   );
 }
 
@@ -400,9 +382,7 @@ function DiskEditor({ onClose, onSaved }) {
                   <Input value={r.name} placeholder="ex.: earth" onChange={(e) => set(i, { name: e.target.value.replace(/[^a-z0-9_-]/gi, '') })} />
                   <div className="path-cell">
                     <Input className="mono" value={r.path} placeholder="/srv/media/library" onChange={(e) => { set(i, { path: e.target.value }); setChecks((x) => ({ ...x, [i]: null })); }} onBlur={() => r.path && check(i)} />
-                    {c && !c.loading && (c.ok
-                      ? <span className="ok small"><CheckCircle2 size={13} />{formatBytes(c.free)} livres de {formatBytes(c.total)}</span>
-                      : <span className="err small"><AlertTriangle size={13} />{c.error}</span>)}
+                    <CheckResult c={c} okText={(x) => `${formatBytes(x.free)} livres de ${formatBytes(x.total)}`} />
                   </div>
                   <Radio checked={def === r.name} onChange={() => setDef(r.name)}><span className="small">defeito</span></Radio>
                   <Button size="small" onClick={() => check(i)} disabled={!r.path} loading={!!c?.loading}>Testar</Button>
@@ -414,20 +394,35 @@ function DiskEditor({ onClose, onSaved }) {
           <Button size="small" className="mt-s" icon={<Plus size={14} />} onClick={() => setRows((l) => [...l, { name: '', path: '/' }])}>Adicionar disco</Button>
 
           <div className="section-label mt">Pastas montadas no contentor</div>
-          <p className="small muted">Clica para usar como caminho de um disco novo. Se a pasta que queres não aparece, falta acrescentá-la aos <span className="mono">volumes</span> do serviço <span className="mono">movies-api</span> no stack (montada no mesmo caminho do servidor) e fazer <i>Update the stack</i>.</p>
-          <div className="mounts">
-            {mounts.map((m) => (
-              <button key={m.path} className="mount" onClick={() => setRows((l) => [...l, { name: m.path.split('/').filter(Boolean).pop() || 'disco', path: m.path }])}>
-                <HardDrive size={15} className="muted" />
-                <span className="mono small grow ellipsis">{m.path}</span>
-                <Tag>{m.fstype}</Tag>
-                {m.usage && <span className="small muted">{formatBytes(m.usage.free)} livres</span>}
-              </button>
-            ))}
-          </div>
+          <Text type="secondary" className="small block">Clica para usar como caminho de um disco novo. Se a pasta que queres não aparece, falta acrescentá-la aos <span className="mono">volumes</span> do serviço <span className="mono">movies-api</span> no stack (montada no mesmo caminho do servidor) e fazer <i>Update the stack</i>.</Text>
+          <Mounts mounts={mounts} onPick={(m) => setRows((l) => [...l, { name: m.path.split('/').filter(Boolean).pop() || 'disco', path: m.path }])} />
         </>
       )}
     </Modal>
+  );
+}
+
+/** resultado do botão Testar de um caminho */
+function CheckResult({ c, okText }) {
+  if (!c || c.loading) return null;
+  return c.ok
+    ? <Text type="success" className="small check-result"><CheckCircle2 size={13} />{okText(c)}</Text>
+    : <Text type="danger" className="small check-result"><AlertTriangle size={13} />{c.error}</Text>;
+}
+
+/** pastas montadas no contentor: um clique usa a pasta */
+function Mounts({ mounts, onPick }) {
+  return (
+    <Flex vertical gap={6} className="mounts mt-s">
+      {mounts.map((m) => (
+        <Button key={m.path} block className="mount" onClick={() => onPick(m)}>
+          <HardDrive size={15} className="muted" />
+          <span className="mono small grow ellipsis">{m.path}</span>
+          <Tag>{m.fstype}</Tag>
+          {m.usage && <span className="small muted nowrap">{formatBytes(m.usage.free)} livres</span>}
+        </Button>
+      ))}
+    </Flex>
   );
 }
 

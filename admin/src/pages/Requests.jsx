@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { Inbox, Check, X, CheckCheck, Trash2, ExternalLink, Library, Network, Clock, AlertTriangle, ChevronDown, ChevronUp, RefreshCw, Star, Sparkles } from 'lucide-react';
 import TorrentGroups from '../components/TorrentGroups.jsx';
 import { existsFor } from '../components/Availability.jsx';
-import { App, Button, Popconfirm, Segmented, Spin, Tag, Tooltip } from 'antd';
+import { App, Button, Card, Popconfirm, Segmented, Spin, Tag, Tooltip } from 'antd';
 import { api, timeAgo } from '../api.js';
 import { Empty, useConfirm, Poster } from '../components/ui.jsx';
 import { useDownloadTarget } from '../components/DownloadTarget.jsx';
@@ -118,7 +118,7 @@ export default function Requests() {
       </div>
 
       {!items ? <div className="loading-block"><Spin /></div> : items.length === 0 ? (
-        <div className="card"><Empty icon={Inbox} title="Sem pedidos">Quando alguém pedir um filme ou série, aparece aqui.</Empty></div>
+        <Card><Empty icon={Inbox} title="Sem pedidos">Quando alguém pedir um filme ou série, aparece aqui.</Empty></Card>
       ) : (
         <div className="request-list">
           {items.map((r) => {
