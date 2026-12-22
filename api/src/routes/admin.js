@@ -46,7 +46,6 @@ import { listUsers, createUser, updateUser, deleteUser, publicUser } from '../li
 import { newId } from '../lib/util.js';
 import { cached, cacheGet, cacheSet, invalidateCatalog } from '../lib/cache.js';
 import { diskHealth, checkNow } from '../lib/diskwatch.js';
-import { notify } from '../lib/notify.js';
 
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 20 * 1024 * 1024 } });
 
@@ -1838,16 +1837,9 @@ r.get('/admin/disks', asyncHandler(async (req, res) => {
   });
 }));
 
-// vigia dos discos: "Verificar agora" (estado dos discos já; ficheiros em fundo, em Tarefas)
+// vigia dos discos: "Verificar agora"
 r.post('/admin/disks/watch/check', asyncHandler(async (req, res) => {
   res.json(await checkNow());
-}));
-
-// Definições → Notificações: mensagem de teste (com os valores do formulário, antes de guardar)
-r.post('/admin/notify/test', asyncHandler(async (req, res) => {
-  const token = req.body?.token && req.body.token !== SECRET_MASK ? String(req.body.token).trim() : S.notify.telegramToken;
-  const chat = String(req.body?.chat || S.notify.telegramChat || '').trim();
-  res.json(await notify('Mensagem de teste — as notificações estão a funcionar.', { token, chat }));
 }));
 
 // discos dos outros servidores do APIMesh

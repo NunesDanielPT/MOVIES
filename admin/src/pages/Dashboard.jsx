@@ -157,12 +157,10 @@ export default function Dashboard() {
 
 const CardTitle = ({ icon: Icon, children }) => <span className="antd-card-title"><Icon size={17} className="dash-ico" />{children}</span>;
 
-/** vigia dos discos: disco desligado (erro) ou títulos sem ficheiro (aviso) */
+/** vigia dos discos: disco indisponível */
 function DiskWarning({ h }) {
-  if (!h?.enabled) return null;
-  const off = h.disks.filter((x) => x.online === false);
-  const miss = h.disks.filter((x) => x.online && x.missing > 0);
-  if (!off.length && !miss.length) return null;
+  const off = h?.enabled ? h.disks.filter((x) => x.online === false) : [];
+  if (!off.length) return null;
   return (
     <div className="dash-warnings mb">
       {off.map((x) => (
@@ -170,12 +168,6 @@ function DiskWarning({ h }) {
           title={<>O disco <b>{x.name}</b> está indisponível{x.since ? ` desde ${timeAgo(x.since)}` : ''} — os títulos que lá estão não tocam.</>}
           description={x.error} action={<Link to="/discos" className="link small nowrap">Ver Discos →</Link>} />
       ))}
-      {miss.length > 0 && (
-        <Alert type="warning" showIcon
-          title={<>{miss.reduce((a, x) => a + x.missing, 0)} título(s) sem ficheiro: {miss.map((x) => `${x.missing} em ${x.name}`).join(', ')}</>}
-          description={miss.flatMap((x) => x.missingSample).slice(0, 5).join(', ')}
-          action={<Link to="/biblioteca?issue=missing" className="link small nowrap">Ver na Biblioteca →</Link>} />
-      )}
     </div>
   );
 }

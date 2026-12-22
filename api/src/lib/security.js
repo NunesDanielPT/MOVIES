@@ -12,7 +12,6 @@ import { config } from '../config.js';
 import { newId, HttpError } from './util.js';
 import { writeAudit } from './audit.js';
 import { bgOnce } from './jobs.js';
-import { notify } from './notify.js';
 
 /* ---------------- utilitários ---------------- */
 
@@ -108,8 +107,7 @@ export function locate(ip) {
 const alertDedupe = new Map(); // chave → até quando
 let alertsUnseen = null;
 
-/** push: enviar sempre para o Telegram (discos); os de segurança só com "notify_security" ligado */
-export async function raiseAlert({ type, severity = 'warn', userId = null, username = null, deviceId = null, ip = null, message, dedupe, dedupeMs = 3600e3, act = false, push = false }) {
+export async function raiseAlert({ type, severity = 'warn', userId = null, username = null, deviceId = null, ip = null, message, dedupe, dedupeMs = 3600e3, act = false }) {
   if (dedupe) {
     if ((alertDedupe.get(dedupe) || 0) > Date.now()) return null;
     alertDedupe.set(dedupe, Date.now() + dedupeMs);
@@ -124,7 +122,6 @@ export async function raiseAlert({ type, severity = 'warn', userId = null, usern
     alertsUnseen = null;
   } catch (e) { console.warn('[security] alerta não gravado:', e.message); }
   console.log(`[security] ${type}: ${message}${action ? ` → ${action}` : ''}`);
-  if (push || S.notify.security) notify(`${message}${action ? ` → ${action}` : ''}`).catch(() => {});
   return action;
 }
 
