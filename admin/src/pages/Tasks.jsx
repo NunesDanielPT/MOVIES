@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { CheckCircle2, AlertTriangle, Clock, Square, Ban, Copy, Wand2, Captions, Clapperboard, ScanSearch, Languages, Film, GitPullRequest, Eraser, AudioLines } from 'lucide-react';
+import { CheckCircle2, AlertTriangle, Clock, Square, Ban, Copy, Wand2, Captions, Clapperboard, ScanSearch, Languages, Film, GitPullRequest, Eraser, AudioLines, HardDrive } from 'lucide-react';
 import { App, Button, Card, Empty, Form, Popconfirm, Progress, Segmented, Select, Spin, Tag } from 'antd';
 import { api, timeAgo, formatBytes } from '../api.js';
 import ResponsiveTable from '../components/ResponsiveTable.jsx';
@@ -15,6 +15,7 @@ const KIND = {
   imdb: { label: 'IMDb', icon: Film },
   github: { label: 'GitHub', icon: GitPullRequest },
   cleanup: { label: 'Limpeza', icon: Eraser },
+  disks: { label: 'Discos', icon: HardDrive },
 };
 const kindOf = (j) => (j.kind === 'subs' && /whisper/i.test(j.label || '') ? 'whisper' : KIND[j.kind] ? j.kind : 'convert');
 

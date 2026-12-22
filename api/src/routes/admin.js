@@ -45,6 +45,8 @@ import { ut, testUTorrent } from '../lib/client.js';
 import { listUsers, createUser, updateUser, deleteUser, publicUser } from '../lib/users.js';
 import { newId } from '../lib/util.js';
 import { cached, cacheGet, cacheSet, invalidateCatalog } from '../lib/cache.js';
+import { diskHealth, checkNow } from '../lib/diskwatch.js';
+import { notify } from '../lib/notify.js';
 
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 20 * 1024 * 1024 } });
 
@@ -1398,6 +1400,7 @@ r.get('/admin/dashboard', asyncHandler(async (req, res) => {
   }
   const num = (v) => Number(v) || 0;
   res.json({
+    diskHealth: diskHealth(),
     counts: {
       movies: num(counts.movies), series: num(counts.series), episodes: num(counts.episodes), hits: num(counts.hits),
       noImage: num(counts.no_image), noSubtitle: num(counts.no_subtitle), noImdb: num(counts.no_imdb),
@@ -1831,7 +1834,20 @@ r.get('/admin/disks', asyncHandler(async (req, res) => {
     torrent,
     disks: disks.map((d) => ({ ...d, library: byDisk[d.name] || { movies: 0, episodes: 0, series: 0 } })),
     orphan: counts.filter((c) => !S.disks[c.disk]).map((c) => ({ disk: c.disk, movies: Number(c.movies), episodes: Number(c.episodes) })),
+    health: diskHealth(),
   });
+}));
+
+// vigia dos discos: "Verificar agora" (estado dos discos já; ficheiros em fundo, em Tarefas)
+r.post('/admin/disks/watch/check', asyncHandler(async (req, res) => {
+  res.json(await checkNow());
+}));
+
+// Definições → Notificações: mensagem de teste (com os valores do formulário, antes de guardar)
+r.post('/admin/notify/test', asyncHandler(async (req, res) => {
+  const token = req.body?.token && req.body.token !== SECRET_MASK ? String(req.body.token).trim() : S.notify.telegramToken;
+  const chat = String(req.body?.chat || S.notify.telegramChat || '').trim();
+  res.json(await notify('Mensagem de teste — as notificações estão a funcionar.', { token, chat }));
 }));
 
 // discos dos outros servidores do APIMesh

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
-import { HardDrive, ArrowDown, ArrowUp, Activity, Plus, Trash2, Save, CheckCircle2, AlertTriangle, FolderSearch, Star, Film, Tv, Download, Link2, Copy, Settings2, Network, Server } from 'lucide-react';
-import { api, formatBytes, formatSpeed } from '../api.js';
+import { HardDrive, ArrowDown, ArrowUp, Activity, Plus, Trash2, Save, CheckCircle2, AlertTriangle, FolderSearch, Star, Film, Tv, Download, Link2, Copy, Settings2, Network, Server, RefreshCw } from 'lucide-react';
+import { Link } from 'react-router-dom';
+import { api, formatBytes, formatSpeed, timeAgo } from '../api.js';
 import { Alert, App, Button, Card, Col, Flex, Form, Input, Modal, Progress, Radio, Row, Spin, Statistic, Tag, Typography } from 'antd';
 import { SwitchRow } from '../components/AntdForm.jsx';
 import BigStat, { StatRow } from '../components/BigStat.jsx';
@@ -21,6 +22,15 @@ export default function Disks() {
   const [editingTorrent, setEditingTorrent] = useState(false);
 
   const [mesh, setMesh] = useState(null); // discos dos outros servidores (APIMesh)
+  const [checking, setChecking] = useState(false);
+  async function checkNow() {
+    setChecking(true);
+    try {
+      const h = await api('/admin/disks/watch/check', { method: 'POST' });
+      message.success(h.offline.length ? `Indisponível: ${h.offline.join(', ')} · a confirmar os ficheiros em Tarefas` : 'Todos os discos respondem · a confirmar os ficheiros em Tarefas');
+      load();
+    } catch (e) { message.error(e.message); } finally { setChecking(false); }
+  }
 
   const load = useCallback(() => api('/admin/disks').then((d) => { setData(d); setError(''); }).catch((e) => setError(e.message)), []);
   const loadMesh = useCallback(() => api('/admin/mesh/disks').then((d) => setMesh(d.peers)).catch(() => setMesh([])), []);
@@ -66,7 +76,10 @@ export default function Disks() {
           <h1>Discos</h1>
           <p className="muted">Espaço, leitura e escrita em tempo real de cada disco da biblioteca.</p>
         </div>
-        <Button type="primary" icon={<FolderSearch size={16} />} onClick={() => setEditing(true)}>Configurar discos</Button>
+        <Flex gap={8} wrap>
+          <Button icon={<RefreshCw size={16} />} loading={checking} onClick={checkNow} title="Vê já se os discos respondem e confirma os ficheiros dos títulos (em Tarefas)">Verificar agora</Button>
+          <Button type="primary" icon={<FolderSearch size={16} />} onClick={() => setEditing(true)}>Configurar discos</Button>
+        </Flex>
       </div>
 
       <StatRow>
@@ -85,8 +98,11 @@ export default function Disks() {
       <TorrentCard t={data.torrent} onEdit={() => setEditingTorrent(true)} />
 
       <h2 className="section-h">Discos da biblioteca</h2>
+      {data.health && !data.health.enabled && (
+        <Alert className="mb" type="info" showIcon title={<>A vigilância dos discos está desligada — liga-a em <Link to="/definicoes" className="link">Definições → Discos e notificações</Link> para receber avisos quando um disco desaparece.</>} />
+      )}
       <Row gutter={[16, 16]}>
-        {data.disks.map((d) => <Col key={d.name} {...DISK_COL}><DiskCard d={d} isDefault={d.name === data.defaultDisk} /></Col>)}
+        {data.disks.map((d) => <Col key={d.name} {...DISK_COL}><DiskCard d={d} isDefault={d.name === data.defaultDisk} h={data.health?.disks.find((x) => x.name === d.name)} /></Col>)}
       </Row>
 
       {mesh?.length > 0 && (
@@ -246,7 +262,22 @@ function TorrentEditor({ t, onClose, onSaved }) {
   );
 }
 
-function DiskCard({ d, isDefault, remote }) {
+/** vigia dos discos: títulos sem ficheiro e quando foi a última confirmação */
+function DiskWatchInfo({ h }) {
+  if (!h) return null;
+  if (h.missing > 0) {
+    return (
+      <Alert type="warning" showIcon
+        title={`${h.missing} título(s) sem ficheiro neste disco`}
+        description={<>{h.missingSample.join(', ')}{h.missing > h.missingSample.length ? '…' : ''}</>}
+        action={<Link to="/biblioteca?issue=missing" className="link small nowrap">Ver na Biblioteca →</Link>} />
+    );
+  }
+  if (!h.scannedAt) return null;
+  return <Text type="success" className="small check-result"><CheckCircle2 size={13} />Todos os ficheiros existem · confirmado {timeAgo(h.scannedAt)}</Text>;
+}
+
+function DiskCard({ d, isDefault, remote, h }) {
   if (!d.online) {
     return (
       <Card className="disk-card offline" title={<DiskTitle icon={HardDrive} tone="err" name={d.name} sub={<span className="mono">{d.root}</span>} />} extra={<Tag color="error">Indisponível</Tag>}>
@@ -284,6 +315,7 @@ function DiskCard({ d, isDefault, remote }) {
         </Text>
       )}
       <Sparkline history={d.history} app={d.ioSource === 'app'} />
+      <DiskWatchInfo h={h} />
 
       <div className="disk-foot small muted">
         <span><Film size={13} /> {d.library.movies} filmes</span>

@@ -50,7 +50,7 @@ export default function Library() {
   const [showPending, setShowPending] = useState(false);
   const [onlyBad, setOnlyBad] = useState(!!saved.onlyBad);
   // filtro por problema, escolhido no resumo do topo (sem legenda, sem poster, sem som…)
-  const [issue, setIssue] = useState(() => (ISSUE_INFO[saved.issue] ? saved.issue : null));
+  const [issue, setIssue] = useState(() => { const u = params.get('issue'); return ISSUE_INFO[u] ? u : ISSUE_INFO[saved.issue] ? saved.issue : null; });
   const [statsKey, setStatsKey] = useState(0);
   // filtro por língua original (bandeiras do resumo ou a lista da barra); "none" = sem língua
   const [lang, setLang] = useState(() => saved.lang || null);

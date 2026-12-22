@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { Save, Plug, Globe, Download, Database, HardDrive, FolderSync, CheckCircle2, AlertTriangle, ListChecks, ExternalLink, Magnet, Captions, FileVideo, Film, AudioLines, Network, RefreshCw } from 'lucide-react';
+import { Save, Plug, Globe, Download, Database, HardDrive, FolderSync, CheckCircle2, AlertTriangle, ListChecks, ExternalLink, Magnet, Captions, FileVideo, Film, AudioLines, Network, RefreshCw, BellRing, Send } from 'lucide-react';
 import { App, Button, Card, Input, Select, Spin } from 'antd';
 import { api, SITE_URL } from '../api.js';
 import FfmpegSettings from '../components/FfmpegSettings.jsx';
@@ -247,10 +247,7 @@ export default function Settings() {
 
         <WhisperSettings s={s} set={set} bind={bind} bindSel={bindSel} />
 
-        <Card title={<span className="antd-card-title"><HardDrive size={17} />Discos</span>}>
-          <p className="small muted">Os caminhos dos discos, o espaço e a leitura/escrita estão na página própria.</p>
-          <Button onClick={() => navigate('/discos')} icon={<HardDrive size={15} />}>Abrir Discos</Button>
-        </Card>
+        <NotifySettings s={s} set={set} bind={bind} onOpenDisks={() => navigate('/discos')} />
 
         <Card className="span-2" title={<span className="antd-card-title"><ListChecks size={17} />Tarefas</span>}>
           <p className="small muted">As cópias, conversões e extração de legendas (e quantas correm ao mesmo tempo) estão agora em <Link to="/tarefas">Tarefas</Link>, no menu da esquerda.</p>
@@ -262,6 +259,35 @@ export default function Settings() {
 
 /** estado das ligações aos serviços de que a API depende (MySQL, Redis, uTorrent, Jackett, Whisper) */
 const CONN_STATE = { ok: 'Ligado', warn: 'Com aviso', error: 'Sem ligação', off: 'Desligado' };
+/** vigia dos discos + Telegram (api/src/lib/diskwatch.js e notify.js) */
+function NotifySettings({ s, set, bind, onOpenDisks }) {
+  const { message } = App.useApp();
+  const [testing, setTesting] = useState(false);
+  async function test() {
+    setTesting(true);
+    try {
+      const r = await api('/admin/notify/test', { method: 'POST', body: { token: s.notify_telegram_token, chat: s.notify_telegram_chat } });
+      if (r.ok) message.success('Mensagem de teste enviada — vê no Telegram'); else message.error(r.error);
+    } catch (e) { message.error(e.message); } finally { setTesting(false); }
+  }
+  return (
+    <Card className="span-2" title={<span className="antd-card-title"><BellRing size={17} />Discos e notificações</span>}
+      extra={<Button size="small" onClick={onOpenDisks} icon={<HardDrive size={14} />}>Abrir Discos</Button>}>
+      <Toggle checked={s.disk_watch} onChange={(v) => set('disk_watch', v)} title="Vigiar os discos"
+        desc="Vê de minuto a minuto se cada disco responde e, de 30 em 30 minutos, se o ficheiro de cada título existe. Avisa quando um disco desaparece (ou volta) e quando há títulos sem ficheiro — no Painel, em Segurança → Alertas e no Telegram." />
+      <div className="section-label mt">Telegram</div>
+      <p className="small muted">Cria um bot com o <a className="link" href="https://t.me/BotFather" target="_blank" rel="noreferrer">@BotFather</a> (comando <span className="mono">/newbot</span>) e copia o token. Depois envia uma mensagem ao bot e abre <span className="mono">https://api.telegram.org/bot&lt;token&gt;/getUpdates</span> para ver o teu <span className="mono">chat id</span> (num grupo, adiciona o bot ao grupo; o id começa por <span className="mono">-</span>).</p>
+      <div className="form-grid">
+        <AField label="Token do bot"><Input.Password {...bind('notify_telegram_token')} autoComplete="new-password" placeholder="123456:ABC-…" /></AField>
+        <AField label="Chat id"><Input className="mono" {...bind('notify_telegram_chat')} placeholder="ex.: 123456789" /></AField>
+      </div>
+      <Toggle checked={s.notify_security} onChange={(v) => set('notify_security', v)} title="Enviar também os alertas de segurança"
+        desc="Dois IPs ao mesmo tempo, demasiados IPs, logins falhados, teto de tráfego e dispositivos novos. Os alertas dos discos vão sempre." />
+      <Button className="mt-s" onClick={test} loading={testing} disabled={!s.notify_telegram_token || !s.notify_telegram_chat} icon={<Send size={14} />}>Enviar mensagem de teste</Button>
+    </Card>
+  );
+}
+
 function ConnectionsCard() {
   const [rows, setRows] = useState(null);
   const [busy, setBusy] = useState(false);
