@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ShieldCheck, RefreshCw, ArrowRight, AlertTriangle, Copy } from 'lucide-react';
-import { App, Button, Descriptions, Input, Modal, Select, Table, Tag, Tooltip } from 'antd';
+import { App, Button, Card, Descriptions, Input, Modal, Select, Table, Tag, Tooltip } from 'antd';
 import { api, timeAgo } from '../api.js';
 import { Empty } from '../components/ui.jsx';
 import ResponsiveTable from '../components/ResponsiveTable.jsx';
@@ -107,7 +107,7 @@ export default function Audit() {
         <Tooltip title="Atualizar"><Button icon={<RefreshCw size={15} />} onClick={load} /></Tooltip>
       </div>
 
-      <div className="card table-card">
+      <Card className="table-card">
         <ResponsiveTable
           rowKey="id" size="middle" columns={columns} dataSource={items || []} loading={!items} pagination={false}
           scroll={{ x: 1000 }} tableLayout="fixed"
@@ -115,7 +115,7 @@ export default function Audit() {
           onRow={(a) => ({ onClick: () => setDetail(a) })}
           locale={{ emptyText: items ? <Empty icon={ShieldCheck} title="Sem registos">As ações feitas no painel aparecem aqui.</Empty> : ' ' }}
         />
-      </div>
+      </Card>
       {items && more && items.length > 0 && <div className="center mt"><Button onClick={loadMore} loading={loadingMore}>Carregar mais</Button></div>}
       {detail && <AuditDetail a={detail} onClose={() => setDetail(null)} />}
     </div>

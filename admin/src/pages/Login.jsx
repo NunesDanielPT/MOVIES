@@ -1,24 +1,24 @@
 import { useState } from 'react';
+import { LogIn, User, Lock } from 'lucide-react';
+import { Alert, Button, Card, Checkbox, Form, Input, Typography } from 'antd';
 import BrandMark from '../components/BrandMark.jsx';
-import { Play, LogIn } from 'lucide-react';
 import { api, auth, deviceInfo } from '../api.js';
-import { Spinner } from '../components/ui.jsx';
 import { useSite } from '../App.jsx';
 
+/** Entrada no painel (Ant Design). O cartão fica centrado em qualquer largura (flex, não grelha). */
 export default function Login({ onLogin }) {
   const { siteName } = useSite();
-  const [username, setUsername] = useState('');
-  const [password, setPassword] = useState('');
   const [error, setError] = useState('');
-  const [remember, setRemember] = useState(true);
   const [loading, setLoading] = useState(false);
+  const [form] = Form.useForm();
+  const username = Form.useWatch('username', form);
+  const password = Form.useWatch('password', form);
 
-  async function submit(e) {
-    e.preventDefault();
+  async function submit({ username: u, password: p, remember }) {
     setLoading(true);
     setError('');
     try {
-      const { token, user } = await api('/auth/login', { method: 'POST', body: { username, password, remember, device: deviceInfo() } });
+      const { token, user } = await api('/auth/login', { method: 'POST', body: { username: u, password: p, remember, device: deviceInfo() } });
       if (user.role !== 'admin') throw new Error('Esta conta não tem acesso de administrador');
       auth.set(token, remember);
       onLogin(user);
@@ -32,29 +32,28 @@ export default function Login({ onLogin }) {
   return (
     <div className="login">
       <div className="login-glow" />
-      <form className="login-card" onSubmit={submit}>
+      <Card className="login-card" variant="borderless">
         <div className="brand brand-lg">
           <BrandMark />
           <span className="brand-name">{siteName}</span>
         </div>
-        <p className="muted">Painel de administração</p>
-        <label className="field">
-          <span className="field-label">Utilizador</span>
-          <input className="input" value={username} onChange={(e) => setUsername(e.target.value)} autoFocus autoComplete="username" />
-        </label>
-        <label className="field">
-          <span className="field-label">Palavra-passe</span>
-          <input className="input" type="password" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="current-password" />
-        </label>
-        <label className="check-inline">
-          <input type="checkbox" checked={remember} onChange={(e) => setRemember(e.target.checked)} />
-          <span>Lembrar sessão</span>
-        </label>
-        {error && <div className="alert alert-error">{error}</div>}
-        <button className="btn btn-primary btn-block" disabled={loading || !username || !password}>
-          {loading ? <Spinner /> : <LogIn size={16} />} Entrar
-        </button>
-      </form>
+        <Typography.Paragraph type="secondary" className="login-sub">Painel de administração</Typography.Paragraph>
+        <Form form={form} layout="vertical" requiredMark={false} initialValues={{ remember: true }} onFinish={submit} onValuesChange={() => error && setError('')}>
+          <Form.Item label="Utilizador" name="username">
+            <Input size="large" prefix={<User size={15} />} autoFocus autoComplete="username" />
+          </Form.Item>
+          <Form.Item label="Palavra-passe" name="password">
+            <Input.Password size="large" prefix={<Lock size={15} />} autoComplete="current-password" />
+          </Form.Item>
+          <Form.Item name="remember" valuePropName="checked">
+            <Checkbox>Lembrar sessão</Checkbox>
+          </Form.Item>
+          {error && <Alert type="error" showIcon title={error} className="login-error" />}
+          <Button type="primary" htmlType="submit" size="large" block loading={loading} disabled={!username || !password} icon={<LogIn size={16} />}>
+            Entrar
+          </Button>
+        </Form>
+      </Card>
     </div>
   );
 }

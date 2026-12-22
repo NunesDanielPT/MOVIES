@@ -3,7 +3,8 @@ import {
   Plus, Upload, Play, Pause, RotateCcw, Trash2, FolderInput, Link2,
   ArrowDown, ArrowUp, Users, CheckCircle2, AlertTriangle, Download, Sprout, FileVideo, FileText, File, Library, Zap, X,
 } from 'lucide-react';
-import { Alert, App, Badge, Button, Checkbox, Input, Modal, Progress, Segmented, Spin, Tag, Tooltip } from 'antd';
+import { Alert, App, Badge, Button, Card, Checkbox, Input, Modal, Progress, Segmented, Spin, Tag, Tooltip } from 'antd';
+import BigStat, { StatRow } from '../components/BigStat.jsx';
 import { api, formatBytes, formatSpeed, formatEta, timeAgo } from '../api.js';
 import { Empty } from '../components/ui.jsx';
 import ResponsiveTable from '../components/ResponsiveTable.jsx';
@@ -142,13 +143,13 @@ export default function Torrents() {
         </div>
       </div>
 
-      <div className="stats">
-        <Stat icon={Download} label="A descarregar" value={counts.downloading} tone="info" />
-        <Stat icon={Sprout} label="A semear" value={counts.seeding} tone="success" />
-        <Stat icon={AlertTriangle} label="Com erro" value={counts.error} tone={counts.error ? 'error' : 'muted'} />
-        <Stat icon={ArrowDown} label="Download" value={s ? formatSpeed(s.downloadSpeed) : '—'} mono />
-        <Stat icon={ArrowUp} label="Upload" value={s ? formatSpeed(s.uploadSpeed) : '—'} mono />
-      </div>
+      <StatRow>
+        <BigStat icon={Download} label="A descarregar" value={counts.downloading} tone="info" />
+        <BigStat icon={Sprout} label="A semear" value={counts.seeding} tone="success" />
+        <BigStat icon={AlertTriangle} label="Com erro" value={counts.error} tone={counts.error ? 'error' : 'muted'} />
+        <BigStat icon={ArrowDown} label="Download" value={s ? formatSpeed(s.downloadSpeed) : '—'} mono />
+        <BigStat icon={ArrowUp} label="Upload" value={s ? formatSpeed(s.uploadSpeed) : '—'} mono />
+      </StatRow>
 
       <AddBar onAdded={() => setTimeout(load, 800)} onFiles={addFiles} />
 
@@ -177,7 +178,7 @@ export default function Torrents() {
         </div>
       )}
 
-      <div className="card table-card">
+      <Card className="table-card">
         {!data && !error ? (
           <div className="loading-block"><Spin /></div>
         ) : filtered.length === 0 ? (
@@ -192,7 +193,7 @@ export default function Torrents() {
             expandable={{ expandedRowKeys: expanded, onExpandedRowsChange: (k) => setExpanded([...k]), expandedRowRender: (t) => <FilesPanel hash={t.hash} />, columnWidth: 34 }}
           />
         )}
-      </div>
+      </Card>
 
       {dragging && (
         <div className="dropzone-overlay">
@@ -229,17 +230,6 @@ export default function Torrents() {
   );
 }
 
-function Stat({ icon: Icon, label, value, tone = 'muted', mono }) {
-  return (
-    <div className={`stat stat-${tone}`}>
-      <div className="stat-icon"><Icon size={17} /></div>
-      <div>
-        <div className={`stat-value ${mono ? 'mono' : ''}`}>{value ?? '—'}</div>
-        <div className="stat-label">{label}</div>
-      </div>
-    </div>
-  );
-}
 
 function AddBar({ onAdded, onFiles }) {
   const { message } = App.useApp();

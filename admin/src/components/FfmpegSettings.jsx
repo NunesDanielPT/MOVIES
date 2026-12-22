@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Cpu, RefreshCw, CheckCircle2, AlertTriangle, Zap, MonitorPlay } from 'lucide-react';
 import { api } from '../api.js';
-import { Button, Select, Spin } from 'antd';
+import { Button, Card, Select, Spin } from 'antd';
 import { AField } from './AntdForm.jsx';
 
 /** Definições → Conversão para MP4 (ffmpeg): listas + estado da aceleração por hardware */
@@ -27,11 +27,7 @@ export default function FfmpegSettings({ s, set, Toggle }) {
   const vaapiOpts = hw?.intel?.devices?.length ? hw.intel.devices.map((d) => [d, d]) : [[s.ffmpeg_vaapi_device || '/dev/dri/renderD128', s.ffmpeg_vaapi_device || '/dev/dri/renderD128']];
 
   return (
-    <section className="card pad span-2">
-      <div className="card-head">
-        <h3><MonitorPlay size={17} />Conversão para MP4 (ffmpeg)</h3>
-        <Button size="small" onClick={() => load(true)} loading={loading} icon={<RefreshCw size={14} />}>Detetar de novo</Button>
-      </div>
+    <Card className="span-2" title={<span className="antd-card-title"><MonitorPlay size={17} />Conversão para MP4 (ffmpeg)</span>} extra={<Button size="small" onClick={() => load(true)} loading={loading} icon={<RefreshCw size={14} />}>Detetar de novo</Button>}>
       <p className="small muted">As conversões nunca começam sozinhas: entram na fila quando as pedes (Biblioteca, ou o switch ao importar/enviar). Ficheiros que o browser já toca (H.264/HEVC/VP9/AV1 8-bit) só mudam de contentor para MP4, sem perder qualidade — a menos que escolhas recodificar sempre.</p>
 
       <div className="hw-cards">
@@ -67,7 +63,7 @@ export default function FfmpegSettings({ s, set, Toggle }) {
       <Toggle checked={s.ffmpeg_local_work} onChange={(v) => set('ffmpeg_local_work', v)} title="Converter no disco local do servidor" desc="Copia o original para uma pasta temporária local, converte aí e só no fim copia o MP4 para a biblioteca. Recomendado se os discos estiverem montados por rede/SSH (evita falhas e pausas a meio)." />
       <Toggle checked={s.ffmpeg_low_priority} onChange={(v) => set('ffmpeg_low_priority', v)} title="Prioridade baixa (não deixar o servidor lento)" desc="O ffmpeg corre com prioridade baixa: o site, os streams e o resto do servidor passam à frente. A conversão demora um pouco mais quando o servidor está ocupado." />
       <Toggle checked={s.ffmpeg_extract_subs} onChange={(v) => set('ffmpeg_extract_subs', v)} title="Aproveitar legendas embutidas" desc="Legendas de texto dentro do .mkv são guardadas como legenda do título." />
-    </section>
+    </Card>
   );
 }
 

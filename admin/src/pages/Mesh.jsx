@@ -4,7 +4,7 @@ import {
   Save, Eye, EyeOff, Share2, Link2, Clock, Pencil, Lock, Download,
 } from 'lucide-react';
 import { api, API_BASE, timeAgo } from '../api.js';
-import { Alert, App, Button, Checkbox, Input, Modal, Segmented, Spin, Tag, Tooltip } from 'antd';
+import { Alert, App, Button, Card, Checkbox, Input, Modal, Segmented, Spin, Tag, Tooltip } from 'antd';
 import { Empty } from '../components/ui.jsx';
 import ResponsiveTable from '../components/ResponsiveTable.jsx';
 import { AForm, AField, SwitchRow as Toggle } from '../components/AntdForm.jsx';
@@ -133,11 +133,7 @@ export default function Mesh() {
       </div>
 
       {/* ---------- este servidor ---------- */}
-      <section className="card pad mt">
-        <div className="card-head">
-          <h3><Server size={17} />Este servidor</h3>
-          <Button type="primary" size="small" disabled={!cfgDirty} loading={savingCfg} onClick={saveCfg} icon={<Save size={14} />}>Guardar</Button>
-        </div>
+      <Card className="mt" title={<span className="antd-card-title"><Server size={17} />Este servidor</span>} extra={<Button type="primary" size="small" disabled={!cfgDirty} loading={savingCfg} onClick={saveCfg} icon={<Save size={14} />}>Guardar</Button>}>
         <AForm><div className="form-grid cols-4">
           <AField label="Nome na rede" span={2} hint="Como os outros servidores te veem">
             <Input value={cfg.name || ''} placeholder={data.me.name} onChange={(e) => setCfg({ ...cfg, name: e.target.value })} />
@@ -148,11 +144,10 @@ export default function Mesh() {
         </div></AForm>
         <Toggle checked={cfg.enabled} onChange={(v) => setCfg({ ...cfg, enabled: v })} title="Partilhar o meu catálogo" desc="Quem tiver um token teu vê os teus filmes e séries. Desligado, todos os tokens deixam de funcionar." />
         <Toggle checked={cfg.showRemote} onChange={(v) => setCfg({ ...cfg, showRemote: v })} title="Mostrar no meu site os títulos da rede" desc="Aparecem misturados com os teus, como se fossem teus — nas filas da página inicial, em Filmes, Séries, pesquisa, Continuar a ver e A minha lista. Se já tiveres o mesmo título, fica o teu." />
-      </section>
+      </Card>
 
       {/* ---------- tokens ---------- */}
-      <section className="card pad mt">
-        <h3 className="section-title"><KeyRound size={17} />Tokens de acesso <span className="muted small">— quem pode ver o meu catálogo</span></h3>
+      <Card className="mt" title={<span className="antd-card-title"><KeyRound size={17} />Tokens de acesso <span className="muted small">— quem pode ver o meu catálogo</span></span>}>
         <div className="mesh-new-token">
           <Input placeholder="Para quem é? (ex.: Zé, servidor do Rui)" value={newToken.label} onChange={(e) => setNewToken({ ...newToken, label: e.target.value })} onPressEnter={() => newToken.label && createToken()} />
           <Checkbox checked={newToken.allowStream} onChange={(e) => setNewToken({ ...newToken, allowStream: e.target.checked })}>Pode ver os vídeos</Checkbox>
@@ -164,11 +159,10 @@ export default function Mesh() {
         {data.tokens.length === 0 ? <Empty icon={KeyRound} title="Ainda não deste acesso a ninguém">Gera um token e envia o convite à outra pessoa.</Empty> : (
           <div className="mt"><ResponsiveTable size="middle" rowKey="id" dataSource={data.tokens} pagination={false} columns={tokenColumns(tokenAction)} rowClassName={(t) => (t.revoked ? 'row-muted' : '')} /></div>
         )}
-      </section>
+      </Card>
 
       {/* ---------- servidores ligados ---------- */}
-      <section className="card pad mt">
-        <h3 className="section-title"><Network size={17} />Servidores ligados <span className="muted small">— de quem vejo o catálogo</span></h3>
+      <Card className="mt" title={<span className="antd-card-title"><Network size={17} />Servidores ligados <span className="muted small">— de quem vejo o catálogo</span></span>}>
         <div className="mesh-add">
           <Segmented size="small" value={addMode} onChange={(v) => { setAddMode(v); setTest(null); }} options={[{ value: 'invite', label: 'Convite' }, { value: 'manual', label: 'Endereço + token' }]} />
           <AForm><div className="form-grid cols-4 mt-s">
@@ -229,7 +223,7 @@ export default function Mesh() {
             ))}
           </div>
         )}
-      </section>
+      </Card>
 
       <Modal open={!!created} onCancel={() => setCreated(null)} width={640}
         title={<div className="antd-modal-title">Token criado<div className="antd-modal-sub">Para {created?.label || ''} — copia agora: o token não volta a aparecer</div></div>}

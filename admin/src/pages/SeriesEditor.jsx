@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Save, Trash2, Pencil, Captions, Eye, RefreshCw, Wand2, X, VolumeX, Clapperboard, HardDrive, ArrowRightLeft, Network } from 'lucide-react';
 import { useConvertJobs, isMp4, ConvertState, cancelJob, confirmReconvert, CompatBadge, needsFix, fixCompat } from '../components/Convert.jsx';
 import { api, imageUrl, epCode, timeAgo, formatBytes } from '../api.js';
-import { Alert, App, Button, Checkbox, Input, Segmented, Select, Spin, Tag, Tooltip } from 'antd';
+import { Alert, App, Button, Card, Checkbox, Input, Segmented, Select, Spin, Tag, Tooltip } from 'antd';
 import { Poster } from '../components/ui.jsx';
 import { AForm, AField as Field } from '../components/AntdForm.jsx';
 import { langOptions, langName } from '../lang.jsx';
@@ -224,7 +224,7 @@ export default function SeriesEditor({ name, onClose, onChanged, onEditEpisode }
           </aside>
 
           <div className="editor-main">
-            {showImdb && <div className="card pad mb"><ImdbPicker initialQuery={form.name} type="series" selectedId={form.imdbid} onPick={pick} /></div>}
+            {showImdb && <Card className="mb"><ImdbPicker initialQuery={form.name} type="series" selectedId={form.imdbid} onPick={pick} /></Card>}
             <AForm><div className="form-grid cols-4">
               <Field label="Nome da série" span={2}><Input value={form.name} onChange={set('name')} /></Field>
               <Field label="IMDb ID"><Input value={form.imdbid} onChange={set('imdbid')} disabled={R} title={R ? 'Só o dono pode mudar (renomeia ficheiros)' : undefined} /></Field>

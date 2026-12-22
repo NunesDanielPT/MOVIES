@@ -1,7 +1,6 @@
 import { createContext, lazy, Suspense, useContext, useEffect, useState } from 'react';
 import { Navigate, Route, Routes } from 'react-router-dom';
 import { api, auth, setUnauthorizedHandler } from './api.js';
-import Login from './pages/Login.jsx';
 import { Spinner } from './components/ui.jsx';
 
 /**
@@ -15,6 +14,9 @@ function antdPage(load) {
     return <Suspense fallback={<div className="page"><div className="loading-block"><Spinner size={22} /></div></div>}><Page {...props} /></Suspense>;
   };
 }
+// entrada: também em Ant Design; enquanto carrega, o ecrã escuro com o spinner
+const Login = lazy(() => Promise.all([import('./antd.jsx'), import('./pages/Login.jsx')])
+  .then(([{ AntdProvider }, m]) => ({ default: (props) => <AntdProvider><m.default {...props} /></AntdProvider> })));
 const Users = antdPage(() => import('./pages/Users.jsx'));
 const Requests = antdPage(() => import('./pages/Requests.jsx'));
 const Tasks = antdPage(() => import('./pages/Tasks.jsx'));
@@ -62,7 +64,7 @@ export default function App() {
   useEffect(() => { document.title = `Admin · ${site.siteName}`; }, [site.siteName]);
 
   if (checking) return <div className="loading-screen"><Spinner size={28} /></div>;
-  if (!me) return <SiteCtx.Provider value={{ ...site, refreshSite }}><Login onLogin={setMe} /></SiteCtx.Provider>;
+  if (!me) return <SiteCtx.Provider value={{ ...site, refreshSite }}><Suspense fallback={<div className="loading-screen"><Spinner size={28} /></div>}><Login onLogin={setMe} /></Suspense></SiteCtx.Provider>;
 
   return (
     <SiteCtx.Provider value={{ ...site, refreshSite, me }}>

@@ -4,7 +4,7 @@ import {
   GripVertical, X, Lock, Pin, FileUp, Database, Ban, Image as ImageIcon, Captions,
 } from 'lucide-react';
 import { api, epCode } from '../api.js';
-import { Alert, App, Button, Checkbox, Input, Progress, Select, Spin, Table, Tag, Upload as AUpload } from 'antd';
+import { Alert, App, Button, Card, Checkbox, Input, Progress, Select, Spin, Table, Tag, Upload as AUpload } from 'antd';
 import { Empty } from '../components/ui.jsx';
 import { AForm, AField as Field, SwitchRow } from '../components/AntdForm.jsx';
 
@@ -161,8 +161,7 @@ export default function Migration() {
       </div>
 
       {/* ---------- 1. ligação ---------- */}
-      <section className="card pad">
-        <h3 className="section-title"><DatabaseZap size={17} />1. Ligar à base de dados de origem</h3>
+      <Card title={<span className="antd-card-title"><DatabaseZap size={17} />1. Ligar à base de dados de origem</span>}>
         <div className="driver-pick">
           {drivers.map((d) => (
             <button key={d.id} type="button" className={`driver ${conn.driver === d.id ? 'active' : ''}`} onClick={() => { setConn((c) => ({ ...c, driver: d.id, port: '' })); setSource(null); setFields(null); }}>
@@ -200,12 +199,11 @@ export default function Migration() {
           <Button type="primary" onClick={() => connect()} disabled={!!loading && loading !== 'connect'} loading={loading === 'connect'} icon={<Plug size={15} />}>Ligar</Button>
           {source && <span className="ok small"><CheckCircle2 size={14} />Ligado · {source.databases.length} base(s) de dados · {source.tables.length} tabela(s)/coleção(ões) em <b>{source.database}</b></span>}
         </div>
-      </section>
+      </Card>
 
       {/* ---------- 2. tabelas ---------- */}
       {source && (
-        <section className="card pad mt">
-          <h3 className="section-title"><Table2 size={17} />2. Escolher as tabelas</h3>
+        <Card className="mt" title={<span className="antd-card-title"><Table2 size={17} />2. Escolher as tabelas</span>}>
           <div className="mig-tables">
             <div>
               <div className="section-label">Origem · {driver?.label}</div>
@@ -229,19 +227,15 @@ export default function Migration() {
               </Field></AForm>
             </div>
           </div>
-        </section>
+        </Card>
       )}
 
       {/* ---------- 3. mapeamento ---------- */}
       {source && table && (
-        <section className="card pad mt">
-          <div className="card-head">
-            <h3><GripVertical size={17} />3. Mapear os campos</h3>
-            <div className="head-actions">
+        <Card className="mt" title={<span className="antd-card-title"><GripVertical size={17} />3. Mapear os campos</span>} extra={<div className="head-actions">
               <Button size="small" disabled={!fields} onClick={() => { setMapping(fields.suggested || {}); setFixed({}); }} icon={<Wand2 size={14} />}>Sugerir</Button>
               <Button size="small" disabled={!mappedCount} onClick={() => { setMapping({}); setFixed({}); }} icon={<Eraser size={14} />}>Limpar</Button>
-            </div>
-          </div>
+            </div>}>
           <div className="map-title">
             <span><span className="muted">Tabela BD Origem:</span> <b className="mono">{table}</b></span>
             <span className="muted">::</span>
@@ -255,7 +249,7 @@ export default function Migration() {
             <Button type="primary" onClick={runPreview} disabled={(!!loading && loading !== 'preview') || !mappedCount} loading={loading === 'preview'} icon={<Search size={15} />}>Pré-visualizar</Button>
             <span className="small muted">{mappedCount} coluna(s) com origem</span>
           </div>
-        </section>
+        </Card>
       )}
 
       {/* ---------- 4. pré-visualização ---------- */}
@@ -263,8 +257,7 @@ export default function Migration() {
 
       {/* ---------- 5. importar ---------- */}
       {(preview || job) && (
-        <section className="card pad mt">
-          <h3 className="section-title"><Upload size={17} />5. Migrar</h3>
+        <Card className="mt" title={<span className="antd-card-title"><Upload size={17} />5. Migrar</span>}>
           {preview && (<>
             <Toggle checked={opts.overwrite} onChange={(v) => setOpts((o) => ({ ...o, overwrite: v }))} title="Atualizar os que já existem" hint="Com a mesma chave primária. Só as colunas mapeadas são atualizadas; desligado, ficam como estão." />
             {target === 'media' && <Toggle checked={opts.onlyWithFile} onChange={(v) => setOpts((o) => ({ ...o, onlyWithFile: v }))} title="Só importar se o vídeo existir no disco" hint="Evita títulos no site que não tocam." />}
@@ -291,19 +284,18 @@ export default function Migration() {
               {job.errors?.length > 0 && <ul className="mig-errors small">{job.errors.map((e, i) => <li key={i}>{e}</li>)}</ul>}
             </div>
           )}
-        </section>
+        </Card>
       )}
 
       {!source && (
-        <section className="card pad mt">
-          <h3 className="section-title"><Info size={17} />Como funciona</h3>
+        <Card className="mt" title={<span className="antd-card-title"><Info size={17} />Como funciona</span>}>
           <ul className="small muted help-list">
             <li>Liga à base de dados antiga: as bases de dados, tabelas/coleções e campos aparecem sozinhos.</li>
             <li>Arrasta cada campo de origem para a coluna de destino (ou toca no campo e depois na coluna). Também podes pôr um valor fixo numa coluna.</li>
             <li>Na tabela <span className="mono">media</span>: o <span className="mono">_id</span> do MongoDB mantém-se como id; temporada/episódio são detetados no imdbid <span className="mono">tt…_s01_e01</span> ou no nome <span className="mono">S01E01</span>; posters e legendas em URL, BLOB ou texto são convertidos para base64.</li>
             <li>Pré-visualiza antes de migrar. Podes repetir: com "Atualizar os que já existem" os registos são atualizados em vez de duplicados.</li>
           </ul>
-        </section>
+        </Card>
       )}
     </div>
   );
@@ -451,8 +443,7 @@ function PreviewCard({ preview, target }) {
   const m = preview.media;
   const cols = preview.columns.filter((c) => !['plot'].includes(c)).slice(0, 12);
   return (
-    <section className="card pad mt">
-      <h3 className="section-title"><Search size={17} />4. Pré-visualização</h3>
+    <Card className="mt" title={<span className="antd-card-title"><Search size={17} />4. Pré-visualização</span>}>
       <div className="mini-stats mig-stats">
         <div><span className="mini-value">{preview.total ?? '?'}</span><span className="small muted">registos na origem</span></div>
         <div><span className={`mini-value ${preview.skippedCount ? 'err' : ''}`}>{preview.ok}/{preview.analysed}</span><span className="small muted">válidos na amostra</span></div>
@@ -481,7 +472,7 @@ function PreviewCard({ preview, target }) {
           dataSource={preview.sample.map((r, i) => ({ ...r, __k: i }))}
           columns={cols.map((c) => ({ title: c, dataIndex: c, key: c, ellipsis: true, render: (v) => (v == null ? <span className="muted">—</span> : <span className={`small ${['id', 'imdbid'].includes(c) ? 'mono' : ''}`} title={String(v)}>{String(v)}</span>) }))} />
       )}
-    </section>
+    </Card>
   );
 }
 

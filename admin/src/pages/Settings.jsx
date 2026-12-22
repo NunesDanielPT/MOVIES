@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { Save, Plug, Globe, Download, Database, HardDrive, FolderSync, CheckCircle2, AlertTriangle, ListChecks, ExternalLink, Magnet, Captions, FileVideo, Film, AudioLines, Network, RefreshCw } from 'lucide-react';
-import { App, Button, Input, Select, Spin } from 'antd';
+import { App, Button, Card, Input, Select, Spin } from 'antd';
 import { api, SITE_URL } from '../api.js';
 import FfmpegSettings from '../components/FfmpegSettings.jsx';
 import ResponsiveTable from '../components/ResponsiveTable.jsx';
@@ -97,8 +97,7 @@ export default function Settings() {
       <AForm className="settings-grid">
         <ConnectionsCard />
 
-        <section className="card pad">
-          <h3 className="section-title"><Globe size={17} />Site</h3>
+        <Card title={<span className="antd-card-title"><Globe size={17} />Site</span>}>
           <div className="form-grid">
             <AField label="Nome do site" span={2}><Input {...bind('site_name')} /></AField>
           </div>
@@ -129,10 +128,9 @@ export default function Settings() {
           <Toggle checked={s.markers_auto} onChange={(v) => set('markers_auto', v)} title="Detetar a intro e os créditos sozinho" desc="Nas temporadas novas (com 2 ou mais episódios), compara o som dos episódios para encontrar a intro e usa o som, a imagem (texto a rolar, ecrã preto) e a falta de diálogo para encontrar os créditos. Corre em Tarefas, com prioridade baixa, e nunca muda as marcas feitas à mão." />
           <div className="mt-s" />
           <Toggle checked={s.player_thumbs} onChange={(v) => set('player_thumbs', v)} title="Miniaturas na barra de tempo (site)" desc="Ao passar o rato na barra aparece a imagem daquele momento. São geradas na 1.ª vez que alguém vê o título (≈200 KB cada, com prioridade baixa)." />
-        </section>
+        </Card>
 
-        <section className="card pad">
-          <h3 className="section-title"><Download size={17} />uTorrent (WebUI)</h3>
+        <Card title={<span className="antd-card-title"><Download size={17} />uTorrent (WebUI)</span>}>
           <div className="form-grid cols-4">
             <AField label="Host / IP" span={3}><Input {...bind('utorrent_host')} placeholder="192.168.1.10 ou host.docker.internal" /></AField>
             <AField label="Porta"><Input {...bind('utorrent_port')} /></AField>
@@ -146,10 +144,9 @@ export default function Settings() {
               ? <span className="ok small"><CheckCircle2 size={15} /> Ligado (build {test.build})</span>
               : <span className="err small"><AlertTriangle size={15} /> {test.error}</span>)}
           </div>
-        </section>
+        </Card>
 
-        <section className="card pad">
-          <h3 className="section-title"><Database size={17} />IMDb</h3>
+        <Card title={<span className="antd-card-title"><Database size={17} />IMDb</span>}>
           <AField label="URL de pesquisa do IMDb" hint="{search} é substituído pelo texto. Dá título, ano e poster sem chave.">
             <Input className="mono" {...bind('imdb_suggest_url')} />
           </AField>
@@ -157,10 +154,9 @@ export default function Settings() {
           <AField label="Chave OMDb (opcional)" hint={<>Só para completar rating, sinopse e géneros. Grátis em <a className="link" href="https://www.omdbapi.com/apikey.aspx" target="_blank" rel="noreferrer">omdbapi.com <ExternalLink size={11} /></a>.</>}>
             <Input.Password {...bind('omdb_api_key')} autoComplete="off" />
           </AField>
-        </section>
+        </Card>
 
-        <section className="card pad">
-          <h3 className="section-title"><Film size={17} />TMDB</h3>
+        <Card title={<span className="antd-card-title"><Film size={17} />TMDB</span>}>
           <p className="small muted">Com a chave do TMDB, a página de cada filme/série no site ganha o logótipo do título, uma imagem de fundo larga, o elenco com fotos, a sinopse em português (quando existe) e trailers do YouTube.</p>
           <div className="mt-s" />
           <AField label="Chave do TMDB" hint={<>Serve a "API Key" ou o "API Read Access Token". Em <a className="link" href="https://www.themoviedb.org/settings/api" target="_blank" rel="noreferrer">themoviedb.org → Definições → API <ExternalLink size={11} /></a>.</>}>
@@ -176,10 +172,9 @@ export default function Settings() {
               ? <span className="ok small"><CheckCircle2 size={15} /> Ligado · {tmdbTest.sample}{dirty && <b className="warn"> — falta carregar em Guardar</b>}</span>
               : <span className="err small"><AlertTriangle size={15} /> {tmdbTest.error}</span>)}
           </div>
-        </section>
+        </Card>
 
-        <section className="card pad">
-          <h3 className="section-title"><FolderSync size={17} />Importação</h3>
+        <Card title={<span className="antd-card-title"><FolderSync size={17} />Importação</span>}>
           <div className="form-grid">
             <AField label="Modo por defeito" span={2}>
               <Select {...bindSel('default_import_mode')} options={opts([['hardlink', 'Ligar (hardlink) — continua a semear, não gasta espaço'], ['copy', 'Copiar'], ['move', 'Mover']])} />
@@ -188,10 +183,9 @@ export default function Settings() {
               <Input className="mono" {...bind('torrent_path_map')} placeholder="vazio = mesmo caminho" />
             </AField>
           </div>
-        </section>
+        </Card>
 
-        <section className="card pad span-2">
-          <h3 className="section-title"><Magnet size={17} />Fontes de torrents</h3>
+        <Card className="span-2" title={<span className="antd-card-title"><Magnet size={17} />Fontes de torrents</span>}>
           <div className="form-grid">
             <AField label="API de filmes (formato YTS)" span={2} hint="URL base da API. É chamado <URL>/v2/list_movies.json — aceita também o endpoint completo. Usado em Procurar → Filmes.">
               <Input className="mono" {...bind('yts_api_url')} placeholder="https://…/api" />
@@ -209,10 +203,9 @@ export default function Settings() {
               <Input.TextArea className="mono" rows={4} {...bind('magnet_trackers')} />
             </AField>
           </div>
-        </section>
+        </Card>
 
-        <section className="card pad span-2">
-          <h3 className="section-title"><FileVideo size={17} />Ficheiros da biblioteca</h3>
+        <Card className="span-2" title={<span className="antd-card-title"><FileVideo size={17} />Ficheiros da biblioteca</span>}>
           <p className="small muted">Os vídeos ficam com o nome pelo IMDb ID e com a <b>extensão original</b> (um .mkv importado fica <span className="mono">tt….mkv</span>). Na Biblioteca, os que não são MP4 têm o botão <b>Converter para MP4</b> (o vídeo só é recodificado se o browser não o conseguir tocar). Se o padrão terminar em <span className="mono">.mp4</span>, essa parte segue a extensão real; também podes usar <span className="mono">{'{ext}'}</span>. Caminhos relativos à pasta do disco; placeholders: <span className="mono">{'{imdbid} {season} {episode} {name} {year}'}</span>.</p>
           <div className="form-grid cols-4">
             <AField label="Filmes" span={2} hint="Ex.: tt8310486.mp4 → movies/{imdbid}.mp4 ou só {imdbid}.mp4">
@@ -223,12 +216,11 @@ export default function Settings() {
             </AField>
           </div>
           <p className="small muted mt-s">⚠️ Mudar os padrões não move os ficheiros que já existem — a app passa a procurá-los no novo sítio.</p>
-        </section>
+        </Card>
 
         <FfmpegSettings s={s} set={set} Toggle={Toggle} />
 
-        <section className="card pad span-2">
-          <h3 className="section-title"><Captions size={17} />Legendas (OpenSubtitles)</h3>
+        <Card className="span-2" title={<span className="antd-card-title"><Captions size={17} />Legendas (OpenSubtitles)</span>}>
           <div className="form-grid">
             <AField label="URL de pesquisa" span={2} hint="Placeholders: {imdbid} (só números), {imdbid_tt}, {season}, {episode}, {lang}. No formato /search/… a temporada, o episódio e a língua são acrescentados sozinhos.">
               <Input className="mono" {...bind('opensubtitles_url')} />
@@ -251,20 +243,18 @@ export default function Settings() {
             <Button loading={autoSubs} onClick={runAutoSubs} icon={<Captions size={15} />}>Procurar para todos os títulos sem legenda</Button>
             {autoResult && <span className="small muted">{autoResult}</span>}
           </div>
-        </section>
+        </Card>
 
         <WhisperSettings s={s} set={set} bind={bind} bindSel={bindSel} />
 
-        <section className="card pad">
-          <h3 className="section-title"><HardDrive size={17} />Discos</h3>
+        <Card title={<span className="antd-card-title"><HardDrive size={17} />Discos</span>}>
           <p className="small muted">Os caminhos dos discos, o espaço e a leitura/escrita estão na página própria.</p>
           <Button onClick={() => navigate('/discos')} icon={<HardDrive size={15} />}>Abrir Discos</Button>
-        </section>
+        </Card>
 
-        <section className="card pad span-2">
-          <h3 className="section-title"><ListChecks size={17} />Tarefas</h3>
+        <Card className="span-2" title={<span className="antd-card-title"><ListChecks size={17} />Tarefas</span>}>
           <p className="small muted">As cópias, conversões e extração de legendas (e quantas correm ao mesmo tempo) estão agora em <Link to="/tarefas">Tarefas</Link>, no menu da esquerda.</p>
-        </section>
+        </Card>
       </AForm>
     </div>
   );
@@ -294,7 +284,7 @@ function ConnectionsCard() {
     { title: 'Tempo', key: 'ms', align: 'right', width: 90, render: (_, r) => <span className="small muted">{r.state === 'off' || r.ms == null ? '' : `${r.ms} ms`}</span> },
   ];
   return (
-    <section className="card pad span-2">
+    <Card className="span-2">
       <div className="conn-head">
         <h3 className="section-title"><Network size={17} />Ligações</h3>
         <span className="small muted">{at ? `verificado às ${at.toLocaleTimeString('pt-PT')} · atualiza a cada 30 s` : ''}</span>
@@ -303,7 +293,7 @@ function ConnectionsCard() {
       {!rows ? <div className="loading-block"><Spin /></div> : (
         <ResponsiveTable size="small" rowKey="key" columns={columns} dataSource={rows} pagination={false} className="conn-antd" />
       )}
-    </section>
+    </Card>
   );
 }
 
@@ -318,8 +308,7 @@ function WhisperSettings({ s, set, bind, bindSel }) {
   }
   const on = !!s.whisper_enabled;
   return (
-    <section className="card pad span-2">
-      <h3 className="section-title"><AudioLines size={17} />Whisper (reconhecimento de voz)</h3>
+    <Card className="span-2" title={<span className="antd-card-title"><AudioLines size={17} />Whisper (reconhecimento de voz)</span>}>
       <Toggle checked={on} onChange={(v) => set('whisper_enabled', v)} title="Usar o Whisper (interruptor geral)"
         desc="Liga e desliga TUDO o que usa o Whisper: gerar legendas, acertar legendas pela fala e detetar a língua dos títulos. Desligar pára logo o que estiver a correr e tira da fila o que estiver à espera (vê em Tarefas); a língua dos títulos novos continua a vir do IMDb e as legendas acertam-se só pela deteção de voz no som (rápido, sem gráfica). Ligado: precisa do contentor movies-whisper (ver portainer/stack-whisper.yml). Com uma gráfica NVIDIA um filme demora minutos; só com o processador o servidor pode ficar a 100% enquanto o Whisper trabalha — usa o modelo tiny ou base, ou deixa-o desligado." />
       {on && (
@@ -346,6 +335,6 @@ function WhisperSettings({ s, set, bind, bindSel }) {
           <p className="small muted mt-s">Guarda as definições depois de mudar o URL ou o modelo.</p>
         </>
       )}
-    </section>
+    </Card>
   );
 }

@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Alert, App, Button, Input, Modal, Segmented, Spin, Tag } from 'antd';
+import { Alert, App, Button, Card, Input, Modal, Segmented, Spin, Tag } from 'antd';
 import {
   Search, Film, Tv, Star, Settings as Cog, Inbox, AlertTriangle, Magnet, RefreshCw, TrendingUp, X, Layers, History,
 } from 'lucide-react';
@@ -130,7 +130,7 @@ export default function Discover() {
             <Button size="small" onClick={clear} icon={<TrendingUp size={14} />}>Ver o top 10</Button>
           </div>
           {data.results.length === 0
-            ? <div className="card"><Empty icon={Search} title="Nada encontrado no IMDb">Experimenta outro nome ou o IMDb ID (tt…).</Empty></div>
+            ? <Card><Empty icon={Search} title="Nada encontrado no IMDb">Experimenta outro nome ou o IMDb ID (tt…).</Empty></Card>
             : <div className="results">{data.results.map((item) => <ResultCard key={item.imdbid} item={item} onDownload={download} onRequest={addRequest} onDetails={setDetails} />)}</div>}
         </>
       )}
@@ -200,7 +200,7 @@ function Trending({ onOpen, onDetails }) {
       </div>
       {state.loading && <div className="loading-block"><Spin /></div>}
       {!state.loading && state.error && <Alert type="warning" showIcon title={`Não foi possível obter o top 10: ${state.error}`} />}
-      {!state.loading && !state.error && state.items.length === 0 && <div className="card"><Empty icon={TrendingUp} title="Sem sugestões de momento" /></div>}
+      {!state.loading && !state.error && state.items.length === 0 && <Card><Empty icon={TrendingUp} title="Sem sugestões de momento" /></Card>}
       {!state.loading && state.items.length > 0 && (
         <div className="trend-grid">
           {state.items.map((it, i) => (

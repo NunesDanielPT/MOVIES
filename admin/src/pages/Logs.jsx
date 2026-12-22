@@ -3,6 +3,7 @@ import {
   ScrollText, ArrowDownLeft, ArrowUpRight, RefreshCw, Trash2, Activity, AlertTriangle, CheckCircle2, Copy, Wifi, Globe, Clock, Clapperboard,
 } from 'lucide-react';
 import { App, Button, Card, Input, Modal, Popconfirm, Segmented, Select, Spin, Switch, Tabs, Tag, Tooltip } from 'antd';
+import BigStat, { StatRow } from '../components/BigStat.jsx';
 import { api, timeAgo } from '../api.js';
 import { Empty } from '../components/ui.jsx';
 import ResponsiveTable from '../components/ResponsiveTable.jsx';
@@ -138,19 +139,19 @@ export default function Logs() {
       </div>
 
       {stats && (
-        <div className="stats">
-          <Stat icon={Activity} label="Pedidos (24 h)" value={stats.total} />
-          <Stat icon={AlertTriangle} label="Com erro" value={stats.errors} tone={stats.errors ? 'error' : 'muted'} />
-          <Stat icon={ArrowUpRight} label="Para serviços externos" value={stats.outgoing} tone="info" />
-          <Stat icon={Globe} label="Erros externos" value={stats.outErrors} tone={stats.outErrors ? 'error' : 'muted'} />
-          <Stat icon={Clock} label="Tempo médio" value={`${stats.avgMs} ms`} />
-        </div>
+        <StatRow>
+          <BigStat icon={Activity} label="Pedidos (24 h)" value={stats.total} />
+          <BigStat icon={AlertTriangle} label="Com erro" value={stats.errors} tone={stats.errors ? 'error' : 'muted'} />
+          <BigStat icon={ArrowUpRight} label="Para serviços externos" value={stats.outgoing} tone="info" />
+          <BigStat icon={Globe} label="Erros externos" value={stats.outErrors} tone={stats.outErrors ? 'error' : 'muted'} />
+          <BigStat icon={Clock} label="Tempo médio" value={`${stats.avgMs} ms`} />
+        </StatRow>
       )}
 
       {diag && <DiagCard diag={diag} onClose={() => setDiag(null)} />}
 
       {stats?.topErrors?.length > 0 && (
-        <div className="card pad top-errors">
+        <Card className="top-errors">
           <div className="section-label">Erros mais frequentes (24 h)</div>
           {stats.topErrors.map((e, i) => (
             <button key={i} className="top-error" onClick={() => setFilter((f) => ({ ...f, ok: '0', source: e.source }))}>
@@ -161,7 +162,7 @@ export default function Logs() {
               <span className="small muted">{timeAgo(e.last)}</span>
             </button>
           ))}
-        </div>
+        </Card>
       )}
 
       <div className="antd-toolbar">
@@ -176,7 +177,7 @@ export default function Logs() {
         <Tooltip title="Atualizar"><Button icon={<RefreshCw size={15} />} onClick={load} /></Tooltip>
       </div>
 
-      <div className="card table-card logs-wrap">
+      <Card className="table-card logs-wrap">
         <ResponsiveTable
           rowKey="id" size="small" columns={LOG_COLUMNS} dataSource={items || []} loading={!items} pagination={false}
           scroll={{ x: 1100 }} tableLayout="fixed"
@@ -184,7 +185,7 @@ export default function Logs() {
           onRow={(l) => ({ onClick: () => setDetail(l.id) })}
           locale={{ emptyText: items ? <Empty icon={ScrollText} title="Sem logs">Nada corresponde aos filtros.</Empty> : ' ' }}
         />
-      </div>
+      </Card>
       {items && more && items.length > 0 && <div className="center mt"><Button onClick={loadMore} loading={loadingMore}>Carregar mais</Button></div>}
 
       {detail && <LogDetail id={detail} onClose={() => setDetail(null)} />}
@@ -192,14 +193,6 @@ export default function Logs() {
   );
 }
 
-function Stat({ icon: Icon, label, value, tone = 'muted' }) {
-  return (
-    <div className={`stat stat-${tone}`}>
-      <div className="stat-icon"><Icon size={17} /></div>
-      <div><div className="stat-value">{value}</div><div className="stat-label">{label}</div></div>
-    </div>
-  );
-}
 
 function DiagCard({ diag, onClose }) {
   return (

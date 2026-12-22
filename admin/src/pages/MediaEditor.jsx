@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Save, Trash2, Upload, RefreshCw, Captions, X, FileVideo, CheckCircle2, AlertTriangle, Play, Link2, Search, CloudUpload, Ban, Film, Tv, Wand2, Clock, HardDrive, Network, Scissors, AudioLines, Plus, Star } from 'lucide-react';
 import { api, API_BASE, auth, imageUrl, streamUrl, subtitleUrl, API_IS_CROSS_ORIGIN, uploadVideo, formatBytes, parseEpisodeName, epCode } from '../api.js';
-import { Alert, Button, Input, Modal, Progress, Segmented, Select, Spin, Switch, Tag, Tooltip } from 'antd';
+import { Alert, Button, Card, Input, Modal, Progress, Segmented, Select, Spin, Switch, Tag, Tooltip } from 'antd';
 import { Poster } from '../components/ui.jsx';
 import { useToast } from '../antd.jsx';
 import { AForm, AField as Field } from '../components/AntdForm.jsx';
@@ -490,9 +490,9 @@ export default function MediaEditor({ id, defaultType = 'movies', onClose, onSav
               </label>
             )}
             {showImdb && (
-              <div className="card pad mb">
+              <Card className="mb">
                 <ImdbPicker initialQuery={form.name} initialYear={form.year} type={form.type} selectedId={form.imdbid} onPick={pick} />
-              </div>
+              </Card>
             )}
             {osList && (
               <Modal open width={900} footer={null} onCancel={() => setOsList(null)} keyboard={!syncing}
