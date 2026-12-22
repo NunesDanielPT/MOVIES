@@ -320,8 +320,8 @@ function WhisperSettings({ s, set, bind, bindSel }) {
   return (
     <section className="card pad span-2">
       <h3 className="section-title"><AudioLines size={17} />Whisper (reconhecimento de voz)</h3>
-      <Toggle checked={on} onChange={(v) => set('whisper_enabled', v)} title="Usar o Whisper nas legendas"
-        desc="Desligado: as legendas acertam-se só pela deteção de voz no som, como até agora (rápido, sem gráfica). Ligado: quando essa deteção não tem confiança (música alta, ação, pouco diálogo), o Whisper ouve o filme palavra a palavra e acerta-a com precisão; também gera legendas para títulos que não têm nenhuma. Precisa do contentor movies-whisper (ver portainer/stack-whisper.yml). Com uma gráfica NVIDIA um filme demora minutos; só com o processador funciona, mas é bem mais lento." />
+      <Toggle checked={on} onChange={(v) => set('whisper_enabled', v)} title="Usar o Whisper (interruptor geral)"
+        desc="Liga e desliga TUDO o que usa o Whisper: gerar legendas, acertar legendas pela fala e detetar a língua dos títulos. Desligar pára logo o que estiver a correr e tira da fila o que estiver à espera (vê em Tarefas); a língua dos títulos novos continua a vir do IMDb e as legendas acertam-se só pela deteção de voz no som (rápido, sem gráfica). Ligado: precisa do contentor movies-whisper (ver portainer/stack-whisper.yml). Com uma gráfica NVIDIA um filme demora minutos; só com o processador o servidor pode ficar a 100% enquanto o Whisper trabalha — usa o modelo tiny ou base, ou deixa-o desligado." />
       {on && (
         <>
           <div className="form-grid mt-s">

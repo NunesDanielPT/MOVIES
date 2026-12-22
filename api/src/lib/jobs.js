@@ -413,6 +413,17 @@ export async function bgOnce({ kind, label }, fn) {
   try { const r = await fn(t); t.done(typeof r === 'string' ? r : undefined); return r; } catch (e) { t.fail(e); throw e; }
 }
 
+/** o Whisper foi desligado: pára as legendas do Whisper (a correr e na fila) → quantas */
+export function stopWhisperJobs() {
+  let n = 0;
+  for (const j of jobs.values()) {
+    if (j.state !== 'queued' && j.state !== 'running') continue;
+    if (!(j.kind === 'subs' && /whisper/i.test(j.label || '')) && j.kind !== 'lang') continue;
+    if (cancelJob(j.id).ok) n++;
+  }
+  return n;
+}
+
 /* ---- fila da deteção de intro/créditos (lib/detect.js): uma de cada vez, visível em Tarefas ---- */
 const markersQueue = [];
 let markersRunning = false;
