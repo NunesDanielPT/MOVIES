@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Check, Copy, Download, Magnet, Users, ChevronDown, ChevronUp, Database, Star } from 'lucide-react';
 import { Button, Tag, Tooltip } from 'antd';
-import { useToast } from './ui.jsx';
+import { useToast } from '../antd.jsx';
 
 /** agrupa por repositório: YTS.mx primeiro, depois pelo maior número de seeds */
 export function groupTorrents(list = []) {

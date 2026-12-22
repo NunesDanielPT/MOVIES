@@ -68,6 +68,15 @@ export function useToast() {
   };
 }
 
+/** confirm({ title, message, confirmLabel, danger }) → Promise<boolean>, com a janela de confirmação do Ant Design */
+export function useConfirm() {
+  const { modal } = AntApp.useApp();
+  return useCallback(({ title, message: content, confirmLabel, danger } = {}) => modal.confirm({
+    title, content, okText: confirmLabel || 'Confirmar', cancelText: 'Cancelar', okButtonProps: { danger: !!danger },
+    zIndex: 1300, // por cima das janelas próprias (z-index 1200)
+  }), [modal]);
+}
+
 function CarryOver() {
   const { message } = AntApp.useApp();
   useEffect(() => {

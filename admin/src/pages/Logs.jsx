@@ -194,23 +194,23 @@ export default function Logs() {
 }
 
 
+const okOr = (ok, text, err) => (ok
+  ? <span className="ok"><CheckCircle2 size={13} />{text}</span>
+  : <span className="err"><AlertTriangle size={13} />{err}</span>);
+
+/** colunas do diagnóstico de rede: no telemóvel ficam o serviço e o HTTP, o resto abre na linha */
+const diagColumns = (diag) => [
+  { title: 'Serviço', dataIndex: 'name', mobile: true, render: (_, r) => <><b>{r.name}</b><div className="mono small muted ellipsis diag-url" title={r.url}>{r.url}</div></> },
+  { title: 'Host', dataIndex: 'host', render: (v) => <span className="mono small">{v}</span> },
+  { title: 'DNS do sistema', key: 'dns', render: (_, r) => <span className="small">{okOr(r.dns?.system?.ok, r.dns?.system?.address?.join(', '), r.dns?.system?.error)}</span> },
+  { title: `DNS ${diag.fallbackServers.join(' / ')}`, key: 'dns2', render: (_, r) => <span className="small">{!r.dns?.fallback ? '—' : okOr(r.dns.fallback.ok, r.dns.fallback.address?.join(', '), r.dns.fallback.error)}</span> },
+  { title: 'HTTP', key: 'http', mobile: true, render: (_, r) => <span className="small">{okOr(r.http?.ok, `${r.http?.status} · ${r.http?.ms} ms`, `${r.http?.status || r.http?.error} · ${r.http?.ms} ms`)}</span> },
+];
+
 function DiagCard({ diag, onClose }) {
   return (
     <Card className="diag mb" size="small" title={<span className="antd-card-title"><Wifi size={17} />Diagnóstico de rede</span>} extra={<Button size="small" onClick={onClose}>Fechar</Button>}>
-      <table className="table">
-        <thead><tr><th>Serviço</th><th>Host</th><th>DNS do sistema</th><th>DNS {diag.fallbackServers.join(' / ')}</th><th>HTTP</th></tr></thead>
-        <tbody>
-          {diag.results.map((r) => (
-            <tr key={r.name}>
-              <td><b>{r.name}</b><div className="mono small muted ellipsis diag-url" title={r.url}>{r.url}</div></td>
-              <td className="mono small">{r.host}</td>
-              <td className="small">{r.dns?.system?.ok ? <span className="ok"><CheckCircle2 size={13} />{r.dns.system.address.join(', ')}</span> : <span className="err"><AlertTriangle size={13} />{r.dns?.system?.error}</span>}</td>
-              <td className="small">{!r.dns?.fallback ? '—' : r.dns.fallback.ok ? <span className="ok"><CheckCircle2 size={13} />{r.dns.fallback.address.join(', ')}</span> : <span className="err"><AlertTriangle size={13} />{r.dns.fallback.error}</span>}</td>
-              <td className="small">{r.http?.ok ? <span className="ok"><CheckCircle2 size={13} />{r.http.status} · {r.http.ms} ms</span> : <span className="err"><AlertTriangle size={13} />{r.http?.status || r.http?.error} · {r.http?.ms} ms</span>}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
+      <ResponsiveTable rowKey="name" size="small" pagination={false} dataSource={diag.results} columns={diagColumns(diag)} />
       <p className="small muted mt-s">Se o DNS do sistema falhar mas o DNS {diag.fallbackServers[0]} funcionar, a API já usa o segundo sozinha. Se os dois falharem, o contentor não tem saída para a internet (firewall/rede).</p>
     </Card>
   );

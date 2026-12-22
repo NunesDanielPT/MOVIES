@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { Layers, Download, CheckCircle2, Network, Circle, Magnet, ListChecks, ChevronUp } from 'lucide-react';
 import { api } from '../api.js';
 import { Alert, Button, Checkbox, Segmented, Select, Spin, Tag, Tooltip } from 'antd';
-import { useToast } from './ui.jsx';
+import { useToast } from '../antd.jsx';
 import TorrentGroups from './TorrentGroups.jsx';
 import { parseEpisode, existsFor } from './Availability.jsx';
 import { useDownloadTarget } from './DownloadTarget.jsx';

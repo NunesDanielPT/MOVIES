@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { Wand2, Square, Clock, CheckCircle2, AlertTriangle, RefreshCw, VolumeX, MonitorX } from 'lucide-react';
 import { api } from '../api.js';
 import { Button, Progress, Spin } from 'antd';
-import { useToast, useConfirm } from './ui.jsx';
+import { useToast, useConfirm } from '../antd.jsx';
 
 const Spinner = () => <Spin size="small" className="inline-spin" />;
 const StopLink = ({ onClick, children }) => <Button type="link" size="small" className="link-inline" onClick={onClick}>{children}</Button>;

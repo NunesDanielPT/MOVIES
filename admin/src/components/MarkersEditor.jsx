@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Play, Pause, SkipBack, SkipForward, Save, Trash2, ZoomIn, ZoomOut, Copy, Eye, Flag, Sparkles } from 'lucide-react';
 import { api, streamUrl, epCode } from '../api.js';
-import { Modal, Segmented, Spinner, useToast } from './ui.jsx';
+import { Modal, Segmented, Spinner } from './ui.jsx';
+import { useToast } from '../antd.jsx';
 
 /*
  * Intro e créditos de um episódio, numa timeline (só no painel).

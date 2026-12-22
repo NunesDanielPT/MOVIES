@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { Film, Tv, FolderInput, FileVideo } from 'lucide-react';
 import { api, formatBytes } from '../api.js';
 import { Alert, Button, Checkbox, Input, Modal, Segmented, Select, Spin, Tag, Tooltip } from 'antd';
-import { useToast } from '../components/ui.jsx';
+import { useToast } from '../antd.jsx';
 import { AForm, AField as Field, SwitchRow } from '../components/AntdForm.jsx';
 import ImdbPicker from '../components/ImdbPicker.jsx';
 
