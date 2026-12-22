@@ -19,6 +19,7 @@ import { pool } from '../db.js';
 import { resolveMediaFile } from './util.js';
 import { invalidateCatalog } from './cache.js';
 import { normLangList } from './lang.js';
+import { bgTask } from './jobs.js';
 
 const AUDIO_OK = new Set(['aac', 'mp3']);
 const VIDEO_OK = new Set(['h264', 'vp9', 'av1']);
@@ -153,7 +154,8 @@ export async function compatPending(limit = 200) {
 
 /* ---------------- análise em segundo plano ---------------- */
 
-const scanner = { running: false, busy: false, timer: null, missing: new Map(), done: 0 }; // missing: id → quando falhou (disco desligado)
+const scanner = { running: false, busy: false, timer: null, missing: new Map(), done: 0, task: null, pausedUntil: 0, nofile: 0 }; // missing: id → quando falhou (disco desligado)
+const PAUSE_MS = 6 * 60 * 60 * 1000; // "Parar" em Tarefas: a análise volta sozinha daqui a 6 h (ou ao pedir "Analisar")
 const GAP_MS = 300; // pausa entre ficheiros (o ffprobe só lê os cabeçalhos)
 const RETRY_MISSING_MS = 60 * 60 * 1000;
 
@@ -166,6 +168,7 @@ function schedule(ms) {
 async function scanNext() {
   scanner.timer = null;
   if (scanner.busy) return; // já há uma volta a correr (ex.: kick() a meio)
+  if (scanner.pausedUntil > Date.now()) { schedule(60 * 1000); return; }
   scanner.busy = true;
   try {
     const skip = [...scanner.missing].filter(([, t]) => Date.now() - t < RETRY_MISSING_MS).map(([id]) => id).slice(0, 1000);
@@ -175,16 +178,28 @@ async function scanNext() {
     );
     if (!rows.length) {
       if (scanner.running) console.log(`[compat] análise da biblioteca terminada (${scanner.done} ficheiro(s))`);
+      scanner.task?.done([`${scanner.done} ficheiro(s) analisado(s)`, scanner.nofile && `${scanner.nofile} sem ficheiro (tenta de hora a hora)`].filter(Boolean).join(' · '));
+      scanner.task = null;
       scanner.running = false;
       scanner.busy = false;
       schedule(60 * 1000); // vê de minuto a minuto se há títulos novos por analisar
       return;
     }
-    if (!scanner.running) { scanner.done = 0; console.log('[compat] a analisar a biblioteca (som/vídeo compatíveis com o browser)…'); }
+    if (!scanner.running) {
+      scanner.done = 0; scanner.nofile = 0;
+      console.log('[compat] a analisar a biblioteca (som/vídeo compatíveis com o browser)…');
+      // em Tarefas: uma tarefa por volta, com quantos faltam e o título a ser analisado
+      const [[{ n }]] = await pool.query(`SELECT COUNT(*) AS n FROM media WHERE (compat IS NULL OR audio_langs IS NULL) ${skip.length ? `AND id NOT IN (${skip.map(() => '?').join(',')})` : ''}`, skip);
+      scanner.task = bgTask({
+        kind: 'compat', label: 'Automático · Análise da biblioteca (compatibilidade com o browser e línguas do áudio)', total: Number(n),
+        stop: () => { scanner.pausedUntil = Date.now() + PAUSE_MS; scanner.running = false; scanner.task = null; },
+      });
+    }
     scanner.running = true;
-    const res = await analyzeMedia(rows[0]);
-    if (res === null) scanner.missing.set(rows[0].id, Date.now());
-    else { scanner.missing.delete(rows[0].id); scanner.done++; }
+    const m = rows[0];
+    const res = await analyzeMedia(m);
+    if (res === null) { scanner.missing.set(m.id, Date.now()); scanner.nofile++; } else { scanner.missing.delete(m.id); scanner.done++; }
+    scanner.task?.step(m.type === 'series' ? `${m.name} T${m.season}E${m.episode}` : m.name);
     if (scanner.done && scanner.done % 100 === 0) console.log(`[compat] ${scanner.done} analisado(s)…`);
   } catch (e) {
     console.warn('[compat]', e.message);
@@ -201,6 +216,7 @@ export function kick() {
 /** volta a analisar tudo (ex.: depois de mudar as regras) */
 export async function rescanAll() {
   scanner.missing.clear();
+  scanner.pausedUntil = 0;
   await pool.query('UPDATE media SET compat = NULL');
   kick();
 }

@@ -9,6 +9,7 @@
  */
 import axios from 'axios';
 import { pool } from '../db.js';
+import { bgTask } from './jobs.js';
 
 export const REPO = process.env.CHANGELOG_REPO || 'NunesDanielPT/MOVIES';
 const MAX_AGE = 15 * 60 * 1000;
@@ -53,6 +54,7 @@ async function save(list) {
 async function fetchFromGitHub() {
   const [[{ n }]] = await pool.query('SELECT COUNT(*) AS n FROM changelog');
   const pages = n ? 1 : 3;
+  state.lastSaved = 0;
   for (let page = 1; page <= pages; page++) {
     const r = await http.get(`https://api.github.com/repos/${REPO}/pulls`, {
       params: { state: 'all', base: 'main', sort: 'updated', direction: 'desc', per_page: 100, page },
@@ -62,6 +64,7 @@ async function fetchFromGitHub() {
     if (r.status === 304) break; // nada mudou
     if (page === 1) state.etag = r.headers.etag || null;
     await save(r.data || []);
+    state.lastSaved += (r.data || []).length;
     if (!r.data || r.data.length < 100) break;
   }
   state.fetchedAt = Date.now();
@@ -72,11 +75,14 @@ async function fetchFromGitHub() {
 export function refreshChangelog({ force = false } = {}) {
   if (!force && Date.now() - state.fetchedAt < MAX_AGE) return Promise.resolve();
   if (!state.inflight) {
+    const task = bgTask({ kind: 'github', label: `Automático · Novidades: ler os pull requests do GitHub (${REPO})` });
     state.inflight = fetchFromGitHub()
+      .then(() => task.done(state.lastSaved ? `${state.lastSaved} pull request(s) atualizado(s)` : 'sem novidades'))
       .catch((e) => {
         const limit = e.response?.status === 403 && e.response.headers?.['x-ratelimit-remaining'] === '0';
         state.error = limit ? 'O GitHub limitou os pedidos deste servidor (tenta daqui a uma hora)' : `GitHub: ${e.response?.status || e.code || e.message}`;
         state.fetchedAt = Date.now() - MAX_AGE + 2 * 60 * 1000; // falhou: tenta outra vez daqui a 2 min, não a cada visita
+        task.fail(state.error);
       })
       .finally(() => { state.inflight = null; });
   }

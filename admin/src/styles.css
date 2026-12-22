@@ -1323,7 +1323,12 @@ input[type='checkbox'], input[type='radio'] { accent-color: var(--accent); width
 .job-label .ellipsis { min-width: 0; }
 .job-prog { display: flex; align-items: center; gap: 8px; }
 .job-prog .ant-progress { flex: 1; margin: 0; min-width: 40px; }
-.job-details { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
+.job-details { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; min-width: 0; }
+.job-tag-wrap { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.job-label > svg, .job-label > .ant-spin { flex: none; }
+@media (max-width: 640px) {
+  .job-label .ellipsis { white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; line-height: 1.3; }
+}
 .job-row-cancelled td { opacity: 0.6; }
 /* ResponsiveTable: no telemóvel as colunas secundárias passam para o painel da linha */
 .rt-compact .ant-table-cell { padding-left: 8px !important; padding-right: 8px !important; }

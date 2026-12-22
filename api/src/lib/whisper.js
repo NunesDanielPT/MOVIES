@@ -308,7 +308,7 @@ export async function detectLanguage(file, { start = 0, seconds = 60, model = S.
       resolve(buf);
     });
   });
-  const u = new URL(`${S.whisper.url}/detect?${new URLSearchParams({ model })}`);
+  const u = new URL(`${S.whisper.url}/detect?${new URLSearchParams({ model, windows: String(Math.max(1, Math.ceil(seconds / 30))) })}`);
   const lib = u.protocol === 'https:' ? https : http;
   const { status, txt } = await new Promise((resolve, reject) => {
     const req = lib.request(u, { method: 'POST', headers: { 'Content-Type': 'application/octet-stream', 'Content-Length': audio.length } }, (res) => {
