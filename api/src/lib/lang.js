@@ -129,7 +129,7 @@ async function detectNext() {
   let wait = 60 * 1000;
   try {
     const [{ whisperOn, whisperHealth, detectLanguage, mediaDuration }, { resolveMediaFile }] = await Promise.all([import('./whisper.js'), import('./util.js')]);
-    if (!whisperOn()) { wait = 5 * 60 * 1000; return; }
+    if (!whisperOn()) { det.task?.done(`parada: o Whisper foi desligado (${det.got.found} com língua até aí)`); det.task = null; wait = 5 * 60 * 1000; return; }
     const h = await whisperHealth({ force: true }).catch(() => null);
     if (!h) { wait = 5 * 60 * 1000; return; }
     if (!h.detect) {
@@ -180,6 +180,7 @@ async function detectNext() {
       let r;
       try { r = await detectLanguage(file, { start, seconds: CLIP_S }); } catch (e) {
         if (e.busy) return; // uma legenda passou à frente: este título fica para depois
+        if (e.whisperOff) return; // desligado a meio: o título fica para quando voltar a ser ligado
         if (e.old) { det.noted = false; return; }
         throw e;
       }

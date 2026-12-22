@@ -37,7 +37,7 @@ import { waveform, waveParams } from '../lib/waveform.js';
 import { saveMarkers, saveStart } from '../lib/markers.js';
 import { queueDetect } from '../lib/detect.js';
 import { listTracks, addTrack, setMainLang, setTrackLang, makeDefault, removeTrack, trackData } from '../lib/subtracks.js';
-import { listJobs, startFileJob, startConvertJob, probe, cancelJob, activeJobFor, startSubtitleJob, pump as pumpConvert, pumpFiles, audioTracks, startAudioJob, audioPreview, startSubsTask } from '../lib/jobs.js';
+import { listJobs, startFileJob, startConvertJob, probe, cancelJob, activeJobFor, startSubtitleJob, pump as pumpConvert, pumpFiles, audioTracks, startAudioJob, audioPreview, startSubsTask, stopWhisperJobs } from '../lib/jobs.js';
 import { analyzeMedia, resetCompat, compatSummary, compatPending, rescanAll, isFixable } from '../lib/compat.js';
 import { createUpload, writeChunk, finishUpload, cancelUpload, getUpload, CHUNK as UPLOAD_CHUNK } from '../lib/uploads.js';
 import express from 'express';
@@ -1478,6 +1478,10 @@ r.put('/admin/settings', asyncHandler(async (req, res) => {
   }
   const before = publicSettings();
   const after = await saveSettings(body);
+  if (before.whisper_enabled && !after.whisper_enabled) {
+    const n = stopWhisperJobs();
+    if (n) console.log(`[whisper] desligado nas Definições: ${n} tarefa(s) parada(s)`);
+  }
   pumpFiles();
   pumpConvert(); // mais conversões em simultâneo → arranca já as que estão na fila
   res.locals.audit = { before, after };

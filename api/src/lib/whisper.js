@@ -29,6 +29,11 @@ export const WHISPER_CACHE = process.env.WHISPER_CACHE
 
 export const whisperOn = () => !!(S.whisper?.enabled && S.whisper?.url);
 
+/** o interruptor das Definições está desligado: nada usa o Whisper (legendas, acerto pela fala, línguas) */
+export function whisperOffError() {
+  return Object.assign(new HttpError(400, 'O Whisper está desligado (Definições → Legendas)'), { cancelled: true, whisperOff: true });
+}
+
 /* ------------------------------------------------------------------ línguas */
 
 // o Whisper devolve ISO 639-1 ('en'); a biblioteca usa os códigos de 3 letras do OpenSubtitles ('eng')
@@ -98,13 +103,15 @@ export async function cachedTranscript(file, { task = 'transcribe', model = S.wh
  * task: 'transcribe' (língua falada) · 'translate' (inglês). onProgress(0..100, texto). stopped() → cancela.
  */
 export async function transcribe(file, { task = 'transcribe', language = null, stopped, onProgress, model = S.whisper?.model || 'small' } = {}) {
-  if (!S.whisper?.url) throw new HttpError(400, 'Whisper sem URL (Definições → Legendas)');
+  if (!whisperOn()) throw whisperOffError();
   const key = await cacheKey(file, task, model);
   if (!language) {
     try { return JSON.parse(await fsp.readFile(key, 'utf8')); } catch { /* ainda não */ }
   }
   const ac = new AbortController();
-  const poll = stopped ? setInterval(() => { if (stopped()) ac.abort(); }, 500) : null;
+  // pára com o botão Parar e também se o Whisper for desligado nas Definições (o contentor pára quando a ligação cai)
+  let off = false;
+  const poll = setInterval(() => { if (!whisperOn()) { off = true; ac.abort(); } else if (stopped?.()) ac.abort(); }, 500);
   // ffmpeg: só a 1.ª faixa de som, mono 16 kHz (o que o Whisper usa), Opus 32 kb/s → ≈ 14 MB por hora
   const ff = spawnLow(['ffmpeg', '-v', 'error', '-nostdin', '-i', file, '-map', '0:a:0', '-vn', '-sn', '-dn', '-ac', '1', '-ar', '16000', '-c:a', 'libopus', '-b:a', '32k', '-f', 'ogg', 'pipe:1']);
   let ffErr = '';
@@ -151,10 +158,11 @@ export async function transcribe(file, { task = 'transcribe', language = null, s
     if (!done) throw new HttpError(502, 'O Whisper parou a meio (o contentor reiniciou? falta de memória?)');
   } catch (e) {
     try { ff.kill('SIGKILL'); } catch { /* já saiu */ }
+    if (off) throw whisperOffError();
     if (ac.signal.aborted || e.cancelled) { const x = new Error('Cancelada'); x.cancelled = true; throw x; }
     throw e;
   } finally {
-    if (poll) clearInterval(poll);
+    clearInterval(poll);
   }
   if (!language) {
     await fsp.mkdir(WHISPER_CACHE, { recursive: true }).catch(() => {});
@@ -169,6 +177,7 @@ export async function transcribe(file, { task = 'transcribe', language = null, s
  * (aí usa-se o inglês do próprio Whisper). Os tempos ficam os do Whisper (sem tempos por palavra). Fica em cache.
  */
 export async function translateTranscript(file, tr, { to = 'pt', onProgress } = {}) {
+  if (!whisperOn()) throw whisperOffError();
   const from = String(tr.language || 'en').toLowerCase();
   const key = await cacheKey(file, `translate-${tr.task}-${from}-${to}-v2`, tr.model);
   try { return JSON.parse(await fsp.readFile(key, 'utf8')); } catch { /* ainda não */ }
@@ -290,7 +299,7 @@ export function mediaDuration(file) {
  * → { language, probability, top } · busy=true no erro se o Whisper estiver ocupado com uma legenda.
  */
 export async function detectLanguage(file, { start = 0, seconds = 60, model = S.whisper?.model || 'small' } = {}) {
-  if (!S.whisper?.url) throw new HttpError(400, 'Whisper sem URL (Definições → Legendas)');
+  if (!whisperOn()) throw whisperOffError();
   // o bocado inteiro em memória (≈ 250 KB por minuto): o /detect quer Content-Length
   const audio = await new Promise((resolve, reject) => {
     const ff = spawnLow(['ffmpeg', '-v', 'error', '-nostdin', '-ss', String(Math.max(0, Math.floor(start))), '-i', file, '-t', String(seconds),

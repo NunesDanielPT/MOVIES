@@ -53,6 +53,9 @@ export default function Library() {
   const [statsKey, setStatsKey] = useState(0);
   // filtro por língua original (bandeiras do resumo ou a lista da barra); "none" = sem língua
   const [lang, setLang] = useState(() => saved.lang || null);
+  // "Ver só estes" (não tocam no browser): o botão está no aviso, que desaparece quando já não há nenhum →
+  // o filtro ficava preso (guardado no browser) e escondia todos os filmes e séries
+  useEffect(() => { if (onlyBad && compat && !compat.fixable) setOnlyBad(false); }, [onlyBad, compat]);
   useEffect(() => { try { localStorage.setItem(FILTERS_KEY, JSON.stringify({ tab, q, sort, onlyBad, issue, lang })); } catch { /* */ } }, [tab, q, sort, onlyBad, issue, lang]);
   // abrir um título / série / novo: guarda onde se estava na lista, para voltar ao mesmo sítio
   const go = (to) => { try { sessionStorage.setItem(SCROLL_KEY, String(window.scrollY)); } catch { /* */ } navigate(to); };
@@ -310,6 +313,11 @@ export default function Library() {
           <Segmented value={source} onChange={changeSource} options={[{ value: 'local', label: 'Os meus', icon: <HardDrive size={14} /> }, { value: 'network', label: 'Rede', icon: <Network size={14} /> }, { value: 'all', label: 'Todos', icon: <Layers size={14} /> }]} />
         </div>
         <Segmented value={view} onChange={changeView} options={[{ value: 'grid', label: 'Posters', icon: <LayoutGrid size={14} /> }, { value: 'table', label: 'Tabela', icon: <Rows3 size={14} /> }]} />
+        {onlyBad && (
+          <Tag color="processing" closable onClose={(e) => { e.preventDefault(); setOnlyBad(false); }} className="antd-tag-icon libstats-filter">
+            <ListFilter size={12} />Só os que não tocam no browser
+          </Tag>
+        )}
         {issue && (
           <Tag color="processing" closable onClose={(e) => { e.preventDefault(); setIssue(null); }} className="antd-tag-icon libstats-filter">
             <ListFilter size={12} />Só: {ISSUE_INFO[issue].label}{tab === 'series' ? ' (séries com episódios assim)' : ''}
@@ -342,6 +350,8 @@ export default function Library() {
           ? <Empty icon={Network} title="Nada na rede">Liga-te a outros servidores em APIMesh para veres aqui o que eles têm.</Empty>
           : lang && !issue
             ? <Empty icon={ListFilter} title={lang === 'none' ? 'Nenhum título sem língua' : `Nenhum título em ${langName(lang)}`}><Button size="small" onClick={() => setLang(null)}>Tirar o filtro</Button></Empty>
+          : onlyBad && !issue && !lang
+            ? <Empty icon={ListFilter} title="Nenhum título com problemas no browser"><Button size="small" onClick={() => setOnlyBad(false)}>Mostrar tudo</Button></Empty>
           : issue
             ? <Empty icon={ListFilter} title={`Nenhum ${tab === 'movies' ? 'filme' : 'episódio'} com "${ISSUE_INFO[issue].label}"`}><Button size="small" onClick={() => setIssue(null)}>Tirar o filtro</Button></Empty>
             : <Empty icon={Clapperboard} title="Nada por aqui">Importa a partir de um torrent ou adiciona manualmente.</Empty>}</div>

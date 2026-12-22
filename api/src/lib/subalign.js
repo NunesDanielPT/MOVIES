@@ -340,6 +340,7 @@ async function whisperSignal(file, { stopped, onProgress } = {}) {
   try {
     return speechFromTranscript(await transcribe(file, { stopped, onProgress: (pct, t) => onProgress?.(t) }));
   } catch (e) {
+    if (e.whisperOff) return null; // desligado a meio: fica o resultado da deteção pelo som
     if (e.cancelled) throw e;
     console.warn('[subalign] Whisper:', e.message);
     return { error: e.message };
