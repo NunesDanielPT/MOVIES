@@ -7,6 +7,7 @@ import FfmpegSettings from '../components/FfmpegSettings.jsx';
 import ResponsiveTable from '../components/ResponsiveTable.jsx';
 import { AForm, AField, SwitchRow } from '../components/AntdForm.jsx';
 import { useSite } from '../App.jsx';
+import { BrowserNotifySettings } from '../components/BrowserNotify.jsx';
 
 const Toggle = SwitchRow;
 const opts = (list) => list.map(([value, label]) => ({ value, label }));
@@ -248,6 +249,7 @@ export default function Settings() {
         <WhisperSettings s={s} set={set} bind={bind} bindSel={bindSel} />
 
         <DiskWatchSettings s={s} set={set} onOpenDisks={() => navigate('/discos')} />
+        <BrowserNotifySettings />
 
         <Card className="span-2" title={<span className="antd-card-title"><ListChecks size={17} />Tarefas</span>}>
           <p className="small muted">As cópias, conversões e extração de legendas (e quantas correm ao mesmo tempo) estão agora em <Link to="/tarefas">Tarefas</Link>, no menu da esquerda.</p>

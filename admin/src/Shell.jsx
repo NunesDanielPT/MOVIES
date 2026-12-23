@@ -10,6 +10,7 @@ import { AntdProvider } from './antd.jsx';
 import { api, formatSpeed, SITE_URL } from './api.js';
 import { useSite } from './App.jsx';
 import { DownloadTargetProvider } from './components/DownloadTarget.jsx';
+import { BrowserNotifier } from './components/BrowserNotify.jsx';
 
 const COLLAPSED_KEY = 'movies.admin.navcollapsed';
 const OPEN_KEY = 'movies.admin.navopen';
@@ -139,6 +140,7 @@ export default function Shell({ me, onLogout, children }) {
           </Layout.Sider>
         )}
         <Layout.Content className="main"><DownloadTargetProvider>{children}</DownloadTargetProvider></Layout.Content>
+        <BrowserNotifier />
       </Layout>
     </AntdProvider>
   );
