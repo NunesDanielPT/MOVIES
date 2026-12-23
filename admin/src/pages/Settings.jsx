@@ -7,6 +7,7 @@ import FfmpegSettings from '../components/FfmpegSettings.jsx';
 import ResponsiveTable from '../components/ResponsiveTable.jsx';
 import { AForm, AField, SwitchRow } from '../components/AntdForm.jsx';
 import { useSite } from '../App.jsx';
+import { BrowserNotifySettings } from '../components/BrowserNotify.jsx';
 
 const Toggle = SwitchRow;
 const opts = (list) => list.map(([value, label]) => ({ value, label }));
@@ -247,10 +248,8 @@ export default function Settings() {
 
         <WhisperSettings s={s} set={set} bind={bind} bindSel={bindSel} />
 
-        <Card title={<span className="antd-card-title"><HardDrive size={17} />Discos</span>}>
-          <p className="small muted">Os caminhos dos discos, o espaço e a leitura/escrita estão na página própria.</p>
-          <Button onClick={() => navigate('/discos')} icon={<HardDrive size={15} />}>Abrir Discos</Button>
-        </Card>
+        <DiskWatchSettings s={s} set={set} onOpenDisks={() => navigate('/discos')} />
+        <BrowserNotifySettings />
 
         <Card className="span-2" title={<span className="antd-card-title"><ListChecks size={17} />Tarefas</span>}>
           <p className="small muted">As cópias, conversões e extração de legendas (e quantas correm ao mesmo tempo) estão agora em <Link to="/tarefas">Tarefas</Link>, no menu da esquerda.</p>
@@ -262,6 +261,18 @@ export default function Settings() {
 
 /** estado das ligações aos serviços de que a API depende (MySQL, Redis, uTorrent, Jackett, Whisper) */
 const CONN_STATE = { ok: 'Ligado', warn: 'Com aviso', error: 'Sem ligação', off: 'Desligado' };
+/** vigia dos discos (api/src/lib/diskwatch.js) */
+function DiskWatchSettings({ s, set, onOpenDisks }) {
+  return (
+    <Card title={<span className="antd-card-title"><HardDrive size={17} />Discos</span>}
+      extra={<Button size="small" onClick={onOpenDisks} icon={<HardDrive size={14} />}>Abrir Discos</Button>}>
+      <Toggle checked={s.disk_watch} onChange={(v) => set('disk_watch', v)} title="Avisar quando um disco desaparece"
+        desc="Vê de minuto a minuto se a pasta de cada disco responde (só lê, não escreve nada). Quando um disco fica indisponível ou volta, aparece um aviso no Painel, nos Discos e em Segurança → Alertas." />
+      <p className="small muted mt-s">Os caminhos dos discos, o espaço e a leitura/escrita estão na página Discos.</p>
+    </Card>
+  );
+}
+
 function ConnectionsCard() {
   const [rows, setRows] = useState(null);
   const [busy, setBusy] = useState(false);

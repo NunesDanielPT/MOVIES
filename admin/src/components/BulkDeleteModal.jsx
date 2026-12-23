@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { Trash2, Film, Tv, CheckCircle2, AlertTriangle } from 'lucide-react';
 import { api, formatBytes, epCode } from '../api.js';
 import { Alert, Button, Checkbox, Modal, Spin, Tag } from 'antd';
-import { useToast } from './ui.jsx';
+import { useToast } from '../antd.jsx';
 
 /**
  * Confirmação de apagar vários títulos: mostra cada filme/episódio e o caminho do ficheiro

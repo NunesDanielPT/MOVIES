@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Play, Pause, RotateCcw, Save, ZoomIn, ZoomOut, SkipBack, SkipForward, Headphones, Check, AudioLines, Sparkles } from 'lucide-react';
 import { api, API_BASE, auth, streamUrl, subtitleUrl, API_IS_CROSS_ORIGIN } from '../api.js';
-import { Modal, Spinner, useToast } from './ui.jsx';
+import { Modal, Spinner } from './ui.jsx';
+import { useToast } from '../antd.jsx';
 
 /* ---------- legenda WebVTT → frases ---------- */
 function toSec(t) {

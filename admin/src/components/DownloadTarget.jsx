@@ -10,7 +10,7 @@ import { createContext, useCallback, useContext, useRef, useState } from 'react'
 import { Server, HardDrive } from 'lucide-react';
 import { api } from '../api.js';
 import { Button, Modal } from 'antd';
-import { useToast } from './ui.jsx';
+import { useToast } from '../antd.jsx';
 
 const Ctx = createContext(async () => '');
 export const useDownloadTarget = () => useContext(Ctx);

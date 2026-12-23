@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
-import { HardDrive, ArrowDown, ArrowUp, Activity, Plus, Trash2, Save, CheckCircle2, AlertTriangle, FolderSearch, Star, Film, Tv, Download, Link2, Copy, Settings2, Network, Server } from 'lucide-react';
-import { api, formatBytes, formatSpeed } from '../api.js';
+import { HardDrive, ArrowDown, ArrowUp, Activity, Plus, Trash2, Save, CheckCircle2, AlertTriangle, FolderSearch, Star, Film, Tv, Download, Link2, Copy, Settings2, Network, Server, RefreshCw } from 'lucide-react';
+import { Link } from 'react-router-dom';
+import { api, formatBytes, formatSpeed, timeAgo } from '../api.js';
 import { Alert, App, Button, Card, Col, Flex, Form, Input, Modal, Progress, Radio, Row, Spin, Statistic, Tag, Typography } from 'antd';
 import { SwitchRow } from '../components/AntdForm.jsx';
 import BigStat, { StatRow } from '../components/BigStat.jsx';
@@ -21,6 +22,15 @@ export default function Disks() {
   const [editingTorrent, setEditingTorrent] = useState(false);
 
   const [mesh, setMesh] = useState(null); // discos dos outros servidores (APIMesh)
+  const [checking, setChecking] = useState(false);
+  async function checkNow() {
+    setChecking(true);
+    try {
+      const h = await api('/admin/disks/watch/check', { method: 'POST' });
+      if (h.offline.length) message.error(`Indisponível: ${h.offline.join(', ')}`); else message.success('Todos os discos respondem');
+      load();
+    } catch (e) { message.error(e.message); } finally { setChecking(false); }
+  }
 
   const load = useCallback(() => api('/admin/disks').then((d) => { setData(d); setError(''); }).catch((e) => setError(e.message)), []);
   const loadMesh = useCallback(() => api('/admin/mesh/disks').then((d) => setMesh(d.peers)).catch(() => setMesh([])), []);
@@ -66,7 +76,10 @@ export default function Disks() {
           <h1>Discos</h1>
           <p className="muted">Espaço, leitura e escrita em tempo real de cada disco da biblioteca.</p>
         </div>
-        <Button type="primary" icon={<FolderSearch size={16} />} onClick={() => setEditing(true)}>Configurar discos</Button>
+        <Flex gap={8} wrap>
+          <Button icon={<RefreshCw size={16} />} loading={checking} onClick={checkNow} title="Vê já se os discos respondem">Verificar agora</Button>
+          <Button type="primary" icon={<FolderSearch size={16} />} onClick={() => setEditing(true)}>Configurar discos</Button>
+        </Flex>
       </div>
 
       <StatRow>
@@ -85,8 +98,11 @@ export default function Disks() {
       <TorrentCard t={data.torrent} onEdit={() => setEditingTorrent(true)} />
 
       <h2 className="section-h">Discos da biblioteca</h2>
+      {data.health && !data.health.enabled && (
+        <Alert className="mb" type="info" showIcon title={<>A vigilância dos discos está desligada — liga-a em <Link to="/definicoes" className="link">Definições → Discos</Link> para receber avisos quando um disco desaparece.</>} />
+      )}
       <Row gutter={[16, 16]}>
-        {data.disks.map((d) => <Col key={d.name} {...DISK_COL}><DiskCard d={d} isDefault={d.name === data.defaultDisk} /></Col>)}
+        {data.disks.map((d) => <Col key={d.name} {...DISK_COL}><DiskCard d={d} isDefault={d.name === data.defaultDisk} since={data.health?.disks.find((x) => x.name === d.name)?.since} /></Col>)}
       </Row>
 
       {mesh?.length > 0 && (
@@ -246,10 +262,10 @@ function TorrentEditor({ t, onClose, onSaved }) {
   );
 }
 
-function DiskCard({ d, isDefault, remote }) {
+function DiskCard({ d, isDefault, remote, since }) {
   if (!d.online) {
     return (
-      <Card className="disk-card offline" title={<DiskTitle icon={HardDrive} tone="err" name={d.name} sub={<span className="mono">{d.root}</span>} />} extra={<Tag color="error">Indisponível</Tag>}>
+      <Card className="disk-card offline" title={<DiskTitle icon={HardDrive} tone="err" name={d.name} sub={<span className="mono">{d.root}</span>} />} extra={<Tag color="error">Indisponível{since ? ` · ${timeAgo(since)}` : ''}</Tag>}>
         <Alert type="error" showIcon title={d.error}
           description={!remote ? <>Confirma que a pasta está montada no contentor <span className="mono">movies-api</span> (volumes do stack) e que o caminho é o mesmo.</> : null} />
       </Card>

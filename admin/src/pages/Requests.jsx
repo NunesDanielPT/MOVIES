@@ -5,7 +5,8 @@ import TorrentGroups from '../components/TorrentGroups.jsx';
 import { existsFor } from '../components/Availability.jsx';
 import { App, Button, Card, Popconfirm, Segmented, Spin, Tag, Tooltip } from 'antd';
 import { api, timeAgo } from '../api.js';
-import { Empty, useConfirm, Poster } from '../components/ui.jsx';
+import { Empty, Poster } from '../components/ui.jsx';
+import { useConfirm } from '../antd.jsx';
 import { useDownloadTarget } from '../components/DownloadTarget.jsx';
 
 const STATUS = {

@@ -82,6 +82,12 @@ r.post('/admin/security/live/cut', asyncHandler(async (req, res) => {
 /* ---------- alertas ---------- */
 
 r.get('/admin/security/alerts', asyncHandler(async (req, res) => {
+  // ?since=<id>: só os alertas novos, do mais antigo para o mais recente (notificações do browser no painel)
+  if (req.query.since != null) {
+    const [rows] = await pool.query('SELECT * FROM security_alerts WHERE id > ? ORDER BY id LIMIT 50', [Number(req.query.since) || 0]);
+    const [[{ last }]] = await pool.query('SELECT COALESCE(MAX(id), 0) AS last FROM security_alerts');
+    return res.json({ last: Number(last), items: rows.map((a) => ({ ...a, seen: !!a.seen })) });
+  }
   const limit = Math.min(500, Math.max(10, Number(req.query.limit) || 100));
   const [rows] = await pool.query('SELECT * FROM security_alerts ORDER BY id DESC LIMIT ?', [limit]);
   res.json(rows.map((a) => ({ ...a, seen: !!a.seen })));

@@ -114,6 +114,8 @@ const DEFS = {
   // downloads do OpenSubtitles por dia (0 = sem limite); as tarefas automáticas usam no máximo metade
   opensubtitles_daily_limit: { def: env.OPENSUBTITLES_DAILY_LIMIT || '100', type: 'number' },
   // Whisper (contentor movies-whisper, opcional): desligado = as legendas acertam-se só pela voz no som (como antes)
+  // vigiar os discos (lib/diskwatch.js): alerta quando um disco desaparece ou volta
+  disk_watch: { def: env.DISK_WATCH ?? 'true', type: 'bool' },
   whisper_enabled: { def: env.WHISPER_ENABLED ?? 'false', type: 'bool' },
   whisper_url: { def: env.WHISPER_URL || 'http://movies-whisper:9000', type: 'string' },
   whisper_model: { def: env.WHISPER_MODEL || 'small', type: 'string' },
@@ -226,6 +228,7 @@ function rebuild() {
       capAction: raw.traffic_cap_action === 'block' ? 'block' : 'warn',
       retentionDays: Math.max(7, Number(raw.traffic_retention_days) || 365),
     },
+    diskWatch: cast('disk_watch', raw.disk_watch),
     openSubsUrl: raw.opensubtitles_url,
     openSubsUserAgent: raw.opensubtitles_user_agent,
     openSubsDailyLimit: Math.max(0, Number(raw.opensubtitles_daily_limit) || 0),

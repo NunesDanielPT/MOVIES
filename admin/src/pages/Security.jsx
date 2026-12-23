@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import {
   Radio, Smartphone, Monitor, Tv, Shield, Check, X, LogOut, Ban, Trash2, Pencil, Bell, BellOff, Save, Scissors,
-  KeyRound, MonitorSmartphone, Gauge, AlertTriangle, Globe, Network, Activity, Info,
+  KeyRound, MonitorSmartphone, Gauge, AlertTriangle, Globe, Network, Activity, Info, HardDrive,
 } from 'lucide-react';
 import { App, Badge, Button, Card, Input, InputNumber, Popconfirm, Segmented, Select, Spin, Tag } from 'antd';
 import BigStat, { StatRow } from '../components/BigStat.jsx';
@@ -288,6 +288,8 @@ const ALERT = {
   ips_week: [Globe, 'Demasiados IPs', 'warning'],
   failed_logins: [KeyRound, 'Logins falhados', 'warning'],
   traffic_cap: [Gauge, 'Teto de tráfego', 'warning'],
+  disk_offline: [HardDrive, 'Disco indisponível', 'error'],
+  disk_online: [HardDrive, 'Disco de volta', 'success'],
 };
 
 function AlertsTab() {

@@ -39,6 +39,8 @@ export default function Dashboard() {
         </div>
       </div>
 
+      <DiskWarning h={d.diskHealth} />
+
       <Row gutter={[12, 12]} className="mb">
         <Col {...STAT_COL}><BigStat icon={Film} label="Filmes" value={c.movies} to="/biblioteca?tab=movies" /></Col>
         <Col {...STAT_COL}><BigStat icon={Tv} label="Séries" value={c.series} sub={`${c.episodes} episódios`} to="/biblioteca?tab=series" /></Col>
@@ -154,6 +156,21 @@ export default function Dashboard() {
 }
 
 const CardTitle = ({ icon: Icon, children }) => <span className="antd-card-title"><Icon size={17} className="dash-ico" />{children}</span>;
+
+/** vigia dos discos: disco indisponível */
+function DiskWarning({ h }) {
+  const off = h?.enabled ? h.disks.filter((x) => x.online === false) : [];
+  if (!off.length) return null;
+  return (
+    <div className="dash-warnings mb">
+      {off.map((x) => (
+        <Alert key={x.name} type="error" showIcon
+          title={<>O disco <b>{x.name}</b> está indisponível{x.since ? ` desde ${timeAgo(x.since)}` : ''} — os títulos que lá estão não tocam.</>}
+          description={x.error} action={<Link to="/discos" className="link small nowrap">Ver Discos →</Link>} />
+      ))}
+    </div>
+  );
+}
 
 function HealthTag({ icon: Icon, n, label }) {
   return (

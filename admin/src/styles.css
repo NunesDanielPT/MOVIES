@@ -1564,6 +1564,9 @@ html:has(.editor-page) { scroll-padding-bottom: 90px; }
 .dash-card { height: 100%; }
 .dash-card .ant-card-head-title { overflow: visible; }
 .dash-ico { color: var(--accent-2); }
+.notify-opts { display: grid; gap: 6px; margin: 8px 0 0 24px; }
+.dash-warnings { display: grid; gap: 8px; }
+.dash-warnings .ant-alert-action { align-self: center; }
 .dash-stat-link { display: block; height: 100%; color: inherit; }
 .dash-stat { height: 100%; }
 .dash-stat.accent { border-color: rgba(229, 9, 20, 0.35); }

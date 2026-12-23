@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { RefreshCw, CheckCircle2, AlertTriangle, Ban } from 'lucide-react';
 import { api } from '../api.js';
 import { Alert, Button, Modal, Progress, Radio } from 'antd';
-import { useToast } from './ui.jsx';
+import { useToast } from '../antd.jsx';
 
 /** Biblioteca → Atualizar do IMDb (todos os títulos, em segundo plano) */
 export default function ImdbBulkModal({ onClose, onDone }) {
