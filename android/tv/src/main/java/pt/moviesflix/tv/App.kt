@@ -24,10 +24,10 @@ class App : Application() {
 }
 
 object Nav {
-    /** OK num cartão: filme ou episódio → começa a dar (retoma onde ficou); série → detalhe (escolher episódio) */
+    /** OK num cartão: filmes e séries → página do título (ficha, elenco, Ver); episódio de "Continuar a ver" → player */
     fun open(ctx: Context, c: Card) {
         val id = c.id
-        if (id != null && !c.isSeries) play(ctx, id, resume = true) else details(ctx, c)
+        if (c.isEpisode && id != null) play(ctx, id, resume = true) else details(ctx, c)
     }
 
     /** detalhe do título (manter OK carregado num cartão) */
