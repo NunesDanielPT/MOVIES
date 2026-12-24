@@ -89,6 +89,18 @@
                     android:layout_marginTop="12dp"
                     android:textSize="26sp" />
 
+                <!-- logótipo do título (TMDB) no lugar do nome, como no site -->
+                <ImageView
+                    android:id="@+id/dLogo"
+                    android:layout_width="wrap_content"
+                    android:layout_height="80dp"
+                    android:layout_marginTop="6dp"
+                    android:adjustViewBounds="true"
+                    android:importantForAccessibility="no"
+                    android:maxWidth="260dp"
+                    android:scaleType="fitStart"
+                    android:visibility="gone" />
+
                 <TextView
                     android:id="@+id/dTitle"
                     android:layout_width="match_parent"
@@ -97,6 +109,16 @@
                     android:textColor="@color/text"
                     android:textSize="26sp"
                     android:textStyle="bold" />
+
+                <TextView
+                    android:id="@+id/dTagline"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="4dp"
+                    android:textColor="#CCFFFFFF"
+                    android:textSize="14sp"
+                    android:textStyle="italic"
+                    android:visibility="gone" />
 
                 <LinearLayout
                     android:layout_width="match_parent"

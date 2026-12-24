@@ -8,11 +8,15 @@ import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import android.view.KeyEvent
+import android.view.View
 import android.view.WindowManager
 import android.widget.FrameLayout
+import android.widget.ImageView
+import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.activity.OnBackPressedCallback
 import androidx.annotation.OptIn
+import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.lifecycle.lifecycleScope
 import androidx.media3.common.C
@@ -25,63 +29,129 @@ import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
-import androidx.media3.ui.DefaultTimeBar
 import androidx.media3.ui.PlayerView
 import kotlinx.coroutines.launch
 import org.json.JSONObject
 
+/**
+ * Player da TV com controlos próprios, como o leitor do site:
+ * título em cima; barra de tempo com miniaturas; ⏯ −10 s +10 s; Episódios, Legendas e Próximo episódio.
+ *
+ * Comando:
+ *  - controlos escondidos: OK/⏯ pausa e mostra; ◀ ▶ escolhem o momento (com miniatura) e o vídeo salta
+ *    para lá ao largar; ▲ ▼ mostram os controlos
+ *  - controlos à vista: setas entre a barra e os botões; na barra, ◀ ▶ escolhem o momento e OK salta
+ *  - ☰ Menu ou o botão de legendas do comando: aspeto das legendas
+ *  - Voltar: fecha a lista de episódios / esconde os controlos / sai
+ */
 @OptIn(UnstableApi::class)
 class PlayerActivity : AppCompatActivity() {
 
     companion object {
-        private var subHintShown = false
-        private const val SEEK_FIRST_MS = 5_000L
-        private const val SEEK_MAX_MS = 30_000L
-        private const val SEEK_REPEAT_MS = 260L
+        private const val HIDE_MS = 5_000L
+        private const val COMMIT_MS = 700L
+        private const val SEEK_FIRST_MS = 10_000L
+        private const val SEEK_REPEAT_MS = 220L
     }
 
     private lateinit var playerView: PlayerView
+    private lateinit var overlay: View
     private lateinit var titleView: TextView
+    private lateinit var subView: TextView
+    private lateinit var pausedIcon: View
+    private lateinit var timeBar: TimeBar
+    private lateinit var remaining: TextView
+    private lateinit var preview: View
+    private lateinit var previewImg: ImageView
+    private lateinit var previewTime: TextView
+    private lateinit var btnPlay: ImageView
+    private lateinit var btnEpisodes: TextView
+    private lateinit var btnNext: TextView
+    private lateinit var episodesPanel: View
+    private lateinit var episodesTitle: TextView
+    private lateinit var episodesList: LinearLayout
     private lateinit var skip: SkipOverlay
-    private val skipTicker = object : Runnable {
+
+    private var player: ExoPlayer? = null
+    private var thumbs: Thumbs? = null
+    private var mediaId = ""
+    private var nextId: String? = null
+    private var nextLabel: String? = null
+    private var seasonEpisodes: List<JSONObject> = emptyList()
+    private var seasonNumber = 0
+    private var episodeNames: Map<Pair<Int, Int>, String> = emptyMap()
+    private var seriesKey: String? = null
+
+    private val handler = Handler(Looper.getMainLooper())
+    private val hideRunnable = Runnable { if (player?.isPlaying == true && scrubTarget == null && episodesPanel.visibility != View.VISIBLE) hideOverlay() }
+    private val commitRunnable = Runnable { commitScrub() }
+    private val ticker = object : Runnable {
         override fun run() {
+            updateTime()
             player?.let { p -> if (p.duration > 0 && p.duration != C.TIME_UNSET) skip.tick(p.currentPosition, p.duration) }
             handler.postDelayed(this, 500)
         }
     }
-    private var player: ExoPlayer? = null
-
-    private var mediaId = ""
-    private var nextId: String? = null
-    private var nextLabel: String? = null
-    private val handler = Handler(Looper.getMainLooper())
-
     private val saver = object : Runnable {
-        override fun run() {
-            saveProgress()
-            handler.postDelayed(this, 10_000)
-        }
+        override fun run() { saveProgress(); handler.postDelayed(this, 10_000) }
     }
+
+    /* ---------------- escolher o momento (◀ ▶) ---------------- */
+
+    private var scrubTarget: Long? = null
+    private var scrubForward = true
+    private var scrubStartedAt = 0L
+    private var scrubLastStep = 0L
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         setContentView(R.layout.activity_player)
         playerView = findViewById(R.id.playerView)
-        titleView = findViewById(R.id.playerTitle)
+        overlay = findViewById(R.id.overlay)
+        titleView = findViewById(R.id.pTitle)
+        subView = findViewById(R.id.pSub)
+        pausedIcon = findViewById(R.id.pausedIcon)
+        timeBar = findViewById(R.id.timeBar)
+        remaining = findViewById(R.id.remaining)
+        preview = findViewById(R.id.preview)
+        previewImg = findViewById(R.id.previewImg)
+        previewTime = findViewById(R.id.previewTime)
+        btnPlay = findViewById(R.id.btnPlay)
+        btnEpisodes = findViewById(R.id.btnEpisodes)
+        btnNext = findViewById(R.id.btnNext)
+        episodesPanel = findViewById(R.id.episodesPanel)
+        episodesTitle = findViewById(R.id.episodesTitle)
+        episodesList = findViewById(R.id.episodesList)
 
         val id = intent.getStringExtra("id") ?: run { finish(); return }
         initPlayer()
-        // "Saltar intro" / "Próximo episódio" (marcas do painel); OK do comando carrega no botão
-        skip = SkipOverlay(this, playerView.parent as FrameLayout, tv = true,
+
+        // "Saltar intro" / "Próximo episódio" (marcas do painel)
+        skip = SkipOverlay(this, findViewById<FrameLayout>(R.id.playerRoot), tv = true,
             onSeek = { ms -> player?.seekTo(ms) },
-            onNext = { nextId?.let { saveProgress(); load(it, resume = false) } })
+            onNext = { playNext() })
         lifecycleScope.launch { skip.loadConfig() }
-        playerView.setControllerVisibilityListener(PlayerView.ControllerVisibilityListener { v -> titleView.visibility = v })
+
+        btnPlay.setOnClickListener { togglePlay() }
+        findViewById<View>(R.id.btnBack10).setOnClickListener { jump(-10_000) }
+        findViewById<View>(R.id.btnFwd10).setOnClickListener { jump(10_000) }
+        findViewById<View>(R.id.btnSubs).setOnClickListener { subtitlesMenu() }
+        btnEpisodes.setOnClickListener { openEpisodes() }
+        btnNext.setOnClickListener { playNext() }
+        timeBar.setOnClickListener { if (scrubTarget != null) commitScrub() else togglePlay() }
+        // qualquer mudança de foco nos controlos adia o esconder
+        listOf<View>(btnPlay, btnEpisodes, btnNext, timeBar, findViewById(R.id.btnBack10), findViewById(R.id.btnFwd10), findViewById(R.id.btnSubs))
+            .forEach { v -> v.setOnFocusChangeListener { _, has -> if (has) bump() } }
 
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
-                if (playerView.isControllerFullyVisible) playerView.hideController() else finish()
+                when {
+                    episodesPanel.visibility == View.VISIBLE -> closeEpisodes()
+                    scrubTarget != null -> cancelScrub()
+                    overlay.visibility == View.VISIBLE && player?.isPlaying == true -> hideOverlay()
+                    else -> finish()
+                }
             }
         })
 
@@ -93,16 +163,17 @@ class PlayerActivity : AppCompatActivity() {
         val http = OkHttpDataSource.Factory(Api.http)
             .setUserAgent("MOVIESFLIX-TV")
             .setDefaultRequestProperties(headers)
-        val dataSource = DefaultDataSource.Factory(this, http)
         val p = ExoPlayer.Builder(this)
-            .setMediaSourceFactory(DefaultMediaSourceFactory(dataSource))
-            .setSeekBackIncrementMs(SEEK_FIRST_MS)
-            .setSeekForwardIncrementMs(SEEK_FIRST_MS)
+            .setMediaSourceFactory(DefaultMediaSourceFactory(DefaultDataSource.Factory(this, http)))
             .build()
-        p.trackSelectionParameters = p.trackSelectionParameters.buildUpon()
-            .setPreferredTextLanguage("pt")
-            .build()
+        p.trackSelectionParameters = p.trackSelectionParameters.buildUpon().setPreferredTextLanguage("pt").build()
         p.addListener(object : Player.Listener {
+            override fun onIsPlayingChanged(isPlaying: Boolean) {
+                btnPlay.setImageResource(if (isPlaying) R.drawable.ic_p_pause else R.drawable.ic_p_play)
+                pausedIcon.visibility = if (!isPlaying && p.playbackState == Player.STATE_READY) View.VISIBLE else View.GONE
+                if (isPlaying) bump() else showOverlay(focusBar = false)
+            }
+
             override fun onPlaybackStateChanged(state: Int) {
                 if (state == Player.STATE_ENDED) onEnded()
             }
@@ -121,16 +192,17 @@ class PlayerActivity : AppCompatActivity() {
             }
         })
         playerView.player = p
-        // barra de tempo com o foco: o mesmo passo (e aceleração) que com os controlos escondidos
-        playerView.findViewById<DefaultTimeBar>(androidx.media3.ui.R.id.exo_progress)?.setKeyTimeIncrement(SEEK_FIRST_MS)
-        applySubStyle()
         player = p
+        applySubStyle()
     }
 
     private fun load(id: String, resume: Boolean) = lifecycleScope.launch {
         if (mediaId.isNotBlank() && mediaId != id) Api.stop(mediaId)
         mediaId = id
         nextId = null
+        thumbs = null
+        btnNext.visibility = View.GONE
+        closeEpisodes()
         val m = try {
             Api.obj("/media/${Api.enc(id)}?lite=1")
         } catch (e: Exception) {
@@ -138,13 +210,18 @@ class PlayerActivity : AppCompatActivity() {
         }
         val isSeries = m.s("type") == "series"
         skip.reset(m, null)
-        titleView.text = if (isSeries) "${m.s("name") ?: ""}  ·  T${m.n("season")}:E${m.n("episode")}" else (m.s("name") ?: "")
+        seriesKey = if (isSeries) m.s("series_key") ?: m.s("name") else null
+        seasonNumber = m.n("season")
+        titleView.text = m.s("name") ?: ""
+        subView.text = if (isSeries) "T${m.n("season")}:E${m.n("episode")}" + (episodeNames[m.n("season") to m.n("episode")]?.let { "  ·  $it" } ?: "")
+        else listOfNotNull(m.s("year"), m.s("genre")?.split(',')?.firstOrNull()?.trim()).joinToString("  ·  ")
+        btnEpisodes.visibility = if (isSeries) View.VISIBLE else View.GONE
 
         var startMs = 0L
         if (resume && Api.prefs.loggedIn) {
             try {
-                val p = Api.obj("/me/progress/${Api.enc(id)}")
-                val pos = p.n("position"); val dur = p.n("duration")
+                val pr = Api.obj("/me/progress/${Api.enc(id)}")
+                val pos = pr.n("position"); val dur = pr.n("duration")
                 if (pos > 20 && (dur == 0 || pos < dur * 0.93)) startMs = pos * 1000L
             } catch (_: Exception) { }
         }
@@ -169,33 +246,244 @@ class PlayerActivity : AppCompatActivity() {
             prepare()
             playWhenReady = true
         }
+        applySubStyle()
+        showOverlay(focusBar = false)
         Api.fire("/media/${Api.enc(id)}/hit", "POST")
-        if (isSeries) findNext(m)
+        launch { thumbs = Thumbs.load(id, q) }
+        if (isSeries) loadSeries(m)
     }
 
-    /** descobre o episódio seguinte para avançar automaticamente */
-    private suspend fun findNext(m: JSONObject) {
+    /** episódios da temporada (para a lista e o "Próximo episódio") + nomes do IMDb */
+    private suspend fun loadSeries(m: JSONObject) {
         try {
-            val key = m.s("series_key") ?: m.s("name") ?: return
+            val key = seriesKey ?: return
             val s = Api.obj("/series/${Api.enc(key)}")
-            val all = (s.optJSONArray("seasons")?.objects() ?: emptyList())
-                .flatMap { it.optJSONArray("episodes")?.objects() ?: emptyList() }
+            val seasons = s.optJSONArray("seasons")?.objects() ?: emptyList()
+            val all = seasons.flatMap { it.optJSONArray("episodes")?.objects() ?: emptyList() }
+            seasonEpisodes = seasons.firstOrNull { it.n("season") == seasonNumber }?.optJSONArray("episodes")?.objects() ?: emptyList()
             val idx = all.indexOfFirst { it.s("id") == mediaId }
             if (idx >= 0 && idx + 1 < all.size) {
                 val n = all[idx + 1]
                 nextId = n.s("id")
                 nextLabel = "T${n.n("season")}:E${n.n("episode")}"
                 skip.setNext(nextLabel)
+                btnNext.visibility = View.VISIBLE
+            }
+            if (episodeNames.isEmpty()) s.s("imdbid")?.let { imdb ->
+                val d = Api.obj("/title/${Api.enc(imdb)}?type=series")
+                episodeNames = (d.optJSONArray("episodes")?.objects() ?: emptyList()).mapNotNull { e ->
+                    val t = e.s("title")?.takeUnless { Regex("^(Episode|Episódio) #?\\d", RegexOption.IGNORE_CASE).containsMatchIn(it) } ?: return@mapNotNull null
+                    (e.n("season") to e.n("episode")) to t
+                }.toMap()
+                episodeNames[m.n("season") to m.n("episode")]?.let { subView.text = "T${m.n("season")}:E${m.n("episode")}  ·  $it" }
             }
         } catch (_: Exception) { }
     }
 
+    /* ---------------- controlos ---------------- */
+
+    private fun showOverlay(focusBar: Boolean) {
+        val wasHidden = overlay.visibility != View.VISIBLE
+        overlay.visibility = View.VISIBLE
+        if (wasHidden || focusBar) {
+            if (focusBar) timeBar.requestFocus() else if (currentFocus == null || wasHidden) btnPlay.requestFocus()
+        }
+        updateTime()
+        bump()
+    }
+
+    private fun hideOverlay() {
+        overlay.visibility = View.GONE
+        preview.visibility = View.INVISIBLE
+        handler.removeCallbacks(hideRunnable)
+    }
+
+    private fun bump() {
+        handler.removeCallbacks(hideRunnable)
+        handler.postDelayed(hideRunnable, HIDE_MS)
+    }
+
+    private fun togglePlay() {
+        val p = player ?: return
+        if (p.isPlaying) p.pause() else {
+            if (p.playbackState == Player.STATE_ENDED) p.seekTo(0)
+            p.play()
+        }
+        bump()
+    }
+
+    private fun jump(ms: Long) {
+        val p = player ?: return
+        val dur = p.duration.takeIf { it > 0 && it != C.TIME_UNSET } ?: Long.MAX_VALUE
+        p.seekTo((p.currentPosition + ms).coerceIn(0, (dur - 1_000).coerceAtLeast(0)))
+        updateTime()
+        bump()
+    }
+
+    private fun scrubPress(forward: Boolean, repeat: Int) {
+        val p = player ?: return
+        val dur = p.duration.takeIf { it > 0 && it != C.TIME_UNSET } ?: return
+        val now = SystemClock.uptimeMillis()
+        if (scrubTarget == null || repeat == 0 || forward != scrubForward) {
+            if (scrubTarget == null) scrubTarget = p.currentPosition
+            scrubForward = forward
+            scrubStartedAt = now
+            scrubLastStep = 0L
+        }
+        if (scrubLastStep != 0L && now - scrubLastStep < SEEK_REPEAT_MS) return
+        scrubLastStep = now
+        // a manter carregado o passo vai aumentando: 10 → 20 → 30 → 60 s
+        val held = now - scrubStartedAt
+        val step = when {
+            held < 1_200 -> SEEK_FIRST_MS
+            held < 2_500 -> 20_000L
+            held < 4_500 -> 30_000L
+            else -> 60_000L
+        }
+        val t = (scrubTarget ?: 0L) + if (forward) step else -step
+        scrubTarget = t.coerceIn(0L, (dur - 1_000).coerceAtLeast(0L))
+        if (overlay.visibility != View.VISIBLE) showOverlay(focusBar = true) else if (!timeBar.isFocused) timeBar.requestFocus()
+        timeBar.scrub = scrubTarget
+        showPreview(scrubTarget!!)
+        handler.removeCallbacks(commitRunnable)
+        handler.postDelayed(commitRunnable, COMMIT_MS)
+        bump()
+    }
+
+    private fun showPreview(ms: Long) {
+        val img = thumbs?.at(ms)
+        previewImg.visibility = if (img != null) View.VISIBLE else View.GONE
+        if (img != null) previewImg.setImageBitmap(img)
+        previewTime.text = fmt(ms / 1000)
+        preview.visibility = View.VISIBLE
+        preview.post {
+            val lane = preview.parent as View
+            val x = timeBar.left + timeBar.xOf(ms) - preview.width / 2f
+            preview.translationX = x.coerceIn(0f, (lane.width - preview.width).toFloat().coerceAtLeast(0f))
+        }
+    }
+
+    private fun commitScrub() {
+        val t = scrubTarget ?: return
+        player?.seekTo(t)
+        scrubTarget = null
+        timeBar.scrub = null
+        handler.postDelayed({ if (scrubTarget == null) preview.visibility = View.INVISIBLE }, 600)
+        updateTime()
+        bump()
+    }
+
+    private fun cancelScrub() {
+        handler.removeCallbacks(commitRunnable)
+        scrubTarget = null
+        timeBar.scrub = null
+        preview.visibility = View.INVISIBLE
+        bump()
+    }
+
+    private fun updateTime() {
+        val p = player ?: return
+        val dur = p.duration
+        if (dur <= 0 || dur == C.TIME_UNSET) return
+        timeBar.duration = dur
+        timeBar.position = p.currentPosition
+        timeBar.buffered = p.bufferedPosition
+        val shown = scrubTarget ?: p.currentPosition
+        remaining.text = "-" + fmt(((dur - shown) / 1000).coerceAtLeast(0))
+    }
+
+    private fun fmt(totalSec: Long): String {
+        val h = totalSec / 3600
+        val m = (totalSec % 3600) / 60
+        val s = totalSec % 60
+        return if (h > 0) "%d:%02d:%02d".format(h, m, s) else "%d:%02d".format(m, s)
+    }
+
+    /* ---------------- episódios ---------------- */
+
+    private fun openEpisodes() {
+        if (seasonEpisodes.isEmpty()) { toast("A carregar os episódios…"); return }
+        episodesTitle.text = if (seasonNumber == 0) "Extras" else "Temporada $seasonNumber"
+        episodesList.removeAllViews()
+        var current: View? = null
+        seasonEpisodes.forEach { e ->
+            val epId = e.s("id") ?: return@forEach
+            val num = e.n("episode")
+            val name = episodeNames[e.n("season") to num]
+            val row = TextView(this).apply {
+                text = "$num.  " + (name ?: "Episódio $num")
+                textSize = 18f
+                setPadding(dp(16), dp(14), dp(16), dp(14))
+                isFocusable = true
+                isClickable = true
+                isSelected = epId == mediaId
+                setBackgroundResource(R.drawable.episode_row)
+                setTextColor(android.content.res.ColorStateList(
+                    arrayOf(intArrayOf(android.R.attr.state_focused), intArrayOf()),
+                    intArrayOf(0xFF000000.toInt(), 0xFFFFFFFF.toInt()),
+                ))
+                setOnClickListener {
+                    closeEpisodes()
+                    if (epId != mediaId) { saveProgress(); load(epId, resume = true) }
+                }
+            }
+            episodesList.addView(row, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(4) })
+            if (epId == mediaId) current = row
+        }
+        episodesPanel.visibility = View.VISIBLE
+        (current ?: episodesList.getChildAt(0))?.requestFocus()
+        handler.removeCallbacks(hideRunnable)
+    }
+
+    private fun closeEpisodes() {
+        if (!::episodesPanel.isInitialized || episodesPanel.visibility != View.VISIBLE) return
+        episodesPanel.visibility = View.GONE
+        if (overlay.visibility == View.VISIBLE) btnEpisodes.requestFocus()
+        bump()
+    }
+
+    private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
+
+    /* ---------------- legendas ---------------- */
+
+    private fun subtitlesMenu() {
+        handler.removeCallbacks(hideRunnable)
+        val on = SubStyle.enabled(this)
+        AlertDialog.Builder(this)
+            .setTitle("Legendas")
+            .setItems(arrayOf(if (on) "✓  Ligadas" else "    Ligadas", if (!on) "✓  Desligadas" else "    Desligadas", "Aspeto das legendas…")) { _, i ->
+                when (i) {
+                    0, 1 -> { SubStyle.setEnabled(this, i == 0); applySubStyle() }
+                    2 -> SubtitleSettingsActivity.open(this)
+                }
+                bump()
+            }
+            .setOnDismissListener { bump() }
+            .show()
+    }
+
+    /** estilo e ligar/desligar das legendas, tal como escolhido em "Aspeto das legendas" */
+    private fun applySubStyle() {
+        SubStyle.apply(playerView.subtitleView, this)
+        val p = player ?: return
+        p.trackSelectionParameters = p.trackSelectionParameters.buildUpon()
+            .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, !SubStyle.enabled(this))
+            .build()
+    }
+
+    /* ---------------- fim / próximo ---------------- */
+
+    private fun playNext() {
+        val n = nextId ?: return
+        saveProgress()
+        load(n, resume = false)
+    }
+
     private fun onEnded() {
         saveProgress()
-        val next = nextId
-        if (next != null) {
+        if (nextId != null) {
             toast("A seguir: $nextLabel")
-            load(next, resume = false)
+            playNext()
         } else finish()
     }
 
@@ -208,103 +496,84 @@ class PlayerActivity : AppCompatActivity() {
         Api.fire("/me/progress/${Api.enc(mediaId)}", "PUT", body)
     }
 
-    private val seek = Seek()
-
-    /**
-     * Avançar/recuar com aceleração: 1.º toque 5 s; a manter carregado 5 → 10 → 20 → 30 s por passo,
-     * no máximo um passo a cada [SEEK_REPEAT_MS] (as repetições do comando chegam a ~20 por segundo).
-     * A posição pretendida acumula-se aqui (não depende do player já ter acabado o seek anterior).
-     */
-    private inner class Seek {
-        var active = false
-        private var forward = true
-        private var target = 0L
-        private var startedAt = 0L
-        private var lastStep = 0L
-
-        fun press(fwd: Boolean, repeat: Int) {
-            val p = player ?: return
-            val now = SystemClock.uptimeMillis()
-            if (!active || repeat == 0 || fwd != forward) {
-                active = true
-                forward = fwd
-                startedAt = now
-                lastStep = 0L
-                target = p.currentPosition
-            }
-            if (lastStep != 0L && now - lastStep < SEEK_REPEAT_MS) return
-            lastStep = now
-            val held = now - startedAt
-            val step = when {
-                held < 1_200 -> SEEK_FIRST_MS
-                held < 2_500 -> 10_000L
-                held < 4_000 -> 20_000L
-                else -> SEEK_MAX_MS
-            }
-            val dur = p.duration.takeIf { it > 0 && it != C.TIME_UNSET }
-            target = (if (forward) target + step else target - step).coerceAtLeast(0L)
-            if (dur != null) target = target.coerceAtMost((dur - 1_000).coerceAtLeast(0L))
-            p.seekTo(target)
-            playerView.showController()
-        }
-
-        fun release() {
-            active = false
-            lastStep = 0L
-        }
-    }
-
-    /** estilo e ligar/desligar das legendas, tal como escolhido em "Aspeto das legendas" */
-    private fun applySubStyle() {
-        SubStyle.apply(playerView.subtitleView, this)
-        val p = player ?: return
-        p.trackSelectionParameters = p.trackSelectionParameters.buildUpon()
-            .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, !SubStyle.enabled(this))
-            .build()
-    }
+    /* ---------------- comando ---------------- */
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
-        if (event.keyCode == KeyEvent.KEYCODE_BACK) return super.dispatchKeyEvent(event)
-        // "Saltar intro" / "Próximo episódio" à vista: OK carrega, ◀/▶ escolhe
-        if (!playerView.isControllerFullyVisible && ::skip.isInitialized && skip.handleKey(event)) return true
-        // ☰ Menu, botão de legendas do comando ou ▲ (com os controlos escondidos): aspeto das legendas
-        if (event.action == KeyEvent.ACTION_DOWN && (event.keyCode == KeyEvent.KEYCODE_MENU || event.keyCode == KeyEvent.KEYCODE_CAPTIONS ||
-                (event.keyCode == KeyEvent.KEYCODE_DPAD_UP && !playerView.isControllerFullyVisible))) {
-            SubtitleSettingsActivity.open(this)
-            return true
+        val code = event.keyCode
+        if (code == KeyEvent.KEYCODE_BACK) return super.dispatchKeyEvent(event)
+        val down = event.action == KeyEvent.ACTION_DOWN
+        val overlayShown = overlay.visibility == View.VISIBLE
+        val panelShown = episodesPanel.visibility == View.VISIBLE
+
+        if (panelShown) {
+            if (down) handler.removeCallbacks(hideRunnable)
+            return super.dispatchKeyEvent(event)
         }
-        // esquerda/direita (controlos escondidos ou barra de tempo com o foco): avança/recua 5 s;
-        // a manter carregado o passo vai aumentando até 30 s (como no YouTube)
-        if (event.keyCode == KeyEvent.KEYCODE_DPAD_LEFT || event.keyCode == KeyEvent.KEYCODE_DPAD_RIGHT ||
-            event.keyCode == KeyEvent.KEYCODE_MEDIA_FAST_FORWARD || event.keyCode == KeyEvent.KEYCODE_MEDIA_REWIND) {
-            val onTimeBar = currentFocus?.id == androidx.media3.ui.R.id.exo_progress
-            val media = event.keyCode == KeyEvent.KEYCODE_MEDIA_FAST_FORWARD || event.keyCode == KeyEvent.KEYCODE_MEDIA_REWIND
-            if (media || onTimeBar || !playerView.isControllerFullyVisible || seek.active) {
-                val forward = event.keyCode == KeyEvent.KEYCODE_DPAD_RIGHT || event.keyCode == KeyEvent.KEYCODE_MEDIA_FAST_FORWARD
-                when (event.action) {
-                    KeyEvent.ACTION_DOWN -> seek.press(forward, event.repeatCount)
-                    KeyEvent.ACTION_UP -> seek.release()
+
+        // "Saltar intro" / "Próximo episódio" à vista com os controlos escondidos: OK carrega
+        if (!overlayShown && ::skip.isInitialized && skip.handleKey(event)) return true
+
+        when (code) {
+            KeyEvent.KEYCODE_MENU, KeyEvent.KEYCODE_CAPTIONS -> {
+                if (down) SubtitleSettingsActivity.open(this)
+                return true
+            }
+            KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, KeyEvent.KEYCODE_MEDIA_PLAY, KeyEvent.KEYCODE_MEDIA_PAUSE -> {
+                if (down) {
+                    when (code) {
+                        KeyEvent.KEYCODE_MEDIA_PLAY -> player?.play()
+                        KeyEvent.KEYCODE_MEDIA_PAUSE -> player?.pause()
+                        else -> togglePlay()
+                    }
+                    showOverlay(focusBar = false)
                 }
                 return true
             }
+            KeyEvent.KEYCODE_MEDIA_NEXT -> { if (down) playNext(); return true }
+            KeyEvent.KEYCODE_MEDIA_FAST_FORWARD, KeyEvent.KEYCODE_MEDIA_REWIND -> {
+                if (down) scrubPress(code == KeyEvent.KEYCODE_MEDIA_FAST_FORWARD, event.repeatCount)
+                return true
+            }
         }
-        return playerView.dispatchKeyEvent(event) || super.dispatchKeyEvent(event)
+
+        if (!overlayShown) {
+            when (code) {
+                KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER -> {
+                    if (down && event.repeatCount == 0) { togglePlay(); showOverlay(focusBar = false) }
+                    return true
+                }
+                KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT -> {
+                    if (down) scrubPress(code == KeyEvent.KEYCODE_DPAD_RIGHT, event.repeatCount)
+                    return true
+                }
+                KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN -> {
+                    if (down) showOverlay(focusBar = code == KeyEvent.KEYCODE_DPAD_UP)
+                    return true
+                }
+            }
+            return super.dispatchKeyEvent(event)
+        }
+
+        // controlos à vista
+        if (down) bump()
+        if (timeBar.isFocused && (code == KeyEvent.KEYCODE_DPAD_LEFT || code == KeyEvent.KEYCODE_DPAD_RIGHT)) {
+            if (down) scrubPress(code == KeyEvent.KEYCODE_DPAD_RIGHT, event.repeatCount)
+            return true
+        }
+        if (timeBar.isFocused && code == KeyEvent.KEYCODE_DPAD_UP) return true
+        return super.dispatchKeyEvent(event)
     }
 
     override fun onStart() {
         super.onStart()
         if (player != null) applySubStyle()
-        if (!subHintShown) {
-            subHintShown = true
-            toast("▲ ou ☰ no comando: aspeto das legendas")
-        }
         handler.postDelayed(saver, 10_000)
-        handler.post(skipTicker)
+        handler.post(ticker)
     }
 
     override fun onStop() {
         handler.removeCallbacks(saver)
-        handler.removeCallbacks(skipTicker)
+        handler.removeCallbacks(ticker)
         saveProgress()
         player?.pause()
         super.onStop()
