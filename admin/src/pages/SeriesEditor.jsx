@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Save, Trash2, Pencil, Captions, Eye, RefreshCw, Wand2, X, VolumeX, Clapperboard, HardDrive, ArrowRightLeft, Network } from 'lucide-react';
+import { Save, Trash2, Pencil, Captions, Eye, RefreshCw, Wand2, X, VolumeX, Clapperboard, HardDrive, ArrowRightLeft, Network, TriangleAlert } from 'lucide-react';
 import { useConvertJobs, isMp4, ConvertState, cancelJob, confirmReconvert, CompatBadge, needsFix, fixCompat } from '../components/Convert.jsx';
 import { api, imageUrl, epCode, timeAgo, formatBytes } from '../api.js';
 import { Alert, App, Button, Card, Checkbox, Input, Segmented, Select, Spin, Tag, Tooltip } from 'antd';
@@ -153,6 +153,18 @@ export default function SeriesEditor({ name, onClose, onChanged, onEditEpisode }
     if (await fixCompat({ ids: list.map((e) => e.id) }, { confirm: list.length > 1 ? confirm : null, toast, count: list.length, what: 'episódio(s)' })) refreshJobs();
   }
 
+  // legendas que a verificação acha dessincronizadas (ou de outra versão do vídeo)
+  const desync = (e) => !!e.has_subtitle && (e.subtitle_sync === 'unsure' || e.subtitle_sync === 'mismatch');
+  const DESYNC_LABEL = { unsure: 'Legenda dessincronizada?', mismatch: 'Legenda de outra versão?' };
+  const allDesync = (s?.seasons || []).flatMap((x) => x.episodes).filter(desync);
+  const [flash, setFlash] = useState(null);
+  function goToEpisode(e) {
+    setSeason(e.season);
+    setFlash(e.id);
+    setTimeout(() => document.getElementById(`ep-${e.id}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' }), 60);
+    setTimeout(() => setFlash((f) => (f === e.id ? null : f)), 2500);
+  }
+
   // seleção (checkboxes): os escolhidos podem estar em várias temporadas
   const R = !!s?.remote; // série de outro servidor do APIMesh
   const allEps = (s?.seasons || []).flatMap((x) => x.episodes);
@@ -248,8 +260,20 @@ export default function SeriesEditor({ name, onClose, onChanged, onEditEpisode }
             </div>}
             <div className="seg-scroll season-seg">
               <Segmented value={season} onChange={setSeason}
-                options={s.seasons.map((x) => ({ value: x.season, title: x.size ? formatBytes(x.size) : undefined, label: <span className="seg-label">Temporada {x.season}<Tag className="seg-tag">{x.episodes.length}</Tag></span> }))} />
+                options={s.seasons.map((x) => ({ value: x.season, title: x.size ? formatBytes(x.size) : undefined, label: <span className="seg-label">Temporada {x.season}<Tag className="seg-tag">{x.episodes.length}</Tag>{x.episodes.some(desync) && <Tooltip title={`${x.episodes.filter(desync).length} episódio(s) com a legenda dessincronizada`}><Tag color="warning" className="seg-tag antd-tag-icon"><TriangleAlert size={11} />{x.episodes.filter(desync).length}</Tag></Tooltip>}</span> }))} />
             </div>
+            {allDesync.length > 0 && (
+              <div className="convert-block convert-bar desync-bar">
+                <span className="small"><TriangleAlert size={14} className="warn-ic" /> <b>{allDesync.length}</b> episódio(s) com a legenda talvez dessincronizada (ou de outra versão do vídeo). Clica para ir ao episódio:</span>
+                <div className="desync-eps">
+                  {allDesync.map((e) => (
+                    <Tooltip key={e.id} title={DESYNC_LABEL[e.subtitle_sync]}>
+                      <Tag color="warning" className="desync-ep mono" onClick={() => goToEpisode(e)}>{epCode(e.season, e.episode)}</Tag>
+                    </Tooltip>
+                  ))}
+                </div>
+              </div>
+            )}
             {!R && current?.episodes?.length > 0 && (() => {
               const auto = current.episodes.filter((e) => e.markers_src === 'auto').length;
               const manual = current.episodes.filter((e) => e.markers_src === 'manual' || (!e.markers_src && (e.intro_start != null || e.credits_len != null))).length;
@@ -315,11 +339,12 @@ export default function SeriesEditor({ name, onClose, onChanged, onEditEpisode }
             </div>}
             <div className="ep-list">
               {current?.episodes.map((e) => (
-                <div key={e.id} className={`ep-item ${sel.has(e.id) ? 'selected' : ''}`} onMouseDown={noTextSelect}>
+                <div key={e.id} id={`ep-${e.id}`} className={`ep-item ${sel.has(e.id) ? 'selected' : ''} ${desync(e) ? 'desync' : ''} ${flash === e.id ? 'flash' : ''}`} onMouseDown={noTextSelect}>
                   {!R && <Checkbox className="ep-cb" checked={sel.has(e.id)} onChange={(ev) => toggleSel(e.id, ev.nativeEvent)} title="Shift ou Ctrl + clique: seleciona o intervalo" aria-label={`Selecionar ${epCode(e.season, e.episode)}`} />}
                   <span className="mono ep-code">{epCode(e.season, e.episode)}</span>
                   <span className="grow small muted">
                     {isMp4(e.ext) ? '.mp4' : <Tag color="warning" className="antd-mb-0">.{e.ext}</Tag>} · <b className="ep-size">{R ? '' : e.size ? formatBytes(e.size) : 'sem ficheiro'}</b>{R ? '' : ' · '}{e.disk} · {timeAgo(e.creation_date)}
+                    {desync(e) && <>{' '}<Tag color="warning" className="antd-tag-icon antd-mb-0" title="A verificação comparou as frases da legenda com a voz do episódio e não bateram certo. Abre o episódio (lápis) para acertar ou trocar a legenda."><TriangleAlert size={11} />{DESYNC_LABEL[e.subtitle_sync]}</Tag></>}
                     {' '}<CompatBadge compat={e.compat} variant="tag" />
                     <ConvertState job={byMedia[e.id]} onCancel={() => cancelJob(byMedia[e.id].id, toast).then(refreshJobs)} />
                   </span>

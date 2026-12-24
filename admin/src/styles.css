@@ -458,6 +458,12 @@ input[type='checkbox'], input[type='radio'] { accent-color: var(--accent); width
 .ep-item:hover { background: var(--hover); }
 .ep-code { font-weight: 700; color: var(--text); width: 64px; }
 .ep-item .badge { background: var(--hover); color: var(--muted); backdrop-filter: none; }
+.ep-item .badge.warn { color: var(--warn); }
+.ep-item.desync { box-shadow: inset 3px 0 0 var(--warn); }
+.ep-item.flash { background: color-mix(in srgb, var(--warn) 18%, transparent); transition: background 0.4s; }
+.desync-eps { display: flex; flex-wrap: wrap; gap: 4px; }
+.desync-ep { cursor: pointer; margin: 0; }
+.warn-ic { color: var(--warn); vertical-align: -2px; }
 
 /* ---------- dashboard ---------- */
 .mini-stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; }
