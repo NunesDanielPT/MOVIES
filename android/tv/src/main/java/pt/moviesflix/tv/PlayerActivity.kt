@@ -27,7 +27,13 @@ import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.okhttp.OkHttpDataSource
+import androidx.media3.common.Format
+import androidx.media3.common.TrackSelectionOverride
+import androidx.media3.exoplayer.DefaultRenderersFactory
+import androidx.media3.exoplayer.ExoPlaybackException
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.mediacodec.MediaCodecDecoderException
+import androidx.media3.exoplayer.mediacodec.MediaCodecRenderer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.ui.PlayerView
 import kotlinx.coroutines.launch
@@ -73,6 +79,8 @@ class PlayerActivity : AppCompatActivity() {
     private lateinit var skip: SkipOverlay
 
     private var player: ExoPlayer? = null
+    /** formatos de som que este aparelho já não conseguiu descodificar (neste título) */
+    private val badAudio = mutableSetOf<String>()
     private var thumbs: Thumbs? = null
     private var mediaId = ""
     private var nextId: String? = null
@@ -163,7 +171,9 @@ class PlayerActivity : AppCompatActivity() {
         val http = OkHttpDataSource.Factory(Api.http)
             .setUserAgent("MOVIESFLIX-TV")
             .setDefaultRequestProperties(headers)
-        val p = ExoPlayer.Builder(this)
+        // se um descodificador do aparelho falha a arrancar, tenta o seguinte (há boxes com o 1.º avariado)
+        val renderers = DefaultRenderersFactory(this).setEnableDecoderFallback(true)
+        val p = ExoPlayer.Builder(this, renderers)
             .setMediaSourceFactory(DefaultMediaSourceFactory(DefaultDataSource.Factory(this, http)))
             .build()
         p.trackSelectionParameters = p.trackSelectionParameters.buildUpon().setPreferredTextLanguage("pt").build()
@@ -179,11 +189,13 @@ class PlayerActivity : AppCompatActivity() {
             }
 
             override fun onPlayerError(error: PlaybackException) {
+                // o som não descodifica neste aparelho → outra faixa de som (ou sem som) em vez de parar
+                if (recoverAudio(error)) return
                 // pergunta à API o motivo (ecrãs a mais, sessão terminada, corte do administrador…)
                 lifecycleScope.launch {
                     try {
                         Api.play(mediaId)
-                        toast("Não foi possível reproduzir (${error.errorCodeName})")
+                        toast(explainError(error))
                     } catch (e: Exception) {
                         fail(e)
                         finish()
@@ -196,9 +208,84 @@ class PlayerActivity : AppCompatActivity() {
         applySubStyle()
     }
 
+    private fun isDecoderError(e: PlaybackException) = e.errorCode in listOf(
+        PlaybackException.ERROR_CODE_DECODING_FAILED, PlaybackException.ERROR_CODE_DECODER_INIT_FAILED,
+        PlaybackException.ERROR_CODE_DECODER_QUERY_FAILED, PlaybackException.ERROR_CODE_DECODING_FORMAT_UNSUPPORTED,
+        PlaybackException.ERROR_CODE_DECODING_FORMAT_EXCEEDS_CAPABILITIES,
+    )
+
+    private fun describe(f: Format?): String {
+        if (f == null) return "formato desconhecido"
+        val codec = (f.codecs ?: f.sampleMimeType ?: "?").substringBefore(',')
+        return buildString {
+            append(codec)
+            if (f.width > 0 && f.height > 0) append(" ${f.width}×${f.height}")
+            if (f.channelCount > 0) append(" ${f.channelCount} canais")
+            if (f.bitrate > 0) append(" · ${f.bitrate / 1000} kb/s")
+        }
+    }
+
+    private fun decoderName(e: PlaybackException): String? = when (val c = e.cause) {
+        is MediaCodecDecoderException -> c.codecInfo?.name
+        is MediaCodecRenderer.DecoderInitializationException -> c.codecInfo?.name ?: c.mimeType
+        else -> null
+    }
+
+    /** mensagem que diz o que falhou: vídeo ou som, o formato e o descodificador deste aparelho */
+    private fun explainError(e: PlaybackException): String {
+        val x = e as? ExoPlaybackException
+        if (!isDecoderError(e) || x == null || x.type != ExoPlaybackException.TYPE_RENDERER) {
+            return "Não foi possível reproduzir (${e.errorCodeName})"
+        }
+        val what = when (x.rendererType) { C.TRACK_TYPE_VIDEO -> "o vídeo"; C.TRACK_TYPE_AUDIO -> "o som"; else -> "este ficheiro" }
+        val dec = decoderName(e)?.let { " · descodificador $it" } ?: ""
+        return "Este aparelho não consegue reproduzir $what (${describe(x.rendererFormat)})$dec. " +
+            "Pede ao administrador para converter este título."
+    }
+
+    /** som que não descodifica: passa para outra faixa de som; se não houver, continua sem som */
+    private fun recoverAudio(e: PlaybackException): Boolean {
+        val x = e as? ExoPlaybackException ?: return false
+        if (!isDecoderError(e) || x.type != ExoPlaybackException.TYPE_RENDERER || x.rendererType != C.TRACK_TYPE_AUDIO) return false
+        val p = player ?: return false
+        val bad = x.rendererFormat
+        badAudio += (bad?.id ?: bad?.sampleMimeType ?: "?")
+        val pos = p.currentPosition
+        val params = p.trackSelectionParameters.buildUpon()
+        var picked: Format? = null
+        loop@ for (g in p.currentTracks.groups) {
+            if (g.type != C.TRACK_TYPE_AUDIO) continue
+            for (i in 0 until g.length) {
+                val f = g.getTrackFormat(i)
+                if ((f.id ?: f.sampleMimeType ?: "?") in badAudio || !g.isTrackSupported(i)) continue
+                params.setOverrideForType(TrackSelectionOverride(g.mediaTrackGroup, i))
+                picked = f
+                break@loop
+            }
+        }
+        if (picked == null) {
+            if (p.trackSelectionParameters.disabledTrackTypes.contains(C.TRACK_TYPE_AUDIO)) return false
+            params.setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, true)
+            toast("Este aparelho não consegue descodificar o som (${describe(bad)}). A continuar sem som — pede ao administrador para converter este título.")
+        } else {
+            toast("O som ${describe(bad)} não funciona neste aparelho — a usar ${describe(picked)}.")
+        }
+        p.trackSelectionParameters = params.build()
+        p.seekTo(pos)
+        p.prepare()
+        p.play()
+        return true
+    }
+
     private fun load(id: String, resume: Boolean) = lifecycleScope.launch {
         if (mediaId.isNotBlank() && mediaId != id) Api.stop(mediaId)
         mediaId = id
+        // título novo: volta a experimentar o som normal
+        badAudio.clear()
+        player?.let {
+            it.trackSelectionParameters = it.trackSelectionParameters.buildUpon()
+                .setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, false).clearOverridesOfType(C.TRACK_TYPE_AUDIO).build()
+        }
         nextId = null
         thumbs = null
         btnNext.visibility = View.GONE
