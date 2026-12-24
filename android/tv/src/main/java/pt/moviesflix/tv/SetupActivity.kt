@@ -29,6 +29,7 @@ class SetupActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_setup)
+        CrashLog.showIfAny(this)
         server = findViewById(R.id.server)
         user = findViewById(R.id.user)
         pass = findViewById(R.id.pass)

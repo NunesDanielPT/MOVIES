@@ -52,6 +52,7 @@ class MainActivity : AppCompatActivity() {
             return
         }
         setContentView(R.layout.activity_main)
+        CrashLog.showIfAny(this)
 
         heroImage = findViewById(R.id.heroImage)
         heroTitle = findViewById(R.id.heroTitle)
