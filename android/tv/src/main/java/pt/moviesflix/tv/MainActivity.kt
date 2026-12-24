@@ -78,7 +78,7 @@ class MainActivity : AppCompatActivity() {
         status = findViewById(R.id.status)
 
         heroBox = findViewById(R.id.heroBox)
-        heroLayers = listOf(heroImage, findViewById(R.id.heroFadeLeft), findViewById(R.id.heroFadeBottom))
+        heroLayers = listOf<View>(heroImage, findViewById<View>(R.id.heroFadeLeft), findViewById<View>(R.id.heroFadeBottom))
 
         rowsList.layoutManager = TvRowsLayoutManager(this)
         rowsList.adapter = rowsAdapter
