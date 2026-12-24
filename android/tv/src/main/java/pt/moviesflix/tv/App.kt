@@ -12,6 +12,7 @@ import android.widget.Toast
 class App : Application() {
     override fun onCreate() {
         super.onCreate()
+        CrashLog.install(this, "TV ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})")
         Api.init(this)
         // imagens pelo mesmo cliente HTTPS (raízes incluídas + Conscrypt)
         com.bumptech.glide.Glide.get(this).registry.replace(
