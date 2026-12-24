@@ -66,10 +66,10 @@ class DetailActivity : AppCompatActivity() {
         loading = findViewById(R.id.loading)
         credits = findViewById(R.id.credits)
 
-        seasonsList.layoutManager = LinearLayoutManager(this, RecyclerView.HORIZONTAL, false)
+        seasonsList.layoutManager = TvHorizontalLayoutManager(this)
         seasonsList.adapter = chipAdapter
         seasonsList.itemAnimator = null
-        episodesList.layoutManager = LinearLayoutManager(this, RecyclerView.HORIZONTAL, false)
+        episodesList.layoutManager = TvHorizontalLayoutManager(this)
         episodesList.adapter = episodeAdapter
         episodesList.itemAnimator = null
 

@@ -34,8 +34,12 @@ class MainActivity : AppCompatActivity() {
     private lateinit var gridBox: View
     private lateinit var genreChips: RecyclerView
     private val genreAdapter = ChipAdapter(pickOnFocus = false) { pickGenre(it) }
+    private lateinit var yearChips: RecyclerView
+    private val yearAdapter = ChipAdapter(pickOnFocus = false) { pickYear(it) }
     private var gridAll: List<Card> = emptyList()
     private var genres: List<String> = emptyList()
+    /** filtros de ano: rótulo → intervalo de anos */
+    private var years: List<Pair<String, IntRange>> = emptyList()
     private lateinit var loading: ProgressBar
     private lateinit var status: TextView
     private lateinit var navs: Map<String, TextView>
@@ -44,8 +48,15 @@ class MainActivity : AppCompatActivity() {
     private var heroCollapsed = false
     private var heroAnim: ValueAnimator? = null
 
-    private val rowsAdapter = RowsAdapter(::showHero, ::openCard)
-    private val gridAdapter = CardAdapter(::showHero, ::openCard, horizontal = false)
+    private val rowsAdapter = RowsAdapter(::showHero, ::openCard, ::openDetails)
+    private val gridAdapter = CardAdapter(::showHero, ::openCard, horizontal = false, onLong = ::openDetails)
+
+    // pré-visualização: 2 s parado num cartão → ficha (TMDB/IMDb) e trailer no destaque
+    private var focusedCard: Card? = null
+    private var previewTask: Runnable? = null
+    private var previewJob: Job? = null
+    private var trailerView: android.webkit.WebView? = null
+    private val details = mutableMapOf<String, org.json.JSONObject>()
 
     private var tab = "home"
     private var loadJob: Job? = null
@@ -71,9 +82,13 @@ class MainActivity : AppCompatActivity() {
         grid = findViewById(R.id.grid)
         gridBox = findViewById(R.id.gridBox)
         genreChips = findViewById(R.id.genreChips)
-        genreChips.layoutManager = androidx.recyclerview.widget.LinearLayoutManager(this, RecyclerView.HORIZONTAL, false)
+        genreChips.layoutManager = TvHorizontalLayoutManager(this)
         genreChips.adapter = genreAdapter
         genreChips.itemAnimator = null
+        yearChips = findViewById(R.id.yearChips)
+        yearChips.layoutManager = TvHorizontalLayoutManager(this)
+        yearChips.adapter = yearAdapter
+        yearChips.itemAnimator = null
         loading = findViewById(R.id.loading)
         status = findViewById(R.id.status)
 
@@ -229,6 +244,23 @@ class MainActivity : AppCompatActivity() {
         genreAdapter.selected = 0
         genreChips.visibility = if (genres.size >= 2) View.VISIBLE else View.GONE
         genreChips.scrollToPosition(0)
+        // anos: os 3 mais recentes um a um, depois por décadas, e "antes de 1980"
+        val ys = items.mapNotNull { it.year?.take(4)?.toIntOrNull() }.toSet()
+        val now = java.util.Calendar.getInstance().get(java.util.Calendar.YEAR)
+        val buckets = mutableListOf<Pair<String, IntRange>>()
+        for (y in now downTo now - 2) if (y in ys) buckets += "$y" to y..y
+        var d = ((now - 3) / 10) * 10
+        while (d >= 1980) {
+            val range = d..minOf(d + 9, now - 3)
+            if (ys.any { it in range }) buckets += "Anos ${d.toString().takeLast(2)}" to range
+            d -= 10
+        }
+        if (ys.any { it < 1980 }) buckets += "Antes de 1980" to 0..1979
+        years = buckets
+        yearAdapter.labels = listOf("Todos os anos") + buckets.map { it.first }
+        yearAdapter.selected = 0
+        yearChips.visibility = if (buckets.size >= 2) View.VISIBLE else View.GONE
+        yearChips.scrollToPosition(0)
         gridAdapter.items = items
         grid.scrollToPosition(0)
         if (items.isEmpty()) {
@@ -241,13 +273,21 @@ class MainActivity : AppCompatActivity() {
         grid.postDelayed({ grid.getChildAt(0)?.requestFocus() }, 150)
     }
 
-    /** filtrar a grelha por género (OK num botão de género) */
-    private fun pickGenre(i: Int) {
-        genreAdapter.selected = i
-        val g = genres.getOrNull(i - 1)
-        val items = if (g == null) gridAll else gridAll.filter { c -> c.genre?.split(',')?.any { it.trim() == g } == true }
+    /** filtrar a grelha por género / ano (OK num botão) — os dois filtros juntam-se */
+    private fun pickGenre(i: Int) { genreAdapter.selected = i; applyFilters() }
+    private fun pickYear(i: Int) { yearAdapter.selected = i; applyFilters() }
+
+    private fun applyFilters() {
+        val g = genres.getOrNull(genreAdapter.selected - 1)
+        val yr = years.getOrNull(yearAdapter.selected - 1)?.second
+        val items = gridAll.filter { c ->
+            (g == null || c.genre?.split(',')?.any { it.trim() == g } == true) &&
+                (yr == null || (c.year?.take(4)?.toIntOrNull()?.let { it in yr } == true))
+        }
         gridAdapter.items = items
         grid.scrollToPosition(0)
+        status.text = "Nada com estes filtros"
+        status.visibility = if (items.isEmpty()) View.VISIBLE else View.GONE
         if (items.isNotEmpty()) showHero(items[0])
     }
 
@@ -258,7 +298,7 @@ class MainActivity : AppCompatActivity() {
                 (rowsList.findContainingViewHolder(focused)?.bindingAdapterPosition ?: 0) > 0
             gridBox.visibility == View.VISIBLE && isInside(focused, grid) ->
                 (grid.findContainingViewHolder(focused)?.bindingAdapterPosition ?: 0) >= 7
-            else -> false
+            else -> { stopPreview(); focusedCard = null; false }
         }
         setHeroCollapsed(collapse)
     }
@@ -290,6 +330,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun showHero(c: Card) {
+        schedulePreview(c)
         heroTitle.text = c.title
         // a meio: diz quanto falta e que OK continua
         val left = if (!c.isSeries && c.duration > 0 && c.position > 0) (c.duration - c.position) / 60 else -1
@@ -312,6 +353,96 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun openCard(c: Card) = Nav.open(this, c)
+    private fun openDetails(c: Card) = Nav.details(this, c)
+
+    private fun schedulePreview(c: Card) {
+        stopPreview()
+        focusedCard = c
+        val task = Runnable { if (focusedCard === c && !isFinishing) startPreview(c) }
+        previewTask = task
+        handler.postDelayed(task, 2000)
+    }
+
+    private fun startPreview(c: Card) {
+        previewJob = lifecycleScope.launch {
+            val d = try {
+                details[c.key] ?: run {
+                    val sk = c.seriesKey
+                    val mid = c.id
+                    val imdb = when {
+                        c.isSeries && sk != null -> Api.obj("/series/${Api.enc(sk)}").s("imdbid")
+                        !c.isSeries && mid != null -> Api.obj("/media/${Api.enc(mid)}?lite=1").s("imdbid")
+                        else -> null
+                    } ?: return@launch
+                    Api.obj("/title/${Api.enc(imdb)}?type=${if (c.isSeries) "series" else "movies"}").also { details[c.key] = it }
+                }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (_: Exception) { return@launch }
+            if (focusedCard !== c || isFinishing) return@launch
+            setHeroCollapsed(false) // mostra o destaque mesmo noutras linhas; volta a esconder ao mexer
+            (d.s("plotLocal") ?: d.s("plot"))?.let { heroPlot.text = it }
+            val runtime = d.n("runtime").takeIf { it > 0 && !c.isSeries }?.let { if (it >= 60) "${it / 60}h ${it % 60}m" else "${it}m" }
+            val rating = if (d.has("rating") && !d.isNull("rating")) "★ " + "%.1f".format(d.optDouble("rating")).replace('.', ',') else null
+            val genresTxt = d.optJSONArray("genres")?.strings().orEmpty().take(3).joinToString(", ").takeIf { it.isNotEmpty() }
+            val hint = if (c.isSeries) "OK: episódios" else "OK: ver   ·   manter OK: detalhes"
+            heroMeta.text = listOfNotNull(d.s("years") ?: c.year, runtime, rating, genresTxt, hint).joinToString("   ·   ")
+            d.s("backdrop")?.let { Glide.with(this@MainActivity).load(it).centerCrop().transition(DrawableTransitionOptions.withCrossFade(300)).into(heroImage) }
+            val trailer = d.optJSONObject("trailer")?.takeIf { it.s("type") == "youtube" }?.s("key")
+            if (trailer != null) showTrailer(trailer)
+        }
+    }
+
+    /** trailer do YouTube sem som, por cima da imagem do destaque (como a ficha do site) */
+    private fun showTrailer(key: String) {
+        val w = trailerView ?: try {
+            android.webkit.WebView(this).also { wv ->
+                wv.isFocusable = false
+                wv.isFocusableInTouchMode = false
+                wv.descendantFocusability = android.view.ViewGroup.FOCUS_BLOCK_DESCENDANTS
+                wv.setBackgroundColor(android.graphics.Color.BLACK)
+                wv.settings.javaScriptEnabled = true
+                wv.settings.mediaPlaybackRequiresUserGesture = false
+                wv.settings.domStorageEnabled = true
+                val root = heroImage.parent as android.view.ViewGroup
+                val lp = android.widget.FrameLayout.LayoutParams(heroImage.layoutParams.width, heroImage.layoutParams.height,
+                    android.view.Gravity.TOP or android.view.Gravity.END)
+                root.addView(wv, root.indexOfChild(heroImage) + 1, lp) // as sombras do destaque ficam por cima
+                trailerView = wv
+            }
+        } catch (_: Exception) { return } // aparelho sem WebView: fica a imagem
+        val base = android.net.Uri.parse(Api.normalize(Api.prefs.server)).let { "${it.scheme}://${it.host}/" }
+        val src = "https://www.youtube-nocookie.com/embed/$key?autoplay=1&mute=1&controls=0&loop=1&playlist=$key" +
+            "&modestbranding=1&rel=0&playsinline=1&iv_load_policy=3&disablekb=1"
+        val html = "<html><body style=\"margin:0;background:#000;overflow:hidden\">" +
+            "<iframe src=\"$src\" style=\"position:absolute;inset:0;width:100%;height:100%;border:0\" allow=\"autoplay; encrypted-media\"></iframe></body></html>"
+        w.alpha = 0f
+        w.visibility = View.VISIBLE
+        w.loadDataWithBaseURL(base, html, "text/html", "utf-8", null)
+        w.animate().alpha(1f).setStartDelay(1500).setDuration(500).start() // dá tempo ao vídeo de arrancar
+    }
+
+    private fun stopPreview() {
+        previewTask?.let(handler::removeCallbacks)
+        previewTask = null
+        previewJob?.cancel()
+        trailerView?.let {
+            it.animate().cancel()
+            if (it.visibility == View.VISIBLE) { it.visibility = View.GONE; it.loadUrl("about:blank") }
+        }
+    }
+
+    override fun onPause() {
+        stopPreview()
+        focusedCard = null
+        trailerView?.onPause()
+        super.onPause()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        trailerView?.onResume()
+    }
 
     /** ícone monocromático com a mesma cor (normal/selecionado/foco) e altura do texto do menu */
     private fun navIcon(tv: TextView, res: Int) {
@@ -349,6 +480,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onDestroy() {
         handler.removeCallbacksAndMessages(null)
+        trailerView?.destroy()
         super.onDestroy()
     }
 }

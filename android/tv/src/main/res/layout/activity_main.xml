@@ -141,12 +141,24 @@
                     android:paddingBottom="2dp"
                     android:visibility="gone" />
 
+                <!-- anos (Filmes / Séries) -->
+                <androidx.recyclerview.widget.RecyclerView
+                    android:id="@+id/yearChips"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:clipToPadding="false"
+                    android:paddingStart="40dp"
+                    android:paddingTop="8dp"
+                    android:paddingEnd="40dp"
+                    android:paddingBottom="2dp"
+                    android:visibility="gone" />
+
                 <androidx.recyclerview.widget.RecyclerView
                     android:id="@+id/grid"
                     android:layout_width="match_parent"
                     android:layout_height="0dp"
                     android:layout_weight="1"
-                    android:clipChildren="false"
+                    android:clipChildren="true"
                     android:clipToPadding="false"
                     android:paddingStart="36dp"
                     android:paddingTop="16dp"

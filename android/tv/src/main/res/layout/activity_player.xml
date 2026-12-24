@@ -53,7 +53,7 @@
                 android:shadowColor="#000000"
                 android:shadowRadius="8"
                 android:textColor="@color/text"
-                android:textSize="28sp"
+                android:textSize="22sp"
                 android:textStyle="bold" />
 
             <TextView
@@ -66,13 +66,13 @@
                 android:shadowColor="#000000"
                 android:shadowRadius="6"
                 android:textColor="#D9FFFFFF"
-                android:textSize="17sp" />
+                android:textSize="14sp" />
         </LinearLayout>
 
         <ImageView
             android:id="@+id/pausedIcon"
-            android:layout_width="96dp"
-            android:layout_height="96dp"
+            android:layout_width="72dp"
+            android:layout_height="72dp"
             android:layout_gravity="center"
             android:alpha="0.85"
             android:background="@drawable/player_round"
@@ -154,9 +154,9 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_marginStart="14dp"
-                    android:minWidth="70dp"
+                    android:minWidth="60dp"
                     android:textColor="@color/text"
-                    android:textSize="17sp" />
+                    android:textSize="14sp" />
             </LinearLayout>
 
             <LinearLayout
