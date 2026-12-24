@@ -31,6 +31,11 @@ class MainActivity : AppCompatActivity() {
     private lateinit var heroPlot: TextView
     private lateinit var rowsList: RecyclerView
     private lateinit var grid: RecyclerView
+    private lateinit var gridBox: View
+    private lateinit var genreChips: RecyclerView
+    private val genreAdapter = ChipAdapter(pickOnFocus = false) { pickGenre(it) }
+    private var gridAll: List<Card> = emptyList()
+    private var genres: List<String> = emptyList()
     private lateinit var loading: ProgressBar
     private lateinit var status: TextView
     private lateinit var navs: Map<String, TextView>
@@ -63,6 +68,11 @@ class MainActivity : AppCompatActivity() {
         heroPlot = findViewById(R.id.heroPlot)
         rowsList = findViewById(R.id.rowsList)
         grid = findViewById(R.id.grid)
+        gridBox = findViewById(R.id.gridBox)
+        genreChips = findViewById(R.id.genreChips)
+        genreChips.layoutManager = androidx.recyclerview.widget.LinearLayoutManager(this, RecyclerView.HORIZONTAL, false)
+        genreChips.adapter = genreAdapter
+        genreChips.itemAnimator = null
         loading = findViewById(R.id.loading)
         status = findViewById(R.id.status)
 
@@ -190,7 +200,7 @@ class MainActivity : AppCompatActivity() {
             val items = Card.list(r.optJSONArray("items") ?: org.json.JSONArray())
             if (items.isNotEmpty()) rows += Row(r.s("title") ?: "", items)
         }
-        grid.visibility = View.GONE
+        gridBox.visibility = View.GONE
         rowsList.visibility = View.VISIBLE
         rowsAdapter.rows = rows
         if (rows.isEmpty()) {
@@ -209,7 +219,15 @@ class MainActivity : AppCompatActivity() {
 
     private fun showGrid(items: List<Card>, empty: String) {
         rowsList.visibility = View.GONE
-        grid.visibility = View.VISIBLE
+        gridBox.visibility = View.VISIBLE
+        gridAll = items
+        // géneros desta lista (os mais comuns primeiro); "Todos" à frente
+        genres = items.flatMap { c -> c.genre?.split(',')?.map { it.trim() }?.filter { it.isNotEmpty() } ?: emptyList() }
+            .groupingBy { it }.eachCount().entries.sortedByDescending { it.value }.map { it.key }
+        genreAdapter.labels = listOf("Todos") + genres.map(::genrePt)
+        genreAdapter.selected = 0
+        genreChips.visibility = if (genres.size >= 2) View.VISIBLE else View.GONE
+        genreChips.scrollToPosition(0)
         gridAdapter.items = items
         grid.scrollToPosition(0)
         if (items.isEmpty()) {
@@ -222,12 +240,22 @@ class MainActivity : AppCompatActivity() {
         grid.postDelayed({ grid.getChildAt(0)?.requestFocus() }, 150)
     }
 
+    /** filtrar a grelha por género (OK num botão de género) */
+    private fun pickGenre(i: Int) {
+        genreAdapter.selected = i
+        val g = genres.getOrNull(i - 1)
+        val items = if (g == null) gridAll else gridAll.filter { c -> c.genre?.split(',')?.any { it.trim() == g } == true }
+        gridAdapter.items = items
+        grid.scrollToPosition(0)
+        if (items.isNotEmpty()) showHero(items[0])
+    }
+
     /** linha (Início) ou fila da grelha onde está o foco: > 0 esconde o destaque, no menu ou na 1.ª mostra */
     private fun heroFor(focused: View) {
         val collapse = when {
             rowsList.visibility == View.VISIBLE && isInside(focused, rowsList) ->
                 (rowsList.findContainingViewHolder(focused)?.bindingAdapterPosition ?: 0) > 0
-            grid.visibility == View.VISIBLE && isInside(focused, grid) ->
+            gridBox.visibility == View.VISIBLE && isInside(focused, grid) ->
                 (grid.findContainingViewHolder(focused)?.bindingAdapterPosition ?: 0) >= 7
             else -> false
         }
@@ -262,7 +290,11 @@ class MainActivity : AppCompatActivity() {
 
     private fun showHero(c: Card) {
         heroTitle.text = c.title
-        heroMeta.text = c.meta()
+        // a meio: diz quanto falta e que OK continua
+        val left = if (!c.isSeries && c.duration > 0 && c.position > 0) (c.duration - c.position) / 60 else -1
+        heroMeta.text = if (left >= 0)
+            "▶ Continuar (OK)   ·   faltam ${if (left < 1) "menos de 1" else left} min" + c.meta().let { if (it.isBlank()) "" else "   ·   $it" }
+        else c.meta()
         heroPlot.text = c.plot ?: ""
         heroTask?.let(handler::removeCallbacks)
         val task = Runnable {
@@ -302,7 +334,7 @@ class MainActivity : AppCompatActivity() {
             if (now - lastRepeat < (if (vertical) 140 else 70)) return true
             lastRepeat = now
             // a repetir para cima a partir da 1.ª linha da grelha não salta para o menu (só com um toque)
-            if (event.keyCode == KeyEvent.KEYCODE_DPAD_UP && grid.visibility == View.VISIBLE) {
+            if (event.keyCode == KeyEvent.KEYCODE_DPAD_UP && gridBox.visibility == View.VISIBLE) {
                 val item = currentFocus?.let { grid.findContainingItemView(it) }
                 if (item != null && grid.getChildAdapterPosition(item) in 0 until 7) return true
             }
@@ -319,3 +351,16 @@ class MainActivity : AppCompatActivity() {
         super.onDestroy()
     }
 }
+
+/** nomes dos géneros (vêm do IMDb em inglês) */
+private val GENRES_PT = mapOf(
+    "action" to "Ação", "adventure" to "Aventura", "animation" to "Animação", "biography" to "Biografia",
+    "comedy" to "Comédia", "crime" to "Crime", "documentary" to "Documentário", "drama" to "Drama",
+    "family" to "Família", "fantasy" to "Fantasia", "film-noir" to "Film noir", "game-show" to "Concursos",
+    "history" to "História", "horror" to "Terror", "music" to "Música", "musical" to "Musical",
+    "mystery" to "Mistério", "news" to "Notícias", "reality-tv" to "Reality TV", "romance" to "Romance",
+    "sci-fi" to "Ficção científica", "science fiction" to "Ficção científica", "short" to "Curtas",
+    "sport" to "Desporto", "talk-show" to "Talk-shows", "thriller" to "Thriller", "war" to "Guerra", "western" to "Western",
+)
+
+fun genrePt(g: String): String = GENRES_PT[g.trim().lowercase()] ?: g

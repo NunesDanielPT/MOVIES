@@ -121,17 +121,38 @@
                 android:paddingTop="8dp"
                 android:paddingBottom="60dp" />
 
-            <androidx.recyclerview.widget.RecyclerView
-                android:id="@+id/grid"
+            <!-- Filmes / Séries / Lista: géneros (filtro) por cima da grelha -->
+            <LinearLayout
+                android:id="@+id/gridBox"
                 android:layout_width="match_parent"
                 android:layout_height="match_parent"
                 android:clipChildren="false"
-                android:clipToPadding="false"
-                android:paddingStart="36dp"
-                android:paddingTop="22dp"
-                android:paddingEnd="36dp"
-                android:paddingBottom="60dp"
-                android:visibility="gone" />
+                android:orientation="vertical"
+                android:visibility="gone">
+
+                <androidx.recyclerview.widget.RecyclerView
+                    android:id="@+id/genreChips"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:clipToPadding="false"
+                    android:paddingStart="40dp"
+                    android:paddingTop="10dp"
+                    android:paddingEnd="40dp"
+                    android:paddingBottom="2dp"
+                    android:visibility="gone" />
+
+                <androidx.recyclerview.widget.RecyclerView
+                    android:id="@+id/grid"
+                    android:layout_width="match_parent"
+                    android:layout_height="0dp"
+                    android:layout_weight="1"
+                    android:clipChildren="false"
+                    android:clipToPadding="false"
+                    android:paddingStart="36dp"
+                    android:paddingTop="16dp"
+                    android:paddingEnd="36dp"
+                    android:paddingBottom="60dp" />
+            </LinearLayout>
 
             <View
                 android:id="@+id/gridFade"

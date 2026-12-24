@@ -125,7 +125,8 @@ class RowsAdapter(
 
 /* ---------------- temporadas (botões) ---------------- */
 
-class ChipAdapter(private val onPick: (Int) -> Unit) : RecyclerView.Adapter<ChipAdapter.VH>() {
+/** pickOnFocus: temporadas mudam ao passar com o foco; géneros só com OK (filtrar a cada passo era pesado) */
+class ChipAdapter(private val pickOnFocus: Boolean = true, private val onPick: (Int) -> Unit) : RecyclerView.Adapter<ChipAdapter.VH>() {
     var labels: List<String> = emptyList()
         @SuppressLint("NotifyDataSetChanged")
         set(v) { field = v; notifyDataSetChanged() }
@@ -145,7 +146,7 @@ class ChipAdapter(private val onPick: (Int) -> Unit) : RecyclerView.Adapter<Chip
         h.text.text = labels[position]
         h.text.isSelected = position == selected
         h.text.setOnClickListener { onPick(h.bindingAdapterPosition) }
-        h.text.setOnFocusChangeListener { _, has -> if (has && h.bindingAdapterPosition != selected) onPick(h.bindingAdapterPosition) }
+        h.text.setOnFocusChangeListener { _, has -> if (pickOnFocus && has && h.bindingAdapterPosition != selected) onPick(h.bindingAdapterPosition) }
         h.text.setOnKeyListener(edgeKeys(h) { labels.size })
     }
 }
