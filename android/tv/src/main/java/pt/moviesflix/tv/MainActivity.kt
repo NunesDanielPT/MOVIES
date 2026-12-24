@@ -51,12 +51,6 @@ class MainActivity : AppCompatActivity() {
     private val rowsAdapter = RowsAdapter(::showHero, ::openCard, ::openDetails)
     private val gridAdapter = CardAdapter(::showHero, ::openCard, horizontal = false, onLong = ::openDetails)
 
-    // pré-visualização: 2 s parado num cartão → ficha (TMDB/IMDb) e trailer no destaque
-    private var focusedCard: Card? = null
-    private var previewTask: Runnable? = null
-    private var previewJob: Job? = null
-    private var trailerView: android.webkit.WebView? = null
-    private val details = mutableMapOf<String, org.json.JSONObject>()
 
     private var tab = "home"
     private var loadJob: Job? = null
@@ -298,7 +292,7 @@ class MainActivity : AppCompatActivity() {
                 (rowsList.findContainingViewHolder(focused)?.bindingAdapterPosition ?: 0) > 0
             gridBox.visibility == View.VISIBLE && isInside(focused, grid) ->
                 (grid.findContainingViewHolder(focused)?.bindingAdapterPosition ?: 0) >= 7
-            else -> { stopPreview(); focusedCard = null; false }
+            else -> false
         }
         setHeroCollapsed(collapse)
     }
@@ -330,12 +324,11 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun showHero(c: Card) {
-        schedulePreview(c)
         heroTitle.text = c.title
         // a meio: diz quanto falta e que OK continua
         val left = if (!c.isSeries && c.duration > 0 && c.position > 0) (c.duration - c.position) / 60 else -1
         heroMeta.text = if (left >= 0)
-            "▶ Continuar (OK)   ·   faltam ${if (left < 1) "menos de 1" else left} min" + c.meta().let { if (it.isBlank()) "" else "   ·   $it" }
+            "A meio   ·   faltam ${if (left < 1) "menos de 1" else left} min" + c.meta().let { if (it.isBlank()) "" else "   ·   $it" }
         else c.meta()
         heroPlot.text = c.plot ?: ""
         heroTask?.let(handler::removeCallbacks)
@@ -354,95 +347,6 @@ class MainActivity : AppCompatActivity() {
 
     private fun openCard(c: Card) = Nav.open(this, c)
     private fun openDetails(c: Card) = Nav.details(this, c)
-
-    private fun schedulePreview(c: Card) {
-        stopPreview()
-        focusedCard = c
-        val task = Runnable { if (focusedCard === c && !isFinishing) startPreview(c) }
-        previewTask = task
-        handler.postDelayed(task, 2000)
-    }
-
-    private fun startPreview(c: Card) {
-        previewJob = lifecycleScope.launch {
-            val d = try {
-                details[c.key] ?: run {
-                    val sk = c.seriesKey
-                    val mid = c.id
-                    val imdb = when {
-                        c.isSeries && sk != null -> Api.obj("/series/${Api.enc(sk)}").s("imdbid")
-                        !c.isSeries && mid != null -> Api.obj("/media/${Api.enc(mid)}?lite=1").s("imdbid")
-                        else -> null
-                    } ?: return@launch
-                    Api.obj("/title/${Api.enc(imdb)}?type=${if (c.isSeries) "series" else "movies"}").also { details[c.key] = it }
-                }
-            } catch (e: kotlinx.coroutines.CancellationException) {
-                throw e
-            } catch (_: Exception) { return@launch }
-            if (focusedCard !== c || isFinishing) return@launch
-            setHeroCollapsed(false) // mostra o destaque mesmo noutras linhas; volta a esconder ao mexer
-            (d.s("plotLocal") ?: d.s("plot"))?.let { heroPlot.text = it }
-            val runtime = d.n("runtime").takeIf { it > 0 && !c.isSeries }?.let { if (it >= 60) "${it / 60}h ${it % 60}m" else "${it}m" }
-            val rating = if (d.has("rating") && !d.isNull("rating")) "★ " + "%.1f".format(d.optDouble("rating")).replace('.', ',') else null
-            val genresTxt = d.optJSONArray("genres")?.strings().orEmpty().take(3).joinToString(", ").takeIf { it.isNotEmpty() }
-            val hint = if (c.isSeries) "OK: episódios" else "OK: ver   ·   manter OK: detalhes"
-            heroMeta.text = listOfNotNull(d.s("years") ?: c.year, runtime, rating, genresTxt, hint).joinToString("   ·   ")
-            d.s("backdrop")?.let { Glide.with(this@MainActivity).load(it).centerCrop().transition(DrawableTransitionOptions.withCrossFade(300)).into(heroImage) }
-            val trailer = d.optJSONObject("trailer")?.takeIf { it.s("type") == "youtube" }?.s("key")
-            if (trailer != null) showTrailer(trailer)
-        }
-    }
-
-    /** trailer do YouTube sem som, por cima da imagem do destaque (como a ficha do site) */
-    private fun showTrailer(key: String) {
-        val w = trailerView ?: try {
-            android.webkit.WebView(this).also { wv ->
-                wv.isFocusable = false
-                wv.isFocusableInTouchMode = false
-                wv.descendantFocusability = android.view.ViewGroup.FOCUS_BLOCK_DESCENDANTS
-                wv.setBackgroundColor(android.graphics.Color.BLACK)
-                wv.settings.javaScriptEnabled = true
-                wv.settings.mediaPlaybackRequiresUserGesture = false
-                wv.settings.domStorageEnabled = true
-                val root = heroImage.parent as android.view.ViewGroup
-                val lp = android.widget.FrameLayout.LayoutParams(heroImage.layoutParams.width, heroImage.layoutParams.height,
-                    android.view.Gravity.TOP or android.view.Gravity.END)
-                root.addView(wv, root.indexOfChild(heroImage) + 1, lp) // as sombras do destaque ficam por cima
-                trailerView = wv
-            }
-        } catch (_: Exception) { return } // aparelho sem WebView: fica a imagem
-        val base = android.net.Uri.parse(Api.normalize(Api.prefs.server)).let { "${it.scheme}://${it.host}/" }
-        val src = "https://www.youtube-nocookie.com/embed/$key?autoplay=1&mute=1&controls=0&loop=1&playlist=$key" +
-            "&modestbranding=1&rel=0&playsinline=1&iv_load_policy=3&disablekb=1"
-        val html = "<html><body style=\"margin:0;background:#000;overflow:hidden\">" +
-            "<iframe src=\"$src\" style=\"position:absolute;inset:0;width:100%;height:100%;border:0\" allow=\"autoplay; encrypted-media\"></iframe></body></html>"
-        w.alpha = 0f
-        w.visibility = View.VISIBLE
-        w.loadDataWithBaseURL(base, html, "text/html", "utf-8", null)
-        w.animate().alpha(1f).setStartDelay(1500).setDuration(500).start() // dá tempo ao vídeo de arrancar
-    }
-
-    private fun stopPreview() {
-        previewTask?.let(handler::removeCallbacks)
-        previewTask = null
-        previewJob?.cancel()
-        trailerView?.let {
-            it.animate().cancel()
-            if (it.visibility == View.VISIBLE) { it.visibility = View.GONE; it.loadUrl("about:blank") }
-        }
-    }
-
-    override fun onPause() {
-        stopPreview()
-        focusedCard = null
-        trailerView?.onPause()
-        super.onPause()
-    }
-
-    override fun onResume() {
-        super.onResume()
-        trailerView?.onResume()
-    }
 
     /** ícone monocromático com a mesma cor (normal/selecionado/foco) e altura do texto do menu */
     private fun navIcon(tv: TextView, res: Int) {
@@ -480,7 +384,6 @@ class MainActivity : AppCompatActivity() {
 
     override fun onDestroy() {
         handler.removeCallbacksAndMessages(null)
-        trailerView?.destroy()
         super.onDestroy()
     }
 }
