@@ -214,6 +214,16 @@ class PlayerActivity : AppCompatActivity() {
         PlaybackException.ERROR_CODE_DECODING_FORMAT_EXCEEDS_CAPABILITIES,
     )
 
+    /** vídeo, som ou outro — pelo formato que o descodificador estava a tratar */
+    private fun trackTypeOf(x: ExoPlaybackException): Int {
+        val mime = x.rendererFormat?.sampleMimeType
+        return when {
+            MimeTypes.isAudio(mime) -> C.TRACK_TYPE_AUDIO
+            MimeTypes.isVideo(mime) -> C.TRACK_TYPE_VIDEO
+            else -> C.TRACK_TYPE_UNKNOWN
+        }
+    }
+
     private fun describe(f: Format?): String {
         if (f == null) return "formato desconhecido"
         val codec = (f.codecs ?: f.sampleMimeType ?: "?").substringBefore(',')
@@ -237,7 +247,7 @@ class PlayerActivity : AppCompatActivity() {
         if (!isDecoderError(e) || x == null || x.type != ExoPlaybackException.TYPE_RENDERER) {
             return "Não foi possível reproduzir (${e.errorCodeName})"
         }
-        val what = when (x.rendererType) { C.TRACK_TYPE_VIDEO -> "o vídeo"; C.TRACK_TYPE_AUDIO -> "o som"; else -> "este ficheiro" }
+        val what = when (trackTypeOf(x)) { C.TRACK_TYPE_VIDEO -> "o vídeo"; C.TRACK_TYPE_AUDIO -> "o som"; else -> "este ficheiro" }
         val dec = decoderName(e)?.let { " · descodificador $it" } ?: ""
         return "Este aparelho não consegue reproduzir $what (${describe(x.rendererFormat)})$dec. " +
             "Pede ao administrador para converter este título."
@@ -246,7 +256,7 @@ class PlayerActivity : AppCompatActivity() {
     /** som que não descodifica: passa para outra faixa de som; se não houver, continua sem som */
     private fun recoverAudio(e: PlaybackException): Boolean {
         val x = e as? ExoPlaybackException ?: return false
-        if (!isDecoderError(e) || x.type != ExoPlaybackException.TYPE_RENDERER || x.rendererType != C.TRACK_TYPE_AUDIO) return false
+        if (!isDecoderError(e) || x.type != ExoPlaybackException.TYPE_RENDERER || trackTypeOf(x) != C.TRACK_TYPE_AUDIO) return false
         val p = player ?: return false
         val bad = x.rendererFormat
         badAudio += (bad?.id ?: bad?.sampleMimeType ?: "?")
