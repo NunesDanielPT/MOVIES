@@ -2,17 +2,20 @@ package pt.moviesflix.tv
 
 import pt.moviesflix.core.*
 
+import android.content.Intent
 import android.os.Bundle
+import android.speech.RecognizerIntent
 import android.text.Editable
 import android.text.TextWatcher
 import android.view.View
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
 import android.widget.EditText
+import android.widget.ImageView
+import androidx.activity.result.contract.ActivityResultContracts
 import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
 import androidx.lifecycle.lifecycleScope
-import androidx.recyclerview.widget.GridLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -26,13 +29,28 @@ class SearchActivity : AppCompatActivity() {
     private val adapter = CardAdapter(onFocus = {}, onClick = { Nav.open(this, it) }, horizontal = false)
     private var job: Job? = null
 
+    private val voiceIntent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
+        .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+        .putExtra(RecognizerIntent.EXTRA_LANGUAGE, "pt-PT")
+        .putExtra(RecognizerIntent.EXTRA_PROMPT, "Diz o nome de um filme ou série")
+
+    private val voice = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
+        val text = r.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()
+        if (!text.isNullOrBlank()) {
+            query.setText(text)
+            query.setSelection(text.length)
+            search(text, 0)
+            grid.postDelayed({ grid.getChildAt(0)?.requestFocus() }, 600)
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_search)
         query = findViewById(R.id.query)
         status = findViewById(R.id.status)
         grid = findViewById(R.id.grid)
-        grid.layoutManager = GridLayoutManager(this, 7)
+        grid.layoutManager = TvGridLayoutManager(this, 7) // ▲▼ não saltam para fora da grelha
         grid.adapter = adapter
         grid.itemAnimator = null
 
@@ -48,6 +66,14 @@ class SearchActivity : AppCompatActivity() {
                 grid.postDelayed({ grid.getChildAt(0)?.requestFocus() }, 300)
                 true
             } else false
+        }
+        // microfone: só se houver quem reconheça a voz neste aparelho
+        findViewById<ImageView>(R.id.btnVoice).apply {
+            val canListen = voiceIntent.resolveActivity(packageManager) != null
+            visibility = if (canListen) View.VISIBLE else View.GONE
+            setOnClickListener {
+                try { voice.launch(voiceIntent) } catch (_: Exception) { toast("Este aparelho não tem pesquisa por voz") }
+            }
         }
         query.requestFocus()
     }

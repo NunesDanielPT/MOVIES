@@ -3,6 +3,7 @@ package pt.moviesflix.tv
 import pt.moviesflix.core.*
 
 import android.annotation.SuppressLint
+import android.graphics.Rect
 import android.view.KeyEvent
 import android.view.LayoutInflater
 import android.view.View
@@ -124,7 +125,8 @@ class RowsAdapter(
 
 /* ---------------- temporadas (botões) ---------------- */
 
-class ChipAdapter(private val onPick: (Int) -> Unit) : RecyclerView.Adapter<ChipAdapter.VH>() {
+/** pickOnFocus: temporadas mudam ao passar com o foco; géneros só com OK (filtrar a cada passo era pesado) */
+class ChipAdapter(private val pickOnFocus: Boolean = true, private val onPick: (Int) -> Unit) : RecyclerView.Adapter<ChipAdapter.VH>() {
     var labels: List<String> = emptyList()
         @SuppressLint("NotifyDataSetChanged")
         set(v) { field = v; notifyDataSetChanged() }
@@ -144,7 +146,7 @@ class ChipAdapter(private val onPick: (Int) -> Unit) : RecyclerView.Adapter<Chip
         h.text.text = labels[position]
         h.text.isSelected = position == selected
         h.text.setOnClickListener { onPick(h.bindingAdapterPosition) }
-        h.text.setOnFocusChangeListener { _, has -> if (has && h.bindingAdapterPosition != selected) onPick(h.bindingAdapterPosition) }
+        h.text.setOnFocusChangeListener { _, has -> if (pickOnFocus && has && h.bindingAdapterPosition != selected) onPick(h.bindingAdapterPosition) }
         h.text.setOnKeyListener(edgeKeys(h) { labels.size })
     }
 }
@@ -241,5 +243,66 @@ class TvGridLayoutManager(context: android.content.Context, span: Int) :
         val t = target
         postOnAnimation { findViewByPosition(t)?.requestFocus() ?: postOnAnimation { findViewByPosition(t)?.requestFocus() } }
         return focused
+    }
+}
+
+/* ---------------- linhas da página inicial com o comando ---------------- */
+
+/**
+ * LinearLayoutManager das linhas (Início) para o D-pad:
+ *  - a linha com o foco fica sempre encostada ao topo da lista: andar ◀/▶ dentro de uma linha
+ *    já não faz a lista subir sozinha (antes cada cartaz ampliado empurrava-a um bocadinho)
+ *  - ▲/▼ passam SEMPRE para a linha de cima/baixo, para o cartaz mais perto na horizontal
+ *    (antes, se a linha de cima já não estava desenhada, o foco saltava para o menu)
+ *  - ▲ na 1.ª linha vai para o menu; ▼ na última fica onde está
+ */
+class TvRowsLayoutManager(context: android.content.Context) : LinearLayoutManager(context) {
+
+    override fun requestChildRectangleOnScreen(
+        parent: RecyclerView, child: View, rect: Rect, immediate: Boolean, focusedChildVisible: Boolean,
+    ): Boolean {
+        val dy = child.top - parent.paddingTop
+        if (dy == 0) return false
+        if (immediate) parent.scrollBy(0, dy) else parent.smoothScrollBy(0, dy)
+        return true
+    }
+
+    override fun onInterceptFocusSearch(focused: View, direction: Int): View? {
+        if (direction != View.FOCUS_UP && direction != View.FOCUS_DOWN) return null
+        val row = findContainingItemView(focused) ?: return null
+        val pos = getPosition(row)
+        if (pos == RecyclerView.NO_POSITION) return null
+        val target = if (direction == View.FOCUS_DOWN) pos + 1 else pos - 1
+        if (target < 0) return null // menu de cima
+        if (target >= itemCount) return focused
+        val x = centerX(focused)
+        findViewByPosition(target)?.let { r -> nearestCard(r, x)?.let { return it } }
+        // a linha ainda não está desenhada: scroll até lá e foco quando estiver
+        scrollToPositionWithOffset(target, 0)
+        postOnAnimation {
+            val r = findViewByPosition(target)
+            (r?.let { nearestCard(it, x) })?.requestFocus()
+                ?: postOnAnimation { findViewByPosition(target)?.let { nearestCard(it, x) }?.requestFocus() }
+        }
+        return focused
+    }
+
+    private fun centerX(v: View): Int {
+        val loc = IntArray(2); v.getLocationOnScreen(loc)
+        return loc[0] + v.width / 2
+    }
+
+    /** o cartaz (já desenhado) da linha com o centro mais perto de x */
+    private fun nearestCard(row: View, x: Int): View? {
+        val list = row.findViewById<RecyclerView>(R.id.rowList) ?: return null
+        var best: View? = null
+        var bestD = Int.MAX_VALUE
+        for (i in 0 until list.childCount) {
+            val c = list.getChildAt(i)
+            if (!c.isFocusable) continue
+            val d = kotlin.math.abs(centerX(c) - x)
+            if (d < bestD) { bestD = d; best = c }
+        }
+        return best
     }
 }

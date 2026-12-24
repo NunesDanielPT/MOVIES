@@ -144,10 +144,14 @@ class PlayerActivity : AppCompatActivity() {
 
         seek.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
             override fun onProgressChanged(sb: SeekBar, progress: Int, fromUser: Boolean) {
-                if (fromUser) remaining.text = fmt(((player?.duration ?: 0L) / 1000 - progress).coerceAtLeast(0))
+                if (fromUser) {
+                    remaining.text = fmt(((player?.duration ?: 0L) / 1000 - progress).coerceAtLeast(0))
+                    showSeekPreview(sb, progress)
+                }
             }
-            override fun onStartTrackingTouch(sb: SeekBar) { userSeeking = true; handler.removeCallbacks(hideControls) }
+            override fun onStartTrackingTouch(sb: SeekBar) { userSeeking = true; handler.removeCallbacks(hideControls); showSeekPreview(sb, sb.progress) }
             override fun onStopTrackingTouch(sb: SeekBar) {
+                findViewById<View>(R.id.seekPreview).visibility = View.INVISIBLE
                 userSeeking = false
                 player?.seekTo(sb.progress * 1000L)
                 bumpControls()
@@ -155,6 +159,28 @@ class PlayerActivity : AppCompatActivity() {
         })
 
         load(id, intent.getBooleanExtra("resume", true))
+    }
+
+    private var thumbs: Thumbs? = null
+
+    /** miniatura e tempo por cima do dedo ao arrastar a barra */
+    private fun showSeekPreview(sb: SeekBar, progress: Int) {
+        val box = findViewById<View>(R.id.seekPreview)
+        val img = findViewById<ImageView>(R.id.seekPreviewImg)
+        val bmp = thumbs?.at(progress * 1000L)
+        img.visibility = if (bmp != null) View.VISIBLE else View.GONE
+        if (bmp != null) img.setImageBitmap(bmp)
+        findViewById<TextView>(R.id.seekPreviewTime).text = fmt(progress.toLong())
+        box.visibility = View.VISIBLE
+        box.post {
+            val parent = box.parent as View
+            val sbLoc = IntArray(2); sb.getLocationInWindow(sbLoc)
+            val pLoc = IntArray(2); parent.getLocationInWindow(pLoc)
+            val frac = if (sb.max > 0) progress.toFloat() / sb.max else 0f
+            val x = sbLoc[0] - pLoc[0] + sb.paddingLeft + frac * (sb.width - sb.paddingLeft - sb.paddingRight) - box.width / 2f
+            box.translationX = x.coerceIn(0f, (parent.width - box.width).toFloat().coerceAtLeast(0f))
+            box.translationY = (sbLoc[1] - pLoc[1] - box.height - dp(6)).toFloat()
+        }
     }
 
     private fun immersive() {
@@ -230,6 +256,8 @@ class PlayerActivity : AppCompatActivity() {
 
         // reserva o ecrã + link do vídeo (protegido, se estiver ligado no servidor)
         val q = try { Api.play(id) } catch (e: Exception) { fail(e); finish(); return@launch }
+        thumbs = null
+        launch { thumbs = Thumbs.load(id, q) }
 
         hasSubs = m.bool("has_subtitle")
         btnSubs.alpha = if (hasSubs) 1f else 0.4f

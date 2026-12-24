@@ -152,6 +152,7 @@ class MainActivity : AppCompatActivity() {
 
         findViewById<View>(R.id.rowServer).setOnClickListener { Nav.login(this) }
         findViewById<View>(R.id.rowSubs).setOnClickListener { SubtitleSettingsActivity.open(this) }
+        findViewById<View>(R.id.rowProfile).setOnClickListener { startActivity(ProfilePickerActivity.intent(this)) }
         findViewById<View>(R.id.rowUpdate).setOnClickListener { Updater.checkNow(this, "mobile-latest", BuildConfig.VERSION_CODE) }
         findViewById<View>(R.id.rowAccount).setOnClickListener {
             AccountDialogs.open(this) { applyAvatar(); loadMy() }
@@ -171,6 +172,10 @@ class MainActivity : AppCompatActivity() {
 
         showTab(if (filter == null) intent.getStringExtra("tab") ?: "home" else "home")
         if (filter == null) Updater.checkOnStart(this, "mobile-latest", BuildConfig.VERSION_CODE)
+        // "Quem está a ver?" ao abrir a app (só se a conta tiver mais do que um perfil)
+        if (filter == null && Api.prefs.loggedIn && !Profiles.chosen) lifecycleScope.launch {
+            if (Profiles.needsPicker()) startActivity(ProfilePickerActivity.intent(this@MainActivity))
+        }
     }
 
     override fun onResume() {
@@ -327,7 +332,7 @@ class MainActivity : AppCompatActivity() {
         if (Api.prefs.loggedIn) {
             try {
                 val cont = Card.list(Api.arr("/me/continue"))
-                if (cont.isNotEmpty()) out += HomeItem.RowItem(Row("Continuar a ver como ${Api.prefs.userName ?: "tu"}", cont), HomeItem.CONTINUE)
+                if (cont.isNotEmpty()) out += HomeItem.RowItem(Row("Continuar a ver como ${Api.prefs.viewerName ?: "tu"}", cont), HomeItem.CONTINUE)
                 val mine = Card.list(Api.arr("/me/list"))
                 if (mine.isNotEmpty()) out += HomeItem.RowItem(Row("A minha lista", mine), HomeItem.NORMAL)
             } catch (e: ApiException) {
@@ -431,7 +436,7 @@ class MainActivity : AppCompatActivity() {
     private fun applyAvatar() {
         val initial = (Api.prefs.userName ?: "?").trim().take(1).uppercase()
         // menu de baixo: o nome do utilizador (em vez de "O meu MOVIESFLIX")
-        findViewById<TextView>(R.id.navMyLabel)?.text = Api.prefs.userName?.trim()?.takeIf { it.isNotEmpty() }
+        findViewById<TextView>(R.id.navMyLabel)?.text = Api.prefs.viewerName?.trim()?.takeIf { it.isNotEmpty() }
             ?.let { if (Api.prefs.loggedIn) it else null } ?: "Convidado"
         val color = try { Api.prefs.userColor?.let { Color.parseColor(it) } } catch (_: Exception) { null }
         val photo = if (Api.prefs.loggedIn) Api.avatarUrl() else null
@@ -487,7 +492,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun loadMy() {
         val logged = Api.prefs.loggedIn
-        findViewById<TextView>(R.id.userName).text = Api.prefs.userName ?: "Convidado"
+        findViewById<TextView>(R.id.userName).text = Api.prefs.viewerName ?: "Convidado"
         findViewById<TextView>(R.id.serverLabel).text = Api.base()
         findViewById<View>(R.id.btnMyLogin).visibility = if (logged) View.GONE else View.VISIBLE
         findViewById<View>(R.id.rowLogout).visibility = if (logged) View.VISIBLE else View.GONE

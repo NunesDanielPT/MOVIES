@@ -29,6 +29,7 @@ class SetupActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_setup)
+        CrashLog.showIfAny(this)
         server = findViewById(R.id.server)
         user = findViewById(R.id.user)
         pass = findViewById(R.id.pass)
@@ -49,6 +50,10 @@ class SetupActivity : AppCompatActivity() {
         btnLogin.setOnClickListener { connect(withLogin = true) }
         btnGuest.setOnClickListener { connect(withLogin = false) }
         findViewById<TextView>(R.id.btnSubs).setOnClickListener { SubtitleSettingsActivity.open(this) }
+        findViewById<TextView>(R.id.btnProfile).apply {
+            visibility = if (Api.prefs.loggedIn) android.view.View.VISIBLE else android.view.View.GONE
+            setOnClickListener { startActivity(ProfilePickerActivity.intent(this@SetupActivity)) }
+        }
         findViewById<TextView>(R.id.btnUpdate).setOnClickListener { Updater.checkNow(this, "tv-latest", BuildConfig.VERSION_CODE) }
         btnLogout.setOnClickListener {
             pollJob?.cancel()
