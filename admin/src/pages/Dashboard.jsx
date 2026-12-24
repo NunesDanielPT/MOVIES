@@ -28,6 +28,8 @@ export default function Dashboard() {
   if (error) return <div className="page"><Alert type="error" showIcon title={error} /></div>;
   if (!d) return <div className="page"><div className="loading-block"><Spin /></div></div>;
   const c = d.counts;
+  const n = d.network || { movies: 0, series: 0, episodes: 0 }; // títulos da rede (APIMesh) que não tenho
+  const split = (mine, net) => (net ? `${mine} ${mine === 1 ? 'local' : 'locais'} + ${net} da rede` : null);
   const t = d.torrents;
 
   return (
@@ -42,8 +44,8 @@ export default function Dashboard() {
       <DiskWarning h={d.diskHealth} />
 
       <Row gutter={[12, 12]} className="mb">
-        <Col {...STAT_COL}><BigStat icon={Film} label="Filmes" value={c.movies} to="/biblioteca?tab=movies" /></Col>
-        <Col {...STAT_COL}><BigStat icon={Tv} label="Séries" value={c.series} sub={`${c.episodes} episódios`} to="/biblioteca?tab=series" /></Col>
+        <Col {...STAT_COL}><BigStat icon={Film} label="Filmes" value={c.movies + n.movies} sub={split(c.movies, n.movies)} to="/biblioteca?tab=movies" /></Col>
+        <Col {...STAT_COL}><BigStat icon={Tv} label="Séries" value={c.series + n.series} sub={[split(c.series, n.series), `${c.episodes + n.episodes} episódios`].filter(Boolean).join(' · ')} to="/biblioteca?tab=series" /></Col>
         <Col {...STAT_COL}><BigStat icon={Eye} label="Visualizações" value={c.hits} /></Col>
         <Col {...STAT_COL}><BigStat icon={Users} label="Utilizadores" value={c.users} to="/utilizadores" /></Col>
         <Col {...STAT_COL}><BigStat icon={Inbox} label="Pedidos pendentes" value={c.pendingRequests} to="/pedidos" accent={!!c.pendingRequests} /></Col>

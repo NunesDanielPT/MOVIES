@@ -57,16 +57,18 @@ export default function LibraryStats({ onIssue, activeIssue, onLang, activeLang,
     .map((k) => ({ key: k, level: s.levels[k], movies: m.issues[k] || 0, eps: e.issues[k] || 0 }))
     .filter((x) => x.movies + x.eps > 0);
   const errors = issues.filter((x) => x.level === 'error').reduce((n, x) => n + x.movies + x.eps, 0);
+  const n = s.network || { movies: 0, series: 0, episodes: 0 }; // títulos da rede (APIMesh) que não tenho
+  const split = (mine, net) => (net ? `${mine} ${mine === 1 ? 'local' : 'locais'} + ${net} da rede · ` : '');
   const sizeNote = s.unmeasured ? ` (${s.unmeasured} por medir)` : '';
 
   return (
     <div className="libstats dash mb">
       <Row gutter={[12, 12]}>
         <Col xs={12} md={6}>
-          <Stat icon={Film} label="Filmes" value={m.count} sub={formatBytes(m.bytes)} />
+          <Stat icon={Film} label="Filmes" value={m.count + n.movies} sub={`${split(m.count, n.movies)}${formatBytes(m.bytes)}`} />
         </Col>
         <Col xs={12} md={6}>
-          <Stat icon={Tv} label="Séries" value={e.names} sub={`${e.count} episódios · ${formatBytes(e.bytes)}`} />
+          <Stat icon={Tv} label="Séries" value={e.names + n.series} sub={`${split(e.names, n.series)}${e.count + n.episodes} episódios · ${formatBytes(e.bytes)}`} />
         </Col>
         <Col xs={12} md={6}>
           <Tooltip title={s.disks.map((d) => `${d.disk}${d.configured ? '' : ' (não configurado)'}: ${d.count} · ${formatBytes(d.bytes)}`).join('\n')} styles={{ root: { whiteSpace: 'pre-line' } }}>
