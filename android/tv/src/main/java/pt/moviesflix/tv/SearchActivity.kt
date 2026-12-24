@@ -26,7 +26,7 @@ class SearchActivity : AppCompatActivity() {
     private lateinit var query: EditText
     private lateinit var status: TextView
     private lateinit var grid: RecyclerView
-    private val adapter = CardAdapter(onFocus = {}, onClick = { Nav.open(this, it) }, horizontal = false)
+    private val adapter = CardAdapter(onFocus = {}, onClick = { Nav.open(this, it) }, horizontal = false, onLong = { Nav.details(this, it) })
     private var job: Job? = null
 
     private val voiceIntent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)

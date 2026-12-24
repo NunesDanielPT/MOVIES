@@ -34,6 +34,8 @@ class CardAdapter(
     private val onFocus: (Card) -> Unit,
     private val onClick: (Card) -> Unit,
     private val horizontal: Boolean = true,
+    /** manter OK carregado (ex.: abrir o detalhe de um filme, quando OK já o põe a dar) */
+    private val onLong: ((Card) -> Unit)? = null,
 ) : RecyclerView.Adapter<CardAdapter.VH>() {
 
     var items: List<Card> = emptyList()
@@ -80,6 +82,8 @@ class CardAdapter(
             if (has) onFocus(c)
         }
         h.itemView.setOnClickListener { onClick(c) }
+        if (onLong != null) h.itemView.setOnLongClickListener { onLong.invoke(c); true }
+        else h.itemView.setOnLongClickListener(null)
         h.itemView.setOnKeyListener(if (horizontal) edgeKeys(h) { items.size } else null)
     }
 }
@@ -89,6 +93,7 @@ class CardAdapter(
 class RowsAdapter(
     private val onFocus: (Card) -> Unit,
     private val onClick: (Card) -> Unit,
+    private val onLong: ((Card) -> Unit)? = null,
 ) : RecyclerView.Adapter<RowsAdapter.VH>() {
 
     var rows: List<Row> = emptyList()
@@ -100,10 +105,10 @@ class RowsAdapter(
     inner class VH(v: View) : RecyclerView.ViewHolder(v) {
         val title: TextView = v.findViewById(R.id.rowTitle)
         val list: RecyclerView = v.findViewById(R.id.rowList)
-        val adapter = CardAdapter(onFocus, onClick)
+        val adapter = CardAdapter(onFocus, onClick, onLong = onLong)
 
         init {
-            list.layoutManager = LinearLayoutManager(v.context, RecyclerView.HORIZONTAL, false)
+            list.layoutManager = TvHorizontalLayoutManager(v.context)
             list.adapter = adapter
             list.setRecycledViewPool(pool)
             list.itemAnimator = null
@@ -304,5 +309,26 @@ class TvRowsLayoutManager(context: android.content.Context) : LinearLayoutManage
             if (d < bestD) { bestD = d; best = c }
         }
         return best
+    }
+}
+
+/**
+ * Lista horizontal para o D-pad: ◀/▶ passam sempre para o cartaz ao lado, mesmo que ainda não esteja
+ * desenhado (fora do ecrã) — faz scroll primeiro. Antes, na ponta do ecrã o foco saltava para o menu.
+ */
+class TvHorizontalLayoutManager(context: android.content.Context) :
+    LinearLayoutManager(context, RecyclerView.HORIZONTAL, false) {
+
+    override fun onInterceptFocusSearch(focused: View, direction: Int): View? {
+        if (direction != View.FOCUS_LEFT && direction != View.FOCUS_RIGHT) return null
+        val item = findContainingItemView(focused) ?: return null
+        val pos = getPosition(item)
+        if (pos == RecyclerView.NO_POSITION) return null
+        val target = if (direction == View.FOCUS_RIGHT) pos + 1 else pos - 1
+        if (target < 0 || target >= itemCount) return focused
+        findViewByPosition(target)?.let { return it }
+        scrollToPosition(target)
+        postOnAnimation { findViewByPosition(target)?.requestFocus() ?: postOnAnimation { findViewByPosition(target)?.requestFocus() } }
+        return focused
     }
 }

@@ -364,7 +364,7 @@ class PlayerActivity : AppCompatActivity() {
                 nextId = n.s("id")
                 nextLabel = "T${n.n("season")}:E${n.n("episode")}"
                 skip.setNext(nextLabel)
-                btnNext.visibility = View.VISIBLE
+                // o botão "Próximo episódio" só aparece nos últimos minutos (ver updateTime)
             }
             if (episodeNames.isEmpty()) s.s("imdbid")?.let { imdb ->
                 val d = Api.obj("/title/${Api.enc(imdb)}?type=series")
@@ -487,6 +487,9 @@ class PlayerActivity : AppCompatActivity() {
         timeBar.buffered = p.bufferedPosition
         val shown = scrubTarget ?: p.currentPosition
         remaining.text = "-" + fmt(((dur - shown) / 1000).coerceAtLeast(0))
+        // "Próximo episódio" só nos últimos 3 minutos (antes era logo desde o início)
+        val showNext = nextId != null && dur > 0 && dur - shown <= 3 * 60_000
+        if (showNext != (btnNext.visibility == View.VISIBLE)) btnNext.visibility = if (showNext) View.VISIBLE else View.GONE
     }
 
     private fun fmt(totalSec: Long): String {
