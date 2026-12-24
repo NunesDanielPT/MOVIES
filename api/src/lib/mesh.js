@@ -431,6 +431,48 @@ async function networkItems() {
   return lists.flat();
 }
 
+/**
+ * Quantos títulos a rede junta aos meus (para os totais do painel), sem os que já tenho:
+ * filmes com o mesmo IMDb ID (ou nome+ano), séries com o mesmo nome; entre servidores conta uma vez.
+ * Usa a cache dos catálogos; se um servidor demorar, não espera mais de `wait` ms (→ null).
+ * → { movies, series, episodes, servers } | null
+ */
+export async function networkCounts({ wait = 8000 } = {}) {
+  const work = (async () => {
+    const [peers] = await pool.query('SELECT COUNT(*) AS n FROM mesh_peers WHERE enabled = 1');
+    if (!Number(peers[0].n)) return { movies: 0, series: 0, episodes: 0, servers: 0 };
+    const items = await networkItems();
+    const [loc] = await pool.query("SELECT DISTINCT type, imdbid, LOWER(name) AS name, year FROM media");
+    const imdb = new Set();
+    const keys = new Set();
+    const series = new Set();
+    for (const r of loc) {
+      if (r.imdbid) imdb.add(r.imdbid);
+      if (r.type === 'series') series.add(r.name);
+      else keys.add(`${r.name}|${r.year || ''}`);
+    }
+    let movies = 0;
+    for (const m of items.filter((x) => x.type !== 'series')) {
+      const k = `${String(m.name).toLowerCase()}|${m.year || ''}`;
+      if ((m.imdbid && imdb.has(m.imdbid)) || keys.has(k)) continue;
+      if (m.imdbid) imdb.add(m.imdbid);
+      keys.add(k);
+      movies += 1;
+    }
+    const byName = new Map(); // nome → episódios (o 1.º servidor que a tem)
+    for (const e of items.filter((x) => x.type === 'series')) {
+      const n = String(e.name).toLowerCase();
+      if (series.has(n) || (e.imdbid && imdb.has(e.imdbid) && !byName.has(n))) continue;
+      if (!byName.has(n)) byName.set(n, { peer: e.peer_id, eps: 0 });
+      const s = byName.get(n);
+      if (s.peer === e.peer_id) s.eps += 1;
+    }
+    const servers = new Set(items.map((x) => x.peer_id)).size;
+    return { movies, series: byName.size, episodes: [...byName.values()].reduce((a, s) => a + s.eps, 0), servers };
+  })();
+  return Promise.race([work, new Promise((r) => { setTimeout(() => r(null), wait).unref?.(); })]).catch(() => null);
+}
+
 const ratingNum = (r) => parseFloat(String(r || '').split('/')[0]) || 0;
 const LIB_SORT = {
   recent: (a, b) => new Date(b.added) - new Date(a.added),

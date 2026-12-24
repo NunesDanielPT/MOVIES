@@ -22,7 +22,7 @@ import { diskReport, listMounts, torrentDirReport } from '../lib/disks.js';
 import { searchSubtitles, fetchSubtitle, bestSubtitle, bestSubtitleFor, langName, releaseTokens, movieHash, downloadBudget } from '../lib/opensubs.js';
 import { detectHardware, pickBackend, OPTIONS as FFMPEG_OPTIONS } from '../lib/ffmpeg.js';
 import { titleDetails } from '../lib/imdbDetails.js';
-import { listTokens, createToken, updateToken, deleteToken, listPeers, addPeer, updatePeer, deletePeer, checkPeer, testPeer, refreshPeerCatalog, meshOverview, makeInvite, parseInvite, localInfo, networkLibrary, networkAvailability, isRemoteId, peerEdit, peerDownload, toRemoteId, peersDisks } from '../lib/mesh.js';
+import { listTokens, createToken, updateToken, deleteToken, listPeers, addPeer, updatePeer, deletePeer, checkPeer, testPeer, refreshPeerCatalog, meshOverview, networkCounts, makeInvite, parseInvite, localInfo, networkLibrary, networkAvailability, isRemoteId, peerEdit, peerDownload, toRemoteId, peersDisks } from '../lib/mesh.js';
 import { addDownload } from '../lib/downloads.js';
 import { startImdbBulk, imdbBulkStatus, cancelImdbBulk } from '../lib/imdbBulk.js';
 import { DRIVERS, browseSource, sourceFields, listTargets, previewMigration, startMigration, migrationStatus, cancelMigration } from '../lib/migration/index.js';
@@ -228,7 +228,10 @@ r.get('/admin/media/refresh-imdb-all', (req, res) => res.json(imdbBulkStatus()))
 r.post('/admin/media/refresh-imdb-all/cancel', (req, res) => res.json(cancelImdbBulk()));
 
 // resumo da biblioteca: contagens, espaço e problemas (topo da Biblioteca)
-r.get('/admin/library/stats', asyncHandler(async (req, res) => res.json(await libraryStats())));
+r.get('/admin/library/stats', asyncHandler(async (req, res) => {
+  const [s, network] = await Promise.all([libraryStats(), networkCounts()]);
+  res.json({ ...s, network });
+}));
 
 r.get('/admin/media', asyncHandler(async (req, res) => {
   const { q, type, disk, sort, page, limit, compat, issue, lang } = req.query;
@@ -1398,8 +1401,10 @@ r.get('/admin/dashboard', asyncHandler(async (req, res) => {
     torrents = { online: false, error: e.message };
   }
   const num = (v) => Number(v) || 0;
+  const network = await networkCounts();
   res.json({
     diskHealth: diskHealth(),
+    network,
     counts: {
       movies: num(counts.movies), series: num(counts.series), episodes: num(counts.episodes), hits: num(counts.hits),
       noImage: num(counts.no_image), noSubtitle: num(counts.no_subtitle), noImdb: num(counts.no_imdb),
