@@ -29,6 +29,18 @@
             android:imeOptions="actionSearch"
             android:importantForAutofill="no"
             android:inputType="text" />
+
+        <!-- pesquisa por voz: só aparece se o aparelho tiver reconhecimento de voz (comando com microfone) -->
+        <ImageView
+            android:id="@+id/btnVoice"
+            style="@style/PlayerRound"
+            android:layout_width="48dp"
+            android:layout_height="48dp"
+            android:layout_marginStart="14dp"
+            android:padding="12dp"
+            android:contentDescription="Pesquisar por voz"
+            android:src="@drawable/ic_mic"
+            android:visibility="gone" />
     </LinearLayout>
 
     <TextView

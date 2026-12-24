@@ -23,10 +23,11 @@ class App : Application() {
 }
 
 object Nav {
-    /** abre um cartão: filmes e séries → detalhe; episódio em "Continuar a ver" → player */
+    /** abre um cartão: filmes e séries → detalhe; episódio ou filme a meio ("Continuar a ver") → player */
     fun open(ctx: Context, c: Card) {
         val id = c.id
-        if (c.isEpisode && id != null) {
+        val halfway = !c.isSeries && c.duration > 0 && c.position > 0 && c.position < c.duration * 0.95
+        if (id != null && (c.isEpisode || halfway)) {
             play(ctx, id, resume = true)
         } else {
             ctx.startActivity(Intent(ctx, DetailActivity::class.java).putExtra("card", c.json))

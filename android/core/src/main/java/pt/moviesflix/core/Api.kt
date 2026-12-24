@@ -51,6 +51,23 @@ class Prefs(ctx: Context) {
 
     val loggedIn: Boolean get() = !token.isNullOrBlank()
 
+    /** perfil escolhido em "Quem está a ver?" (null = o principal, a própria conta) */
+    var profileId: String?
+        get() = sp.getString("profile_id", null)
+        set(v) { sp.edit().apply { if (v == null) remove("profile_id") else putString("profile_id", v) }.apply() }
+    var profileName: String?
+        get() = sp.getString("profile_name", null)
+        set(v) { sp.edit().apply { if (v == null) remove("profile_name") else putString("profile_name", v) }.apply() }
+    var profileColor: String?
+        get() = sp.getString("profile_color", null)
+        set(v) { sp.edit().apply { if (v == null) remove("profile_color") else putString("profile_color", v) }.apply() }
+    var profileIcon: String?
+        get() = sp.getString("profile_icon", null)
+        set(v) { sp.edit().apply { if (v == null) remove("profile_icon") else putString("profile_icon", v) }.apply() }
+
+    /** nome a mostrar: o do perfil escolhido, senão o da conta */
+    val viewerName: String? get() = profileName ?: userName
+
     /** identificador fixo deste aparelho (aparece em "Dispositivos" no painel) */
     val deviceId: String
         get() {
@@ -120,6 +137,9 @@ object Api {
         prefs.avatarV = if (u.has("avatar_v") && !u.isNull("avatar_v")) u.optLong("avatar_v").takeIf { it > 0 } else null
     }
 
+    /** miniaturas da barra de tempo (sprite gerada pelo servidor) */
+    fun thumbsUrl(id: String, q: String? = null): String = "${base()}/media/${enc(id)}/thumbs.jpg${mq(q)}"
+
     fun subtitleUrl(id: String, q: String? = null): String = "${base()}/media/${enc(id)}/subtitle.vtt${mq(q)}"
 
     /** dados do aparelho enviados no login (kind = "android" ou "tv") */
@@ -157,6 +177,11 @@ object Api {
         prefs.userName = null
         prefs.userId = null
         prefs.avatarV = null
+        prefs.profileId = null
+        prefs.profileName = null
+        prefs.profileColor = null
+        prefs.profileIcon = null
+        Profiles.chosen = false
         if (!t.isNullOrBlank()) background.launch { try { call("/auth/logout", "POST", tokenOverride = t) } catch (_: Exception) { } }
     }
 
@@ -175,6 +200,9 @@ object Api {
         val token = tokenOverride ?: prefs.token
         if (auth && !token.isNullOrBlank()) req.header("Authorization", "Bearer $token")
         req.header("X-Device-Id", prefs.deviceId)
+        // perfil escolhido: cada perfil tem o seu Continuar a ver, a sua lista e as suas sugestões
+        val pid = prefs.profileId
+        if (auth && !token.isNullOrBlank() && !pid.isNullOrBlank()) req.header("X-Profile", pid)
 
         val res = try {
             http.newCall(req.build()).execute()

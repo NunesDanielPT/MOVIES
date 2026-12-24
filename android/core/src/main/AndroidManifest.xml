@@ -19,5 +19,9 @@
                 android:name="android.support.FILE_PROVIDER_PATHS"
                 android:resource="@xml/moviesflix_update_paths" />
         </provider>
+        <activity
+            android:name="pt.moviesflix.core.ProfilePickerActivity"
+            android:configChanges="orientation|screenSize|screenLayout|keyboard|keyboardHidden|navigation"
+            android:exported="false" />
     </application>
 </manifest>

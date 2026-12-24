@@ -116,7 +116,21 @@ class DetailActivity : AppCompatActivity() {
         val d = try {
             Api.obj("/title/${Api.enc(id)}?type=${if (card.isSeries) "series" else "movies"}")
         } catch (e: Exception) { return }
-        d.s("plot")?.let { plot.text = it; if (card.isSeries) seriesPlot = it }
+        (d.s("plotLocal") ?: d.s("plot"))?.let { plot.text = it; if (card.isSeries) seriesPlot = it }
+        // TMDB: fundo largo, logótipo e frase
+        d.s("backdrop")?.let { Glide.with(this).load(it).centerCrop().into(findViewById<ImageView>(R.id.backdrop)) }
+        d.s("tagline")?.let { t -> findViewById<TextView>(R.id.tagline).apply { text = t; visibility = View.VISIBLE } }
+        d.s("logo")?.let { url ->
+            val logo = findViewById<ImageView>(R.id.logo)
+            Glide.with(this).load(url).into(object : com.bumptech.glide.request.target.CustomTarget<android.graphics.drawable.Drawable>() {
+                override fun onResourceReady(res: android.graphics.drawable.Drawable, tr: com.bumptech.glide.request.transition.Transition<in android.graphics.drawable.Drawable>?) {
+                    logo.setImageDrawable(res)
+                    logo.visibility = View.VISIBLE
+                    title.visibility = View.GONE
+                }
+                override fun onLoadCleared(p: android.graphics.drawable.Drawable?) { }
+            })
+        }
         val runtime = d.n("runtime").takeIf { it > 0 && !card.isSeries }?.let { if (it >= 60) "${it / 60}h ${it % 60}m" else "${it}m" }
         val rating = if (d.has("rating") && !d.isNull("rating")) "★ " + "%.1f".format(d.optDouble("rating")).replace('.', ',') else null
         val genres = d.optJSONArray("genres")?.strings().orEmpty().take(3).joinToString(", ").takeIf { it.isNotEmpty() }
