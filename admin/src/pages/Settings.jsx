@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { Save, Plug, Globe, Download, Database, HardDrive, FolderSync, CheckCircle2, AlertTriangle, ListChecks, ExternalLink, Magnet, Captions, FileVideo, Film, AudioLines, Network, RefreshCw } from 'lucide-react';
+import { Save, Plug, Globe, Download, Database, HardDrive, FolderSync, CheckCircle2, AlertTriangle, ListChecks, ExternalLink, Magnet, Captions, FileVideo, Film, AudioLines, Network, RefreshCw, Sparkles } from 'lucide-react';
 import { App, Button, Card, Input, Select, Spin } from 'antd';
 import { api, SITE_URL } from '../api.js';
 import FfmpegSettings from '../components/FfmpegSettings.jsx';
@@ -250,6 +250,7 @@ export default function Settings() {
 
         <DiskWatchSettings s={s} set={set} onOpenDisks={() => navigate('/discos')} />
         <BrowserNotifySettings />
+        <ChangelogSettings s={s} set={set} bind={bind} />
 
         <Card className="span-2" title={<span className="antd-card-title"><ListChecks size={17} />Tarefas</span>}>
           <p className="small muted">As cópias, conversões e extração de legendas (e quantas correm ao mesmo tempo) estão agora em <Link to="/tarefas">Tarefas</Link>, no menu da esquerda.</p>
@@ -261,6 +262,25 @@ export default function Settings() {
 
 /** estado das ligações aos serviços de que a API depende (MySQL, Redis, uTorrent, Jackett, Whisper) */
 const CONN_STATE = { ok: 'Ligado', warn: 'Com aviso', error: 'Sem ligação', off: 'Desligado' };
+/** Novidades: de quanto em quanto tempo se vai ao GitHub (api/src/lib/changelog.js) */
+function ChangelogSettings({ s, set, bind }) {
+  return (
+    <Card title={<span className="antd-card-title"><Sparkles size={17} />Novidades</span>}
+      extra={<Link to="/novidades"><Button size="small" icon={<Sparkles size={14} />}>Abrir Novidades</Button></Link>}>
+      <p className="small muted">A página Novidades lê os pull requests do GitHub. Sem chave, o GitHub só aceita 60 pedidos por hora por IP, partilhados com tudo o que sai pela mesma ligação (outros servidores, a máquina de teste…).</p>
+      <AField label="Ir ao GitHub sozinho de">
+        <Select value={String(s?.changelog_every_h ?? 12)} onChange={(v) => set('changelog_every_h', v)} style={{ width: '100%' }}
+          options={[['1', '1 em 1 hora'], ['6', '6 em 6 horas'], ['12', '12 em 12 horas (2× por dia)'], ['24', '24 em 24 horas'], ['168', '1 vez por semana']].map(([value, label]) => ({ value, label }))} />
+      </AField>
+      <div className="mt-s" />
+      <AField label="Chave do GitHub (opcional)" hint={<>Sobe o limite para 5000 pedidos por hora. Basta um token <i>fine-grained</i> sem permissões extra (só leitura de repositórios públicos), criado em <a className="link" href="https://github.com/settings/personal-access-tokens" target="_blank" rel="noreferrer">github.com/settings <ExternalLink size={11} /></a>.</>}>
+        <Input.Password {...bind('github_token')} autoComplete="off" placeholder="sem chave = 60 pedidos por hora" />
+      </AField>
+      <p className="small muted mt-s">O botão Atualizar na página Novidades vai sempre ao GitHub, exceto enquanto ele estiver a limitar.</p>
+    </Card>
+  );
+}
+
 /** vigia dos discos (api/src/lib/diskwatch.js) */
 function DiskWatchSettings({ s, set, onOpenDisks }) {
   return (

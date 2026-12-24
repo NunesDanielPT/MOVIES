@@ -3,17 +3,20 @@
  * (os integrados na main e os que estão a ser preparados). Fica sempre uma cópia na tabela changelog,
  * por isso a página funciona sem rede ou com o GitHub em baixo.
  *
- * O repositório é público: a API do GitHub responde sem chave (60 pedidos por hora por IP). Pede-se no máximo
- * de 15 em 15 minutos, com ETag (uma resposta "nada mudou" não gasta esse limite).
+ * O repositório é público: a API do GitHub responde sem chave, mas só 60 pedidos por hora por IP público (partilhados
+ * com tudo o que sai pela mesma ligação: outros servidores, a máquina de teste…). Por isso vai-se lá sozinho só no
+ * intervalo de Definições → Novidades (12 h por omissão; o botão Atualizar vai sempre), com ETag, e quando o GitHub
+ * limita espera pela hora que ele indica. Com uma chave (github_token) o limite passa a 5000 por hora.
  * Outro repositório (ex.: um fork): CHANGELOG_REPO=dono/nome.
  */
 import axios from 'axios';
 import { pool } from '../db.js';
 import { bgTask } from './jobs.js';
+import { S } from '../settings.js';
 
 export const REPO = process.env.CHANGELOG_REPO || 'NunesDanielPT/MOVIES';
-const MAX_AGE = 15 * 60 * 1000;
-const state = { fetchedAt: 0, etag: null, error: null, inflight: null };
+const maxAge = () => (S.changelogEveryH || 12) * 3600e3;
+const state = { fetchedAt: 0, etag: null, error: null, inflight: null, retryAt: 0 };
 
 const http = axios.create({
   timeout: 10000,
@@ -58,7 +61,7 @@ async function fetchFromGitHub() {
   for (let page = 1; page <= pages; page++) {
     const r = await http.get(`https://api.github.com/repos/${REPO}/pulls`, {
       params: { state: 'all', base: 'main', sort: 'updated', direction: 'desc', per_page: 100, page },
-      headers: page === 1 && state.etag && n ? { 'If-None-Match': state.etag } : {},
+      headers: { ...(S.githubToken ? { Authorization: `Bearer ${S.githubToken}` } : {}), ...(page === 1 && state.etag && n ? { 'If-None-Match': state.etag } : {}) },
       validateStatus: (s) => s === 200 || s === 304,
     });
     if (r.status === 304) break; // nada mudou
@@ -71,17 +74,24 @@ async function fetchFromGitHub() {
   state.error = null;
 }
 
-/** atualiza do GitHub se a cópia tiver mais de 15 min (force → já). Nunca lança: o erro fica em state.error */
+/** atualiza do GitHub se a cópia for mais antiga do que o intervalo (force → já). Nunca lança: o erro fica em state.error */
 export function refreshChangelog({ force = false } = {}) {
-  if (!force && Date.now() - state.fetchedAt < MAX_AGE) return Promise.resolve();
+  if (Date.now() < state.retryAt) return Promise.resolve(); // o GitHub limitou: nem à mão, até à hora que ele disse
+  if (!force && Date.now() - state.fetchedAt < maxAge()) return Promise.resolve();
   if (!state.inflight) {
     const task = bgTask({ kind: 'github', label: `Automático · Novidades: ler os pull requests do GitHub (${REPO})` });
     state.inflight = fetchFromGitHub()
       .then(() => task.done(state.lastSaved ? `${state.lastSaved} pull request(s) atualizado(s)` : 'sem novidades'))
       .catch((e) => {
-        const limit = e.response?.status === 403 && e.response.headers?.['x-ratelimit-remaining'] === '0';
-        state.error = limit ? 'O GitHub limitou os pedidos deste servidor (tenta daqui a uma hora)' : `GitHub: ${e.response?.status || e.code || e.message}`;
-        state.fetchedAt = Date.now() - MAX_AGE + 2 * 60 * 1000; // falhou: tenta outra vez daqui a 2 min, não a cada visita
+        const h = e.response?.headers || {};
+        const limit = [403, 429].includes(e.response?.status) && (h['x-ratelimit-remaining'] === '0' || h['retry-after']);
+        if (limit) {
+          const reset = h['retry-after'] ? Date.now() + Number(h['retry-after']) * 1000 : Number(h['x-ratelimit-reset']) * 1000 || Date.now() + 3600e3;
+          state.retryAt = reset + 30e3;
+          const at = new Date(state.retryAt).toLocaleTimeString('pt-PT', { hour: '2-digit', minute: '2-digit', timeZone: process.env.TZ || 'Europe/Lisbon' });
+          state.error = `O GitHub limitou os pedidos deste IP (60 por hora sem chave, partilhados com o que sai pela mesma ligação). Volta a tentar às ${at}${S.githubToken ? '' : ' — com uma chave do GitHub em Definições o limite passa a 5000 por hora'}`;
+        } else state.error = e.response?.status === 401 ? 'GitHub: a chave em Definições → Novidades não é válida' : `GitHub: ${e.response?.status || e.code || e.message}`;
+        state.fetchedAt = Date.now() - maxAge() + 10 * 60 * 1000; // falhou: tenta outra vez daqui a 10 min, não a cada visita
         task.fail(state.error);
       })
       .finally(() => { state.inflight = null; });
