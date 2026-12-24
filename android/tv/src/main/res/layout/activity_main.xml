@@ -15,12 +15,14 @@
         android:scaleType="centerCrop" />
 
     <View
+        android:id="@+id/heroFadeLeft"
         android:layout_width="580dp"
         android:layout_height="330dp"
         android:layout_gravity="top|end"
         android:background="@drawable/fade_left" />
 
     <View
+        android:id="@+id/heroFadeBottom"
         android:layout_width="match_parent"
         android:layout_height="330dp"
         android:background="@drawable/fade_bottom" />
@@ -60,7 +62,9 @@
             <TextView android:id="@+id/navSettings" style="@style/NavItem" android:text="Definições" />
         </LinearLayout>
 
+        <!-- destaque: some quando se desce para a 2.ª linha (mais espaço para as capas) -->
         <LinearLayout
+            android:id="@+id/heroBox"
             android:layout_width="540dp"
             android:layout_height="140dp"
             android:orientation="vertical"

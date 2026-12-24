@@ -2,6 +2,7 @@ package pt.moviesflix.tv
 
 import pt.moviesflix.core.*
 
+import android.animation.ValueAnimator
 import android.content.Intent
 import android.os.Bundle
 import android.os.Handler
@@ -16,7 +17,6 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import androidx.core.widget.TextViewCompat
 import androidx.lifecycle.lifecycleScope
-import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import com.bumptech.glide.Glide
 import com.bumptech.glide.load.resource.drawable.DrawableTransitionOptions
@@ -34,6 +34,10 @@ class MainActivity : AppCompatActivity() {
     private lateinit var loading: ProgressBar
     private lateinit var status: TextView
     private lateinit var navs: Map<String, TextView>
+    private lateinit var heroBox: View
+    private lateinit var heroLayers: List<View>
+    private var heroCollapsed = false
+    private var heroAnim: ValueAnimator? = null
 
     private val rowsAdapter = RowsAdapter(::showHero, ::openCard)
     private val gridAdapter = CardAdapter(::showHero, ::openCard, horizontal = false)
@@ -62,7 +66,10 @@ class MainActivity : AppCompatActivity() {
         loading = findViewById(R.id.loading)
         status = findViewById(R.id.status)
 
-        rowsList.layoutManager = LinearLayoutManager(this)
+        heroBox = findViewById(R.id.heroBox)
+        heroLayers = listOf(heroImage, findViewById(R.id.heroFadeLeft), findViewById(R.id.heroFadeBottom))
+
+        rowsList.layoutManager = TvRowsLayoutManager(this)
         rowsList.adapter = rowsAdapter
         rowsList.itemAnimator = null
         grid.layoutManager = TvGridLayoutManager(this, 7)
@@ -78,6 +85,9 @@ class MainActivity : AppCompatActivity() {
         }
         rowsList.addOnScrollListener(fadeOnScroll)
         grid.addOnScrollListener(fadeOnScroll)
+
+        // destaque (título, sinopse, imagem) só na 1.ª linha; ao descer some e as capas ganham espaço
+        window.decorView.viewTreeObserver.addOnGlobalFocusChangeListener { _, now -> if (now != null) heroFor(now) }
 
         navs = mapOf(
             "home" to findViewById(R.id.navHome),
@@ -130,6 +140,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun load(t: String) {
         tab = t
+        setHeroCollapsed(false)
         findViewById<View>(R.id.gridFade).visibility = View.INVISIBLE
         navs.forEach { (k, v) -> v.isSelected = k == t }
         loadJob?.cancel()
@@ -206,6 +217,44 @@ class MainActivity : AppCompatActivity() {
         grid.postDelayed({ grid.getChildAt(0)?.requestFocus() }, 150)
     }
 
+    /** linha (Início) ou fila da grelha onde está o foco: > 0 esconde o destaque, no menu ou na 1.ª mostra */
+    private fun heroFor(focused: View) {
+        val collapse = when {
+            rowsList.visibility == View.VISIBLE && isInside(focused, rowsList) ->
+                (rowsList.findContainingViewHolder(focused)?.bindingAdapterPosition ?: 0) > 0
+            grid.visibility == View.VISIBLE && isInside(focused, grid) ->
+                (grid.findContainingViewHolder(focused)?.bindingAdapterPosition ?: 0) >= 7
+            else -> false
+        }
+        setHeroCollapsed(collapse)
+    }
+
+    private fun isInside(v: View, parent: View): Boolean {
+        var p: android.view.ViewParent? = v.parent
+        while (p != null) { if (p === parent) return true; p = p.parent }
+        return false
+    }
+
+    private fun setHeroCollapsed(c: Boolean) {
+        if (c == heroCollapsed) return
+        heroCollapsed = c
+        val full = (140 * resources.displayMetrics.density).toInt()
+        val from = heroBox.layoutParams.height
+        val to = if (c) 0 else full
+        heroAnim?.cancel()
+        heroAnim = ValueAnimator.ofInt(from, to).apply {
+            duration = 220
+            addUpdateListener {
+                val h = it.animatedValue as Int
+                heroBox.layoutParams = heroBox.layoutParams.apply { height = h }
+                val a = h.toFloat() / full
+                heroBox.alpha = a
+                heroLayers.forEach { v -> v.alpha = a * (if (v === heroImage) 0.9f else 1f) }
+            }
+            start()
+        }
+    }
+
     private fun showHero(c: Card) {
         heroTitle.text = c.title
         heroMeta.text = c.meta()
@@ -251,6 +300,10 @@ class MainActivity : AppCompatActivity() {
             if (event.keyCode == KeyEvent.KEYCODE_DPAD_UP && grid.visibility == View.VISIBLE) {
                 val item = currentFocus?.let { grid.findContainingItemView(it) }
                 if (item != null && grid.getChildAdapterPosition(item) in 0 until 7) return true
+            }
+            if (event.keyCode == KeyEvent.KEYCODE_DPAD_UP && rowsList.visibility == View.VISIBLE) {
+                val row = currentFocus?.let { rowsList.findContainingItemView(it) }
+                if (row != null && rowsList.getChildAdapterPosition(row) == 0) return true
             }
         }
         return super.dispatchKeyEvent(event)

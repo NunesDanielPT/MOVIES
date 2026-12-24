@@ -32,7 +32,7 @@ class SearchActivity : AppCompatActivity() {
         query = findViewById(R.id.query)
         status = findViewById(R.id.status)
         grid = findViewById(R.id.grid)
-        grid.layoutManager = GridLayoutManager(this, 7)
+        grid.layoutManager = TvGridLayoutManager(this, 7) // ▲▼ não saltam para fora da grelha
         grid.adapter = adapter
         grid.itemAnimator = null
 
