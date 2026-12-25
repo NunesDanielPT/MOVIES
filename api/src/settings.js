@@ -116,6 +116,10 @@ const DEFS = {
   // Whisper (contentor movies-whisper, opcional): desligado = as legendas acertam-se só pela voz no som (como antes)
   // vigiar os discos (lib/diskwatch.js): alerta quando um disco desaparece ou volta
   disk_watch: { def: env.DISK_WATCH ?? 'true', type: 'bool' },
+  // Novidades (lib/changelog.js): de quantas em quantas horas se vai ao GitHub (o botão Atualizar vai sempre)
+  changelog_every_h: { def: env.CHANGELOG_EVERY_H || '12', type: 'number' },
+  // chave do GitHub (opcional, só leitura de repositórios públicos): 5000 pedidos/hora em vez de 60 por IP
+  github_token: { def: env.GITHUB_TOKEN || '', type: 'secret' },
   whisper_enabled: { def: env.WHISPER_ENABLED ?? 'false', type: 'bool' },
   whisper_url: { def: env.WHISPER_URL || 'http://movies-whisper:9000', type: 'string' },
   whisper_model: { def: env.WHISPER_MODEL || 'small', type: 'string' },
@@ -229,6 +233,8 @@ function rebuild() {
       retentionDays: Math.max(7, Number(raw.traffic_retention_days) || 365),
     },
     diskWatch: cast('disk_watch', raw.disk_watch),
+    changelogEveryH: Math.min(168, Math.max(1, Number(raw.changelog_every_h) || 12)),
+    githubToken: raw.github_token || '',
     openSubsUrl: raw.opensubtitles_url,
     openSubsUserAgent: raw.opensubtitles_user_agent,
     openSubsDailyLimit: Math.max(0, Number(raw.opensubtitles_daily_limit) || 0),
