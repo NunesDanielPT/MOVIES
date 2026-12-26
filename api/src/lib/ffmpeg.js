@@ -11,6 +11,9 @@ import fs from 'node:fs';
 import { spawn } from 'node:child_process';
 import { S } from '../settings.js';
 
+/** largura máxima do H.264 que as TVs/boxes tocam com segurança (muitas só fazem até 1920×1088) */
+export const TV_H264_MAX_WIDTH = 1920;
+
 const run = (cmd, args, timeout = 15000) => new Promise((resolve) => {
   let out = '';
   let err = '';
@@ -126,8 +129,11 @@ export function buildArgs({ src, out, info, backend, force = false }) {
   const v = info.video;
   const tenBit = /10|12/.test(v.pix_fmt || '');
   const tooTall = o.maxHeight && (v.height || 0) > o.maxHeight;
+  const hevcOut = o.videoCodec === 'hevc';
+  // H.264 mais largo que 1920 não toca em muitas TVs/boxes → recodifica e reduz para 1920 de largura
+  const tooWide = !hevcOut && (v.width || 0) > TV_H264_MAX_WIDTH;
   const browserOk = (BROWSER_VIDEO.has(v.codec_name) && !tenBit) || v.codec_name === 'hevc';
-  const copyVideo = !force && o.videoMode !== 'always' && browserOk && !tooTall;
+  const copyVideo = !force && o.videoMode !== 'always' && browserOk && !tooTall && !(tooWide && v.codec_name === 'h264');
 
   // faixa de áudio: a da língua preferida, senão a primeira
   let a = info.audio[0];
@@ -155,14 +161,20 @@ export function buildArgs({ src, out, info, backend, force = false }) {
     if (v.codec_name === 'hevc') args.push('-tag:v', 'hvc1');
     label = `vídeo copiado (${v.codec_name})`;
   } else {
-    const hevc = o.videoCodec === 'hevc';
+    const hevc = hevcOut;
     const crf = String(o.crf || 21);
-    const scale = tooTall ? `scale=-2:${o.maxHeight}` : null;
+    // tamanho final: limite de altura (Definições) e, em H.264, no máximo 1920 de largura; sempre pares
+    let tw = v.width || 0, th = v.height || 0;
+    if (tooTall && th) { tw = Math.round(tw * o.maxHeight / th); th = o.maxHeight; }
+    if (!hevc && tw > TV_H264_MAX_WIDTH) { th = Math.round(th * TV_H264_MAX_WIDTH / tw); tw = TV_H264_MAX_WIDTH; }
+    const even = (n) => Math.max(2, Math.round(n / 2) * 2);
+    const resized = tw && th && (tw !== v.width || th !== v.height);
+    const scale = resized ? `scale=${even(tw)}:${even(th)}` : (tooTall ? `scale=-2:${o.maxHeight}` : null);
     const preset = X264_PRESETS.includes(o.preset) ? o.preset : 'veryfast';
     if (backend === 'nvidia') {
       args.push('-c:v', hevc ? 'hevc_nvenc' : 'h264_nvenc', '-gpu', String(o.gpu || 0), '-preset', NV_PRESET[preset], '-tune', 'hq', '-rc', 'vbr', '-cq', crf, '-b:v', '0');
       args.push('-vf', [scale, 'format=yuv420p'].filter(Boolean).join(','));
-      if (!hevc) args.push('-profile:v', 'high');
+      if (!hevc) args.push('-profile:v', 'high', '-level:v', '4.1');
       label = `${hevc ? 'hevc' : 'h264'}_nvenc (NVIDIA) ${NV_PRESET[preset]}, cq ${crf}`;
     } else if (backend === 'intel') {
       args.push('-vf', [scale, 'format=nv12', 'hwupload'].filter(Boolean).join(','));
@@ -171,11 +183,12 @@ export function buildArgs({ src, out, info, backend, force = false }) {
     } else {
       args.push('-c:v', hevc ? 'libx265' : 'libx264', '-preset', preset, '-crf', crf, '-pix_fmt', 'yuv420p');
       if (o.tune && o.tune !== 'none' && !hevc) args.push('-tune', o.tune);
+      if (!hevc) args.push('-profile:v', 'high', '-level:v', '4.1'); // nível que as TVs aceitam (1080p)
       if (scale) args.push('-vf', scale);
       label = `${hevc ? 'libx265' : 'libx264'} (CPU) ${preset}, crf ${crf}`;
     }
     if (hevc) args.push('-tag:v', 'hvc1');
-    label = `vídeo ${v.codec_name}→${label}${tooTall ? `, até ${o.maxHeight}p` : ''}`;
+    label = `vídeo ${v.codec_name}→${label}${resized ? `, ${even(tw)}×${even(th)}` : tooTall ? `, até ${o.maxHeight}p` : ''}`;
   }
 
   [a, ...extra].filter(Boolean).forEach((t, i) => {

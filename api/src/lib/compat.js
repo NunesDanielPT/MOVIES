@@ -20,6 +20,7 @@ import { resolveMediaFile } from './util.js';
 import { invalidateCatalog } from './cache.js';
 import { normLangList } from './lang.js';
 import { bgTask } from './jobs.js';
+import { TV_H264_MAX_WIDTH } from './ffmpeg.js';
 
 const AUDIO_OK = new Set(['aac', 'mp3']);
 const VIDEO_OK = new Set(['h264', 'vp9', 'av1']);
@@ -30,7 +31,7 @@ const VIDEO_OK = new Set(['h264', 'vp9', 'av1']);
  */
 function quickProbe(file, timeoutMs = 60 * 1000) {
   return new Promise((resolve, reject) => {
-    const p = spawn('ffprobe', ['-v', 'error', '-print_format', 'json', '-show_entries', 'stream=index,codec_type,codec_name,codec_tag_string,pix_fmt,channels:stream_disposition=attached_pic:stream_tags=language', file]);
+    const p = spawn('ffprobe', ['-v', 'error', '-print_format', 'json', '-show_entries', 'stream=index,codec_type,codec_name,codec_tag_string,pix_fmt,channels,width,height:stream_disposition=attached_pic:stream_tags=language', file]);
     let out = '';
     let err = '';
     const t = setTimeout(() => { try { p.kill('SIGKILL'); } catch { /* já saiu */ } reject(new Error('ffprobe demorou demasiado')); }, timeoutMs);
@@ -64,6 +65,9 @@ export function compatFromInfo(info, ext) {
     // HEVC marcado "hev1": o Chrome toca, mas o iPhone/Safari recusa ("formato não suportado").
     // Corrige-se só a mudar a etiqueta para hvc1 (cópia, sem reconverter).
     else if (v.codec_name === 'hevc' && v.codec_tag_string && v.codec_tag_string !== 'hvc1' && e === 'mp4') issues.push('video:hev1');
+    // H.264 mais largo que 1920: o PC toca, mas muitas TVs/boxes (descodificadores MStar, Amlogic…) só fazem
+    // H.264 até 1920×1088 e dão "DECODING_FAILED". Corrige-se a converter para 1920 de largura.
+    else if (v.codec_name === 'h264' && (v.width || 0) > TV_H264_MAX_WIDTH) issues.push('video:h264-wide');
   }
   // o browser toca a primeira faixa de áudio
   const a = info?.audio?.[0];
@@ -222,7 +226,7 @@ export async function rescanAll() {
 }
 
 // sobe quando as regras mudam: os títulos dados como "ok" voltam a ser analisados uma vez
-const RULES_VERSION = '2'; // 2 = HEVC hev1 (iPhone)
+const RULES_VERSION = '3'; // 2 = HEVC hev1 (iPhone) · 3 = H.264 mais largo que 1920 (TVs)
 async function upgradeRules() {
   const [[row]] = await pool.query("SELECT v FROM settings WHERE k = 'compat_rules'");
   if (row?.v === RULES_VERSION) return;
