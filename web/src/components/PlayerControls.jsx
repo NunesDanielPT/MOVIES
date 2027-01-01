@@ -93,10 +93,15 @@ export default function PlayerControls({
       const a = tr?.activeCues;
       setCue(a && a.length ? [...a].map((c) => c.text).join('\n') : '');
     };
+    // só a NOSSA legenda (o <track> da página). O Safari/iPhone também mostra as faixas de texto que vêm
+    // dentro do MP4 (ex.: capítulos "Capítulo 2") — antes apanhávamos essa e aparecia em vez da legenda.
+    const ours = () => el.querySelector('track')?.track || null;
     const attach = () => {
+      const mine = ours();
       for (const t of el.textTracks) {
-        if (sub === 'off') { t.mode = 'disabled'; continue; }
-        t.mode = 'hidden';
+        if (sub === 'off' || t !== mine) { t.mode = 'disabled'; continue; }
+        // ecrã inteiro do iPhone (leitor do sistema): só mostra faixas "showing"; fora dele desenhamos nós
+        t.mode = el.webkitDisplayingFullscreen ? 'showing' : 'hidden';
         if (tr !== t) { tr?.removeEventListener('cuechange', onCue); tr = t; t.addEventListener('cuechange', onCue); }
       }
       onCue(); // a frase que já está a ser mostrada (o cuechange só vem na próxima)
@@ -105,10 +110,14 @@ export default function PlayerControls({
     const t1 = setTimeout(attach, 300);
     const t2 = setTimeout(attach, 1500); // a faixa pode acabar de carregar depois
     el.textTracks.addEventListener?.('addtrack', attach);
+    el.addEventListener('webkitbeginfullscreen', attach);
+    el.addEventListener('webkitendfullscreen', attach);
     return () => {
       clearTimeout(t1);
       clearTimeout(t2);
       el.textTracks.removeEventListener?.('addtrack', attach);
+      el.removeEventListener('webkitbeginfullscreen', attach);
+      el.removeEventListener('webkitendfullscreen', attach);
       tr?.removeEventListener('cuechange', onCue);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
