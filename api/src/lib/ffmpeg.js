@@ -203,7 +203,8 @@ export function buildArgs({ src, out, info, backend, force = false }) {
     }
     args.push(`-disposition:a:${i}`, i === 0 ? 'default' : '0');
   });
-  args.push('-sn', '-max_muxing_queue_size', '4096', '-avoid_negative_ts', 'make_zero', '-movflags', '+faststart', out);
+  // -map_chapters -1: sem capítulos no MP4 (o iPhone mostrava-os como se fossem legendas); -dn: sem faixas de dados
+  args.push('-sn', '-dn', '-map_chapters', '-1', '-max_muxing_queue_size', '4096', '-avoid_negative_ts', 'make_zero', '-movflags', '+faststart', out);
   return { args, label: `${label}, ${a ? (copyAudio ? 'áudio copiado' : `áudio→aac${chans ? ` ${chans}ch` : ''}`) : 'sem áudio'}${extra.length ? ` + ${extra.length} faixa(s) de áudio` : ''}`, copyVideo };
 }
 

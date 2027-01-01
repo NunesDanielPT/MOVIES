@@ -257,7 +257,7 @@ export default function Watch() {
               srcLang={sub === 'stored' || sub.startsWith('x:') ? 'pt' : (subs.online.find((x) => x.id === sub)?.iso || 'und')}
               label={sub === 'stored' || sub.startsWith('x:') ? 'Legenda' : (subs.online.find((x) => x.id === sub)?.language || 'Legenda')}
               default
-              onLoad={(e) => { if (e.target.track) e.target.track.mode = 'hidden'; }}
+              onLoad={(e) => { const t = e.target.track; if (t) t.mode = e.target.parentElement?.webkitDisplayingFullscreen ? 'showing' : 'hidden'; }}
             />
           )}
         </video>
