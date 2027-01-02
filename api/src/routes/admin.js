@@ -818,6 +818,16 @@ async function mediaFile(id) {
   return { m, file };
 }
 
+// fps e tamanho do vídeo (editor de legendas: avisar quando a legenda foi feita para outra velocidade)
+r.get('/admin/media/:id/video-info', asyncHandler(async (req, res) => {
+  const { file } = await mediaFile(req.params.id);
+  const info = await probe(file);
+  const v = info.video || {};
+  const rate = (r) => { const [a, b] = String(r || '').split('/').map(Number); return a && b ? a / b : Number(a) || null; };
+  const fps = rate(v.avg_frame_rate) || rate(v.r_frame_rate);
+  res.json({ fps: fps ? Math.round(fps * 1000) / 1000 : null, width: v.width || null, height: v.height || null, duration: info.duration || null });
+}));
+
 r.get('/admin/media/:id/audio', asyncHandler(async (req, res) => {
   const { file } = await mediaFile(req.params.id);
   res.json(await audioTracks(file));
