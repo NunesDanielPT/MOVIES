@@ -1186,7 +1186,8 @@ input[type='checkbox'], input[type='radio'] { accent-color: var(--accent); width
 .subsync-video video { width: 100%; max-height: 46vh; display: block; cursor: pointer; }
 .subsync-caption { position: absolute; left: 50%; bottom: 7%; transform: translateX(-50%); max-width: 86%; display: grid; justify-items: center; gap: 2px; pointer-events: none; }
 .subsync-caption span { padding: 2px 8px; background: rgba(0, 0, 0, 0.72); color: #fff; font-size: clamp(14px, 2.2vw, 22px); font-weight: 600; line-height: 1.3; text-align: center; border-radius: 3px; }
-.subsync-bar, .subsync-offset { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.subsync-bar, .subsync-offset, .subsync-speed { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.subsync-speed { margin-top: 10px; padding-top: 10px; border-top: 1px dashed var(--border); }
 .subsync-offset .input { width: 74px; text-align: center; }
 .subsync-auto { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; border: 1px dashed var(--border-2); border-radius: var(--radius-sm); padding: 8px 12px; }
 .subsync-auto > svg { color: var(--accent); flex: none; }
@@ -1472,7 +1473,17 @@ html:has(.editor-page) { scroll-padding-bottom: 90px; }
 .editor-page-title { min-width: 0; }
 .editor-page-title h1 { margin: 0; font-size: 26px; line-height: 1.2; overflow-wrap: anywhere; }
 .editor-page-title p { margin: 4px 0 0; }
-.editor-page-bar { position: sticky; bottom: 0; z-index: 50; margin-top: 16px; padding: 12px 16px; border-radius: 12px 12px 0 0; border: 1px solid var(--border); border-bottom: 0; background: rgba(13, 14, 17, 0.92); backdrop-filter: blur(8px); }
+.editor-page-body > .ant-card-body { padding: 24px; }
+/* barra de ações dentro do cartão: no fim fica colada à base do cartão; a meio fica presa ao fundo do ecrã */
+.editor-page-bar { position: sticky; bottom: 0; z-index: 50; margin: 24px -24px -24px; padding: 12px 24px; border-top: 1px solid var(--border); border-radius: 0 0 12px 12px; background: rgba(13, 14, 17, 0.94); backdrop-filter: blur(8px); }
+@media (max-width: 640px) {
+  .editor-page-body > .ant-card-body { padding: 14px; }
+  .editor-page-bar { margin: 18px -14px -14px; padding: 10px 14px; }
+}
+/* cartões de números (Biblioteca, painel): todos da mesma altura na mesma fila */
+.libstats > .ant-row > .ant-col { display: flex; }
+.libstats > .ant-row > .ant-col > * { flex: 1; min-width: 0; }
+.libstats > .ant-row > .ant-col > div > .dash-stat { height: 100%; }
 .editor-page-body .btn-col { display: grid; gap: 8px; }
 .sub-track .sub-lang, .sub-add .sub-lang { width: 150px; }
 .sub-track, .sub-add { gap: 6px; }

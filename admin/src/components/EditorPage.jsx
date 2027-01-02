@@ -16,8 +16,10 @@ export default function EditorPage({ title, sub, onBack, backLabel = 'Voltar', f
           {sub && <p className="muted small">{sub}</p>}
         </div>
       </div>
-      <Card className="editor-page-body">{children}</Card>
-      {footer && <div className="editor-page-bar">{footer}</div>}
+      <Card className="editor-page-body">
+        {children}
+        {footer && <div className="editor-page-bar">{footer}</div>}
+      </Card>
     </div>
   );
 }

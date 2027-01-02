@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Play, Pause, RotateCcw, Save, ZoomIn, ZoomOut, SkipBack, SkipForward, Headphones, Check, AudioLines, Sparkles } from 'lucide-react';
+import { Play, Pause, RotateCcw, Save, ZoomIn, ZoomOut, SkipBack, SkipForward, Headphones, Check, AudioLines, Sparkles, Anchor } from 'lucide-react';
 import { api, API_BASE, auth, streamUrl, subtitleUrl, API_IS_CROSS_ORIGIN } from '../api.js';
 import { Modal, Spinner } from './ui.jsx';
 import { useToast } from '../antd.jsx';
@@ -49,8 +49,15 @@ export default function SubtitleSync({ media, source, onClose, onSaved }) {
   const [offset, setOffset] = useState(0);
   const [scale, setScale] = useState(1); // velocidade (ex.: 1,0427 = legenda de 25 fps num vídeo a 23,976 fps)
   const [auto, setAuto] = useState(null); // { running, phase } ou o resultado do alinhamento automático
+  const [vinfo, setVinfo] = useState(null); // { fps } do vídeo
+  // acerto em 2 pontos: 1.º ponto fixado { T: tempo no vídeo, x: tempo original da legenda nesse ponto }
+  const [anchor, setAnchor] = useState(null);
   const alive = useRef(true);
   useEffect(() => () => { alive.current = false; }, []);
+  useEffect(() => {
+    if (media.remote) return;
+    api(`/admin/media/${media.id}/video-info`).then((d) => alive.current && setVinfo(d)).catch(() => {});
+  }, [media.id, media.remote]);
   const [t, setT] = useState(0);
   const [dur, setDur] = useState(0);
   const [playing, setPlaying] = useState(false);
@@ -291,6 +298,33 @@ export default function SubtitleSync({ media, source, onClose, onSaved }) {
   }
   const useGuess = () => { setOffset(auto.offset); setScale(auto.scale); };
 
+  /** muda a velocidade sem perder o acerto no ponto onde se está a ver */
+  const setSpeed = (s) => {
+    const T = video.current?.currentTime || 0;
+    const x = (T - offset) / scale;
+    setScale(s);
+    setOffset(Math.round((T - x * s) * 100) / 100);
+  };
+  const fixFirst = () => {
+    const T = video.current?.currentTime || 0;
+    setAnchor({ T, x: (T - offset) / scale });
+    toast('1.º ponto fixado. Agora vai a uma fala perto do fim e acerta o desvio aí.', 'info');
+  };
+  const fixSecond = () => {
+    const T1 = video.current?.currentTime || 0;
+    const x1 = (T1 - offset) / scale;
+    if (!anchor || Math.abs(T1 - anchor.T) < 120 || Math.abs(x1 - anchor.x) < 60) {
+      toast('O 2.º ponto tem de estar bem longe do 1.º (pelo menos 2 minutos — de preferência perto do fim)', 'warning');
+      return;
+    }
+    const s = (T1 - anchor.T) / (x1 - anchor.x);
+    if (!(s > 0.8 && s < 1.25)) { toast(`Velocidade calculada estranha (×${s.toFixed(3)}) — confirma as duas falas`, 'warning'); return; }
+    setScale(Math.round(s * 100000) / 100000);
+    setOffset(Math.round((anchor.T - anchor.x * s) * 100) / 100);
+    setAnchor(null);
+    toast(`Velocidade ×${s.toFixed(4).replace('.', ',')} — confirma numa fala do meio e guarda`, 'success');
+  };
+
   return (
     <Modal open size="lg" onClose={onClose} title={`${audioOnly ? 'Faixas de áudio' : 'Sincronizar legenda'} — ${media.name}${media.season != null ? ` T${media.season}E${media.episode}` : ''}`}
       subtitle={audioOnly ? 'Ouve cada língua com o vídeo, escolhe a principal (a que toca no site e nas apps) e as que ficam no ficheiro' : source.kind === 'stored' ? 'Legenda da biblioteca · arrasta os blocos na timeline até baterem com a fala' : `OpenSubtitles: ${source.label} · ajusta e guarda na biblioteca`}>
@@ -428,8 +462,42 @@ export default function SubtitleSync({ media, source, onClose, onSaved }) {
               {saving ? <Spinner size={14} /> : <Save size={15} />}{source.kind === 'stored' ? 'Guardar para todos' : 'Guardar na biblioteca'}
             </button>
           </div>}
+
+          {!audioOnly && <div className="subsync-speed">
+            <span className="small muted" title="Legendas feitas para outra velocidade de imagem vão-se afastando ao longo do filme (ex.: DVD europeu a 25 fps num vídeo a 23,976)">
+              Velocidade{vinfo?.fps ? <> · vídeo a <b>{fmtFps(vinfo.fps)} fps</b></> : ''}
+            </span>
+            {SPEEDS.map((sp) => (
+              <button key={sp.label} className={`btn btn-sm ${Math.abs(scale - sp.scale) < 0.0005 ? 'btn-primary' : 'btn-ghost'}`}
+                onClick={() => setSpeed(sp.scale)} title={sp.title}>{sp.label}</button>
+            ))}
+            <span className="grow" />
+            {!anchor ? (
+              <button className="btn btn-sm btn-ghost" onClick={fixFirst} title="Acerta o desvio numa fala do início e fixa aqui o 1.º ponto; depois acerta numa fala perto do fim e fixa o 2.º — a velocidade fica calculada">
+                <Anchor size={14} />Fixar 1.º ponto
+              </button>
+            ) : (
+              <>
+                <span className="small">1.º ponto em <b>{fmtClock(anchor.T)}</b> — vai a uma fala perto do fim, acerta com o <b>Desvio</b> e fixa o 2.º</span>
+                <button className="btn btn-sm btn-primary" onClick={fixSecond}><Anchor size={14} />Fixar 2.º ponto</button>
+                <button className="link-btn" onClick={() => setAnchor(null)} title="Cancelar">×</button>
+              </>
+            )}
+          </div>}
         </div>
       )}
     </Modal>
   );
 }
+
+/** velocidades típicas: legenda feita para um fps, vídeo noutro (novo tempo = tempo × fator) */
+const SPEEDS = [
+  { label: '×1', scale: 1, title: 'Sem correção de velocidade' },
+  { label: '25 → 23,976', scale: 25 / 23.976, title: 'Legenda de DVD/TV europeia (25 fps) num vídeo de cinema (23,976 fps)' },
+  { label: '23,976 → 25', scale: 23.976 / 25, title: 'Legenda de cinema (23,976 fps) num vídeo europeu (25 fps)' },
+  { label: '24 → 23,976', scale: 24 / 23.976, title: 'Legenda a 24 fps num vídeo a 23,976 fps' },
+  { label: '25 → 24', scale: 25 / 24, title: 'Legenda a 25 fps num vídeo a 24 fps' },
+];
+
+const fmtFps = (f) => (Math.abs(f - 23.976) < 0.01 ? '23,976' : String(Math.round(f * 1000) / 1000).replace('.', ','));
+const fmtClock = (sec) => { const s = Math.max(0, Math.round(sec)); const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), ss = s % 60; return `${h ? `${h}:` : ''}${String(m).padStart(h ? 2 : 1, '0')}:${String(ss).padStart(2, '0')}`; };
